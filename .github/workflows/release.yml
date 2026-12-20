@@ -1,0 +1,75 @@
+# Builds and publishes a release when a GitHub Release is published.
+#
+# How to release a new version:
+#   1. Update CHANGELOG.md and push.
+#   2. On GitHub: Releases -> Draft a new release -> new tag like "v1.0.1" -> Publish.
+#   3. This workflow sets the version and URLs in module.json from the tag and repository,
+#      builds module.zip, and attaches module.json + module.zip to the release.
+#   4. Optional: if the repository secret FOUNDRY_RELEASE_TOKEN is set (the "Package Release Token"
+#      from the package's edit page on foundryvtt.com), the new version is also pushed to the
+#      Foundry package listing. Pre-releases are not pushed.
+
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      REPO_URL: https://github.com/${{ github.repository }}
+      BRANCH: ${{ github.event.repository.default_branch }}
+      FOUNDRY_RELEASE_TOKEN: ${{ secrets.FOUNDRY_RELEASE_TOKEN }}
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set version and URLs in module.json
+        run: |
+          VERSION="${TAG#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          jq --arg v "$VERSION" --arg repo "$REPO_URL" --arg tag "$TAG" --arg branch "$BRANCH" '
+            .version   = $v
+            | .url       = $repo
+            | .manifest  = "\($repo)/releases/latest/download/module.json"
+            | .download  = "\($repo)/releases/download/\($tag)/module.zip"
+            | .readme    = "\($repo)/blob/\($branch)/README.md"
+            | .changelog = "\($repo)/blob/\($branch)/CHANGELOG.md"
+            | .bugs      = "\($repo)/issues"
+            | .license   = "\($repo)/blob/\($branch)/LICENSE"
+          ' module.json > module.tmp.json
+          mv module.tmp.json module.json
+          cat module.json
+
+      - name: Build module.zip
+        run: zip -r module.zip module.json README.md LICENSE CHANGELOG.md scripts styles templates lang
+
+      - name: Attach files to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            module.json
+            module.zip
+
+      - name: Publish version to foundryvtt.com
+        if: env.FOUNDRY_RELEASE_TOKEN != '' && !github.event.release.prerelease
+        run: |
+          BODY=$(jq -n \
+            --arg id "$(jq -r .id module.json)" \
+            --arg version "$VERSION" \
+            --arg manifest "$REPO_URL/releases/download/$TAG/module.json" \
+            --arg notes "${{ github.event.release.html_url }}" \
+            --argjson compat "$(jq '.compatibility' module.json)" \
+            '{id: $id, release: {version: $version, manifest: $manifest, notes: $notes, compatibility: $compat}}')
+          echo "$BODY"
+          curl --fail-with-body -sS -X POST "https://foundryvtt.com/_api/packages/release_version/" \
+            -H "Content-Type: application/json" \
+            -H "Authorization: $FOUNDRY_RELEASE_TOKEN" \
+            -d "$BODY"

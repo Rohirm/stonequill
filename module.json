@@ -1,0 +1,41 @@
+{
+  "id": "stonequill",
+  "title": "Stonequill",
+  "description": "Procedural battle maps in old-school ink style, with optional colours: dungeons, caves, towers, fortresses, castles, temples, villages, harbours, cities, mansions, camps, ships and forest encounter sites. Creates a complete multi-level scene with walls, doors, secret doors, windows, stairs between levels, water regions, lights and roofs.",
+  "version": "1.0.0",
+  "authors": [
+    {
+      "name": "Rohirm",
+      "url": "https://github.com/Rohirm"
+    }
+  ],
+  "url": "https://github.com/Rohirm/stonequill",
+  "manifest": "https://github.com/Rohirm/stonequill/releases/latest/download/module.json",
+  "download": "https://github.com/Rohirm/stonequill/releases/download/v1.0.0/module.zip",
+  "readme": "https://github.com/Rohirm/stonequill/blob/main/README.md",
+  "changelog": "https://github.com/Rohirm/stonequill/blob/main/CHANGELOG.md",
+  "bugs": "https://github.com/Rohirm/stonequill/issues",
+  "license": "https://github.com/Rohirm/stonequill/blob/main/LICENSE",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "styles": [
+    "styles/stonequill.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    },
+    {
+      "lang": "fi",
+      "name": "Suomi",
+      "path": "lang/fi.json"
+    }
+  ]
+}

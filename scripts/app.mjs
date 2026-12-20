@@ -1,0 +1,649 @@
+// Stonequill – generaattori-ikkuna (ApplicationV2).
+// Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
+import { mainIndex, levelOf, topLevel, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions } from './generator.mjs';
+
+const MODULE_ID = 'stonequill';
+const { ApplicationV2, HandlebarsApplicationMixin } = foundry.applications.api;
+
+const randomSeed = () => Math.floor(Math.random() * 1e6);
+// Käännökset (lang/*.json); avaimet ilman STONEQUILL-etuliitettä.
+const t = (key, data) => data ? game.i18n.format(`STONEQUILL.${key}`, data) : game.i18n.localize(`STONEQUILL.${key}`);
+// Kerroksen oletusnimi tyypin mukaan; tunnistetaan myös, onko nykyinen nimi jokin oletusnimi.
+// Kerroksen numero tasosta: pääkerros 1, sen yläpuolella 2, 3…, alapuolella −1, −2…
+const floorNo = (d, i) => { const lv = levelOf(d, i); return lv >= 0 ? lv + 1 : lv; };
+const autoFloorName = (f, d, i) => { const n = floorNo(d, i); return f.type === 'ship' ? (f.deck === 'deck' ? t('FloorN', { n }) : f.deck === 'castle' ? t('PoopDeck') : t('BelowDeck')) : f.type === 'temple' && n < 0 ? t('Crypt') : f.part && TAVERN_TYPES.includes(f.type) ? t(`${partPrefix(f.type)}PartChoice.${f.part}`) : t('FloorN', { n }); }
+const isAutoName = name => new RegExp('^' + t('FloorN', { n: '@@' }).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace('@@', '[−-]?\\d+') + '$').test(name) || [ t('BelowDeck'), t('PoopDeck'), t('Crypt'), ...['attic', 'upper', 'ground', 'cellar'].flatMap(p => ['Tavern', 'Mansion', 'Castle'].map(q => t(`${q}PartChoice.${p}`)))].includes(name);
+const newFloor = (n, from = {}) => ({
+  name: from.type === 'ship' ? t('BelowDeck') : from.type === 'temple' ? t('Crypt') : from.part && TAVERN_TYPES.includes(from.type) ? t(`${partPrefix(from.type)}PartChoice.${from.part}`) : t('FloorN', { n }),
+  ...(from.part && TAVERN_TYPES.includes(from.type) ? { part: from.part } : {}), type: from.type ?? 'cave', density: from.density ?? 5, loops: from.loops ?? 1, seed: randomSeed(),
+  layout: from.type === 'ship' ? 'corridor' : from.layout ?? 'random',
+  ...(from.type === 'ship' ? { deck: from.deck ?? 'below' } : {}),
+  ...(from.part === 'upper' ? { innRooms: 'random' } : {}),
+});
+const DEFAULT_DESIGN = () => ({
+  style: 'stipple', size: 'm', scale: '5ft', title: '', colors: 'advanced', letters: true,
+  numbers: true, frame: true, grid: false, showWalls: false, dark: true, exportP: 100, lights: true, lightsOn: true,
+  direction: 'down', floorHeight: 10, stairsPerLink: 1, stairSeed: randomSeed(), shipStairs: 'ends', tavernShape: 'random',
+  floors: [newFloor(1)], current: 0,
+});
+
+const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['encounter']].map(([v, dis]) => [v, `Type.${v}`, dis]);
+const keyed = (prefix, vals) => vals.map(v => [v, `${prefix}.${String(v).replace('.', '_')}`]);   // piste on käännösavaimissa erotin
+const STYLES = keyed('Style', ['stipple', 'hatch', 'solid', 'grey']);
+const SIZE_LABELS = keyed('SizeChoice', ['s', 'm', 'l']);
+const SCALE_LABELS = keyed('ScaleChoice', ['5ft', '10ft', '1.5m', '3m']);
+const DOOR_STYLES = keyed('DoorStyleChoice', ['swing', 'plain']);
+const CONDITIONS = keyed('ConditionChoice', ['intact', 'worn', 'ruin']);
+const CONDITION_TYPES = ['dungeon', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple'];
+// Vallituskerros on tarjolla vain tornin ylimmälle kerrokselle (tai yksikerroksiselle tornille).
+const canBattle = (d, i) => d.floors[i].type === 'tower' && (d.floors.length === 1 || (levelOf(d, i) > 0 && levelOf(d, i) === topLevel(d)));
+// Portaiden ylös/alas-sanat käyttäjän kielellä ennen piirtoa
+const stairWords = () => setStairWords({ up: t('StairsUp'), down: t('StairsDown'), legend: Object.fromEntries(['T', 'I', 'MH', 'SP', 'WH', 'HM', 'N', 'BS', 'MI', 'H', 'SH'].map(c => [c, t('LegendName.' + c)])) });
+const EXPORT_P = [[50, '50'], [70, '70'], [100, 'ExportDefault']];
+const MAX_SIDE = 8192, MAX_AREA = 70e6;
+const DIRECTIONS = keyed('DirectionChoice', ['down', 'up']);
+const STAIRS = [[1, '1'], [2, '2'], [3, '3']];
+// Laivan kannet ylhäältä alas; kerrokset järjestetään tähän järjestykseen automaattisesti.
+const SHIP_DECKS = keyed('DeckChoice', ['castle', 'deck', 'below']);
+const SHIP_STAIRS = keyed('ShipStairsChoice', ['ends', 'random']);
+const DECK_RANK = { castle: 0, deck: 1, below: 2 };
+const isShipDesign = d => d.floors.every(f => f.type === 'ship');
+// Sataman kerrokset: kapakan yläkerta, katutaso (satama), kapakan kellari; muut kerrokset niiden alla.
+const HARBOR_PARTS = keyed('TavernPartChoice', ['attic', 'upper', 'ground', 'cellar']);
+const MANSION_PARTS = keyed('MansionPartChoice', ['attic', 'upper', 'ground', 'cellar']);
+const CASTLE_PARTS = keyed('CastlePartChoice', ['attic', 'upper', 'ground', 'cellar']);
+const TAVERN_SHAPES = keyed('TavernShapeChoice', ['random', 'wide', 'narrow']);
+const INN_ROOMS = keyed('InnRoomsChoice', ['random', 'private', 'dorm']);
+const STREAMS = keyed('StreamChoice', ['random', 'none', 'stream', 'mill']);
+const MOATS = keyed('MoatChoice', ['random', 'none', 'moat']);
+const ENC_WATERS = keyed('EncWaterChoice', ['random', 'none', 'river', 'lake']);
+const CASTLE_KEEPS = keyed('CastleKeepChoice', ['random', 'rect', 'L']);
+const RIVERS = keyed('CityRiverChoice', ['random', 'none', 'river']);
+const HARBOR_SIDES = keyed('HarborSideChoice', ['random', 'bottom', 'top', 'left', 'right']);
+const ALEHOUSES = keyed('AlehouseChoice', ['random', 'none', 'yes']);
+const DW_RIVERS = keyed('DwRiverChoice', ['random', 'none', 'river']);
+const TAVERN_TYPES = ['harbor', 'village', 'city', 'mansion', 'castle'];
+const partPrefix = type => type === 'mansion' ? 'Mansion' : type === 'castle' ? 'Castle' : 'Tavern';
+const PART_RANK = { attic: 0, upper: 1, ground: 2, cellar: 3 };
+const partOf = f => TAVERN_TYPES.includes(f.type) ? (f.part ?? 'ground') : null;
+const isHarborDesign = d => d.floors.some(f => TAVERN_TYPES.includes(f.type));
+const nextHarborPart = d => ['upper', 'cellar', 'attic'].find(p => !d.floors.some(f => partOf(f) === p));
+const deckOf = (d, i) => d.floors[i].deck ?? (i === 0 ? 'deck' : 'below');
+const LAYOUTS = keyed('LayoutChoice', ['random', 'rooms', 'corridor', 'hall', 'mixed', 'ring']);
+
+const VARIANTS = keyed('VariantChoice', ['random', 'classic', 'greathall', 'halls', 'cells', 'maze', 'dwarf']);
+const ENTRIES = keyed('EntryChoice', ['none', 'stairs', 'gate', 'edge']);
+const ENTRY_TYPES = { dungeon: ['none', 'stairs', 'gate'], cave: ['none', 'edge'], mixed: ['none', 'edge'] };
+const MIX_STAIRS = keyed('MixStairsChoice', ['built', 'any']);
+const CAVE_SHAPES = keyed('CaveShapeChoice', ['random', 'chambers', 'cavern', 'tunnels']);
+const SHIP_LAYOUTS = keyed('LayoutChoice', ['random', 'rooms', 'corridor', 'hall', 'mixed', 'cabins']);
+const MIX_LAYOUTS = keyed('MixLayoutChoice', ['scatter', 'split']);
+const FORT_SHAPES = keyed('FortShapeChoice', ['random', 'classic', 'hex', 'tri', 'ring']);
+const TOWER_SHAPES = keyed('TowerShapeChoice', ['random', 'round', 'oval', 'square', 'oct', 'twin', 'tri']);
+const KEEP_SHAPES = keyed('TowerShapeChoice', ['random', 'round', 'oval', 'square', 'oct', 'twin', 'tri']);
+const COLOR_MODES = keyed('ColorsChoice', ['off', 'simple', 'advanced']);
+const colorModeOf = d => d.colors === false || d.colors === 'off' ? 'off' : d.colors === 'simple' ? 'simple' : 'advanced';
+const TEMPLE_SHAPES = keyed('TempleShapeChoice', ['random', 'rect', 'cross']);
+const TEMPLE_SITES = keyed('TempleSiteChoice', ['random', 'ground', 'cave']);
+const WALL_TOWERS = keyed('TowerShapeChoice', ['random', 'round', 'square', 'oct']);
+const WATERS = keyed('WaterChoice', ['none', 'random', 'lake', 'river', 'both', 'sea']);
+const choices = (list, value) => list.map(([v, label, disabled]) => ({ value: v, label: /^\d+$/.test(label) ? label : t(label), disabled: !!disabled, selected: String(v) === String(value) }));
+
+// Vanhat (yksikerroksiset) tallennetut asetukset muunnetaan kerrosmuotoon.
+function loadDesign(saved) {
+  const d = DEFAULT_DESIGN();
+  if (!saved || typeof saved !== 'object') return d;
+  if (!Array.isArray(saved.floors)) {
+    const { type, density, loops, seed, ...rest } = saved;
+    return { ...d, ...rest, floors: [{ ...newFloor(1), type: type ?? 'cave', density: density ?? 3, loops: loops ?? 0.4, seed: seed ?? randomSeed() }], current: 0 };
+  }
+  const out = { ...d, ...saved, floors: saved.floors.slice(0, MAX_FLOORS) };
+  if (!out.floors.length) out.floors = [newFloor(1)];
+  out.current = Math.min(Math.max(0, out.current | 0), out.floors.length - 1);
+  out.main = mainIndex(out);
+  return out;
+}
+
+// Lisää kerros suunnitelmaan (sama logiikka +-napille ja Palauta oletukset -napille).
+function addFloorTo(d, where = 'down') {
+  if (d.floors.length >= MAX_FLOORS) return false;
+  const from = floorTemplate(d, where); if (!from) return false;
+  const main = mainIndex(d), nf = newFloor(d.floors.length + 1, from);
+  // Uusi kerros ylimmäksi tai alimmaksi; taulukon järjestys riippuu suunnasta ('down' = ylhäältä alas)
+  const atEnd = (where === 'up') === (d.direction === 'up');
+  if (atEnd) d.floors.push(nf); else d.floors.unshift(nf);
+  d.main = atEnd ? main : main + 1;
+  d.current = d.floors.indexOf(nf);
+  d.floors.forEach((x, i) => { if (x === nf || isAutoName(x.name)) x.name = autoFloorName(x, d, i); });
+  return true;
+}
+// Ylin tai alin kerros (lisäyksen pohja)
+const edgeIndex = (d, where) => d.floors.reduce((a, _, i) => (where === 'up' ? levelOf(d, i) > levelOf(d, a) : levelOf(d, i) < levelOf(d, a)) ? i : a, 0);
+// Lisättävän kerroksen tyyppi: kapakan yläkerta/ullakko ja kellari, laivan peräkansi ja kannen alla, linnoituksen päälinna,
+// tornin yläkerrokset ja kellari, temppelin krypta; muuten luolasto. null = tähän suuntaan ei voi lisätä.
+function floorTemplate(d, where) {
+  const e = d.floors[edgeIndex(d, where)], mf = d.floors[mainIndex(d)], base = { density: e.density ?? 5, loops: e.loops ?? 1 };
+  if (TAVERN_TYPES.includes(mf.type) && TAVERN_TYPES.includes(e.type)) {
+    if (where === 'up') { const p = ['upper', 'attic'].find(q => !d.floors.some(f => partOf(f) === q)); return p ? { type: mf.type, part: p, density: e.density, loops: 1 } : null; }
+    return d.floors.some(f => partOf(f) === 'cellar') ? { ...base, type: 'dungeon' } : { type: mf.type, part: 'cellar', density: e.density, loops: 1 };
+  }
+  if (e.type === 'ship') {
+    if (where === 'up') return d.floors.some((f, i) => f.type === 'ship' && deckOf(d, i) === 'castle') ? null : { ...base, type: 'ship', deck: 'castle' };
+    return { ...base, type: 'ship', deck: 'below' };
+  }
+  if (where === 'up') {
+    if (e.type === 'fortress' || e.type === 'tower') return { ...base, type: 'tower', layout: e.layout };
+    return ['dungeon', 'cave', 'mixed'].includes(e.type) ? { ...base, type: e.type, layout: e.layout } : null;
+  }
+  if (e.type === 'temple' || e.type === 'tower' || ['dungeon', 'cave', 'mixed'].includes(e.type)) return { ...base, type: e.type, layout: e.layout };
+  return { ...base, type: 'dungeon' };
+}
+
+// Oletuskerrokset karttatyypille (Palauta oletukset ja pääkerroksen tyypin vaihto): kapakan yläkerta ja kellari,
+// laivan peräkansi ja kannen alla, temppelin krypta, tornin ja linnoituksen päälinnan yläkerros. Kaikki valinnat Satunnainen.
+function defaultStack(type) {
+  const tavern = TAVERN_TYPES.includes(type);
+  const f = newFloor(1, tavern ? { type, part: 'ground' } : { type });
+  f.density = 5; f.loops = 1; f.layout = 'random'; delete f.deck;
+  Object.assign(f, { variant: 'random', caveShape: 'random', water: 'random', towerShape: 'random', fortShape: 'random', wallTowers: 'random', keepShape: 'random',
+    templeShape: 'random', templeSite: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', alehouse: 'random', harborSide: 'random' });
+  const d = { floors: [f], current: 0, direction: 'down', main: 0 };
+  if (type === 'ship') {
+    f.deck = 'deck'; f.layout = 'random';
+    const poop = newFloor(2, { type: 'ship', density: 5, loops: 1 }); poop.deck = 'castle'; poop.layout = 'random';
+    const below = newFloor(3, { type: 'ship', density: 5, loops: 1 }); below.deck = 'below'; below.layout = 'random';
+    d.floors = [poop, f, below]; d.main = 1;
+  } else {
+    const dirs = tavern ? ['up', 'down'] : type === 'temple' ? ['down'] : ['tower', 'fortress'].includes(type) ? ['up'] : [];
+    for (const w of dirs) addFloorTo(d, w);
+  }
+  d.floors.forEach((x, i) => { x.name = autoFloorName(x, d, i); });
+  d.current = Math.max(0, d.floors.indexOf(f));
+  return { floors: d.floors, current: d.current, direction: d.direction, main: mainIndex(d), dark: ['dungeon', 'cave', 'mixed'].includes(type) };
+}
+
+export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
+  static DEFAULT_OPTIONS = {
+    id: 'stonequill-app',
+    tag: 'form',
+    classes: ['stonequill'],
+    window: { title: 'Stonequill', icon: 'fa-solid fa-feather-pointed', resizable: true },
+    position: { width: 1200, height: 860 },
+    form: { submitOnChange: false, closeOnSubmit: false },
+    actions: {
+      reroll: StonequillApp.#onReroll,
+      createScene: StonequillApp.#onCreateScene,
+      updateScene: StonequillApp.#onUpdateScene,
+      detachScene: StonequillApp.#onDetachScene,
+      selectFloor: StonequillApp.#onSelectFloor,
+      addFloor: StonequillApp.#onAddFloor,
+      removeFloor: StonequillApp.#onRemoveFloor,
+      rerollStairs: StonequillApp.#onRerollStairs,
+      resetDefaults: StonequillApp.#onResetDefaults,
+    },
+  };
+
+  static PARTS = { main: { template: `modules/${MODULE_ID}/templates/stonequill.hbs` } };
+
+  static #instance;
+  // scene annettuna: avaa scenen asetukset muokattavaksi ("Luo uudelleen").
+  static open(scene) {
+    this.#instance ??= new StonequillApp();
+    if (scene) this.#instance.#edit(scene);
+    return this.#instance.render({ force: true });
+  }
+
+  #design;
+  #target = null;                                       // muokattavan scenen tunnus
+
+  #edit(scene) {
+    const fl = scene.flags?.[MODULE_ID];
+    if (!fl?.design) return ui.notifications.warn(t('NotStonequill'));
+    this.#design = loadDesign(foundry.utils.deepClone(fl.design));
+    if (fl.gridPx) this.#design.exportP = fl.gridPx;
+    this.#target = scene.id;
+  }
+  #timer = 0;
+
+  constructor(options) {
+    super(options);
+    this.#design = loadDesign(game.settings.get(MODULE_ID, 'lastOptions'));
+  }
+
+  get #floor() { return this.#design.floors[this.#design.current]; }
+
+  async _prepareContext() {
+    const d = this.#design, f = this.#floor;
+    return {
+      d, f, isMainFloor: d.current === mainIndex(d),
+      multi: d.floors.length > 1,
+      floorTabs: d.floors.map((fl, i) => ({ index: i, name: fl.name, active: i === d.current, main: i === mainIndex(d), lv: levelOf(d, i) }))
+        .sort((a, b) => b.lv - a.lv).map(x => ({ ...x, lvText: x.lv > 0 ? `+${x.lv}` : x.lv < 0 ? `−${-x.lv}` : '0' })),
+      canAddUp: d.floors.length < MAX_FLOORS && !!floorTemplate(d, 'up'), canAddDown: d.floors.length < MAX_FLOORS && !!floorTemplate(d, 'down'), maxFloors: MAX_FLOORS,
+      types: choices(TYPES, f.type), styles: choices(STYLES, d.style), doorStyles: choices(DOOR_STYLES, d.doorStyle ?? 'swing'), sizes: choices(SIZE_LABELS, d.size),
+      scales: choices(SCALE_LABELS, d.scale), exportPs: choices(EXPORT_P, d.exportP),
+      directions: choices(DIRECTIONS, d.direction), stairs: choices(STAIRS, d.stairsPerLink),
+      isTower: (['tower', 'fortress'].includes(f.type) || (f.type === 'ship' && deckOf(d, d.current) === 'below')) && !(canBattle(d, d.current) && f.battlements),
+      showBattlements: canBattle(d, d.current), battlements: !!f.battlements,
+      showCondition: d.floors.some(x => CONDITION_TYPES.includes(x.type)), conditions: choices(CONDITIONS, d.condition ?? 'intact'),
+      isHarbor: TAVERN_TYPES.includes(f.type), harborParts: choices(f.type === 'mansion' ? MANSION_PARTS : f.type === 'castle' ? CASTLE_PARTS : HARBOR_PARTS, partOf(f)),
+      showTavernShape: isHarborDesign(d) && !d.floors.some(x => ['mansion', 'castle'].includes(x.type)), tavernShapes: choices(TAVERN_SHAPES, d.tavernShape ?? 'wide'),
+      showRiver: f.type === 'city' && partOf(f) === 'ground', riverList: choices(RIVERS, f.river ?? 'none'), alehouseList: choices(ALEHOUSES, f.alehouse ?? 'none'),
+      showDwRiver: f.type === 'dungeon' && ['dwarf', 'random'].includes(f.variant ?? 'random'), dwRiverList: choices(DW_RIVERS, f.dwRiver ?? 'none'),
+      showStream: f.type === 'village' && partOf(f) === 'ground', streamList: choices(STREAMS, f.stream ?? 'none'),
+      showMoat: f.type === 'castle' && partOf(f) === 'ground', moatList: choices(MOATS, f.moat ?? 'none'),
+      isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
+      showHarborSide: f.type === 'harbor' && partOf(f) === 'ground', harborSideList: choices(HARBOR_SIDES, f.harborSide ?? 'bottom'),
+      showInnRooms: partOf(f) === 'upper' && !['mansion', 'castle'].includes(f.type), innRoomsList: choices(INN_ROOMS, f.innRooms ?? 'private'),
+      isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
+      shipStairsChoices: choices(SHIP_STAIRS, d.shipStairs ?? 'ends'), showPerLink: !isShipDesign(d) || d.shipStairs === 'random',
+      layoutLabel: t(f.type === 'fortress' ? 'LayoutKeep' : f.type === 'ship' ? 'LayoutBelow' : 'Layout'),
+      layouts: choices(f.type === 'ship' ? SHIP_LAYOUTS : LAYOUTS, f.layout ?? 'random'), isTowerType: f.type === 'tower' && !d.floors.some(x => x.type === 'fortress'), towerShapes: choices(TOWER_SHAPES, d.floors.find(x => x.type === 'tower')?.towerShape ?? 'random'), isTemple: f.type === 'temple', templeShapes: choices(TEMPLE_SHAPES, d.floors.find(x => x.type === 'temple')?.templeShape ?? 'rect'), templeSites: choices(TEMPLE_SITES, d.floors.find(x => x.type === 'temple')?.templeSite ?? 'ground'), isFortress: f.type === 'fortress', fortShapes: choices(FORT_SHAPES, f.fortShape ?? 'random'), wallTowerShapes: choices(WALL_TOWERS, f.wallTowers ?? 'random'), keepShapes: choices(KEEP_SHAPES, f.keepShape ?? 'random'),
+      isDungeon: f.type === 'dungeon', showVariant: f.type === 'dungeon' || f.type === 'mixed', isCave: f.type === 'cave' || f.type === 'mixed', isMixed: f.type === 'mixed', mixLayouts: choices(MIX_LAYOUTS, f.mixLayout ?? 'split'),
+      variants: choices(VARIANTS, f.variant ?? 'random'), showEntry: !!ENTRY_TYPES[f.type], entries: choices(ENTRIES.filter(([v]) => ENTRY_TYPES[f.type]?.includes(v)), floorAccess(f, d.current === mainIndex(d) && (f.type !== 'dungeon' || d.floors.length === 1 || topLevel(d) === 0))),
+      showMixStairs: f.type === 'mixed' && (f.mixLayout ?? 'split') === 'split' && d.floors.length > 1, mixStairsList: choices(MIX_STAIRS, f.mixStairs ?? 'built'), caveShapes: choices(CAVE_SHAPES, f.caveShape ?? 'random'), waters: choices(WATERS, f.water ?? 'random'),
+      loopsPct: Math.round(f.loops * 100), showRoofs: d.floors.some(x => ['village', 'camp', 'harbor', 'city', 'mansion', 'castle'].includes(x.type)), roofs: d.roofs ?? true, treeWalls: d.treeWalls ?? true, showTrees: d.floors.some(x => ['village', 'camp', 'harbor', 'city', 'mansion', 'castle', 'encounter'].includes(x.type)), notes: d.notes ?? true, furniture: d.furniture ?? true, colorModes: choices(COLOR_MODES, colorModeOf(d)), letters: d.letters ?? true, floorTex: d.floorTex ?? true,
+      heightUnit: t(d.scale.endsWith('m') ? 'UnitMeters' : 'UnitFeet'),
+      folderHint: t('FolderHint', { folder: foundry.utils.escapeHTML(this.#folder()) }),
+      target: game.scenes.get(this.#target)?.name ?? null,
+    };
+  }
+
+  _onFirstRender(context, options) {
+    super._onFirstRender?.(context, options);
+    // Juurielementti säilyy uudelleenpiirroissa, joten kuuntelija lisätään vain kerran.
+    this.element.addEventListener('input', ev => {
+      clearTimeout(this.#timer);
+      // Kerroksen nimi päivittää välilehden heti; muut muutokset piirtävät esikatselun.
+      this.#timer = setTimeout(() => {
+        this.#readForm();
+        // Karttatyypin vaihto muuttaa näkyviä kenttiä (esim. tornin pohjaratkaisu) → piirrä ikkuna uudelleen.
+        // Valinnat ja valintaruudut voivat näyttää tai piilottaa muita kenttiä (esim. suunta → vallituskatto) → piirrä ikkuna uudelleen.
+        if (ev.target?.tagName === 'SELECT' || ev.target?.type === 'checkbox') return this.render();
+        if (ev.target?.name === 'f-name') this.#updateTabNames();
+        this.#drawPreview();
+      }, 150);
+    });
+  }
+
+  _onRender(context, options) {
+    super._onRender?.(context, options);
+    this.#drawPreview();
+  }
+
+  #folder() {
+    const f = (game.settings.get(MODULE_ID, 'imageFolder') || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    return f || `worlds/${game.world.id}/stonequill`;
+  }
+
+  #save() { game.settings.set(MODULE_ID, 'lastOptions', this.#design); }
+
+  // Lukee lomakkeen tilaan: f-* kentät kuuluvat valittuun kerrokseen, muut koko karttaan.
+  #readForm() {
+    const el = this.element, d = this.#design, f = this.#floor;
+    const field = n => el.querySelector(`[name="${n}"]`);
+    const str = (n, def) => field(n) ? field(n).value : def;
+    const num = (n, def) => field(n) ? Number(field(n).value) : def;
+    const bool = (n, def) => field(n) ? field(n).checked : def;
+    f.name = str('f-name', f.name).trim() || t('FloorN', { n: d.current + 1 });
+    const prevType = f.type, prevPart = f.part, prevDeck = f.type === 'ship' ? deckOf(d, d.current) : null, prevAuto = isAutoName(f.name);
+    f.type = str('f-type', f.type);
+    if (f.type === 'ship' && prevType !== 'ship') {
+      // Laivaksi vaihdettaessa: ensimmäinen laivakerros on pääkansi, muut kannen alla; käytävä oletuksena
+      f.deck ??= d.floors.some(x => x !== f && x.type === 'ship' && (x.deck ?? 'deck') === 'deck') ? 'below' : 'deck';
+      if ((f.layout ?? 'random') === 'random') f.layout = 'corridor';
+    }
+    if (f.type === 'ship') f.deck = str('f-deck', f.deck ?? deckOf(d, d.current));
+    if (f.type === 'dungeon') f.dwRiver = prevType !== 'dungeon' && f.dwRiver == null ? 'random' : str('f-dwRiver', f.dwRiver ?? 'none');
+    if (TAVERN_TYPES.includes(f.type)) {
+      // Satamaksi tai kyläksi vaihdettaessa: ensimmäinen on katutaso; yksikerroksiseen lisätään kapakan yläkerta ja kellari.
+      if (!TAVERN_TYPES.includes(prevType)) f.part = d.floors.some(x => x !== f && partOf(x) === 'ground') ? nextHarborPart(d) ?? 'ground' : 'ground';
+      else f.part = str('f-part', f.part ?? 'ground');
+      if (f.part === 'upper') f.innRooms = str('f-innRooms', f.innRooms ?? 'private');
+      if (f.type === 'city' && f.part === 'ground') f.river = prevType !== 'city' && f.river == null ? 'random' : str('f-river', f.river ?? 'none');
+      if (f.type === 'city' && f.part === 'ground') f.alehouse = prevType !== 'city' && f.alehouse == null ? 'random' : str('f-alehouse', f.alehouse ?? 'none');
+      if (f.type === 'castle' && f.part === 'ground') f.castleKeep = prevType !== 'castle' && f.castleKeep == null ? 'random' : str('f-castleKeep', f.castleKeep ?? 'rect');
+      if (f.type === 'castle' && f.part === 'ground') f.moat = prevType !== 'castle' && f.moat == null ? 'random' : str('f-moat', f.moat ?? 'none');
+      if (f.type === 'village' && f.part === 'ground') f.stream = prevType !== 'village' && f.stream == null ? 'random' : str('f-stream', f.stream ?? 'none');
+      if (f.type === 'harbor' && f.part === 'ground') f.harborSide = prevType !== 'harbor' && f.harborSide == null ? 'random' : str('f-harborSide', f.harborSide ?? 'bottom');
+      // Katutason tyyppi vaihtui satamasta kyläksi tai päinvastoin: kapakan muut kerrokset seuraavat.
+      if (TAVERN_TYPES.includes(prevType) && prevType !== f.type) for (const x of d.floors) if (x !== f && x.type === prevType && partOf(x) !== 'ground') x.type = f.type;
+    }
+    // Pääkerroksen (ensimmäinen kerros; kylässä, satamassa ja kaupungissa katutaso) tyypin vaihto: koko kartan kerrokset
+    // palautetaan uuden tyypin oletuksiin (yleisasetukset säilyvät). Muun kerroksen tyypin vaihto ei koske muihin kerroksiin.
+    const mainF = d.floors[mainIndex(d)], isMain = f === mainF;
+    if (isMain && prevType !== f.type) {
+      Object.assign(d, defaultStack(f.type));
+      this.#save();
+      return d;
+    }
+    f.layout = str('f-layout', f.layout ?? 'random');
+    if (canBattle(d, d.current)) f.battlements = bool('f-battlements', f.battlements ?? false);
+    if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random'); }
+    if (f.type === 'temple') { const ts = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeShape) ? 'random' : str('f-templeShape', null); if (ts) for (const x of d.floors) if (x.type === 'temple') x.templeShape = ts;
+      const tsite = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeSite) ? 'random' : str('f-templeSite', null); if (tsite) for (const x of d.floors) if (x.type === 'temple') x.templeSite = tsite; }
+    if (f.type === 'tower') { const ts = str('f-towerShape', null); if (ts) for (const x of d.floors) if (x.type === 'tower') x.towerShape = ts; }
+    // Kerroksen oletusnimi seuraa tyyppiä (itse kirjoitettu nimi säilyy)
+    if (prevAuto && (f.type !== prevType || field('f-part'))) f.name = autoFloorName(f, d, d.current);
+    f.variant = str('f-variant', f.variant ?? 'random'); f.fortShape = str('f-fortShape', f.fortShape ?? 'random'); if (f.type === 'fortress') { f.wallTowers = str('f-wallTowers', f.wallTowers ?? 'random'); f.keepShape = str('f-keepShape', f.keepShape ?? 'random'); } { const acc = floorAccess(f, d.current); if (acc) f.access = str('f-access', acc); } f.caveShape = str('f-caveShape', f.caveShape ?? 'random'); f.mixLayout = str('f-mixLayout', f.mixLayout ?? 'split'); f.mixStairs = str('f-mixStairs', f.mixStairs ?? 'built'); f.water = str('f-water', f.water ?? 'random');
+    f.density = num('f-density', f.density);
+    f.loops = num('f-loops', f.loops * 100) / 100;
+    f.seed = Math.max(0, Math.floor(num('f-seed', f.seed) || 0));
+    Object.assign(d, {
+      style: str('style', d.style), doorStyle: str('doorStyle', d.doorStyle ?? 'swing'), condition: str('condition', d.condition ?? 'intact'), size: str('size', d.size), scale: str('scale', d.scale), title: str('title', d.title).trim(),
+      numbers: bool('numbers', d.numbers), frame: bool('frame', d.frame), grid: bool('grid', d.grid),
+      showWalls: bool('showWalls', d.showWalls), dark: bool('dark', d.dark), exportP: num('exportP', d.exportP),
+      lights: bool('lights', d.lights), lightsOn: bool('lightsOn', d.lightsOn),
+      direction: str('direction', d.direction), floorHeight: Math.max(1, num('floorHeight', d.floorHeight) || 10),
+      stairsPerLink: num('stairsPerLink', d.stairsPerLink), shipStairs: str('shipStairs', d.shipStairs ?? 'ends'), tavernShape: str('tavernShape', d.tavernShape ?? 'wide'),
+      stairSeed: Math.max(0, Math.floor(num('stairSeed', d.stairSeed) || 0)),
+      roofs: bool('roofs', d.roofs ?? true), treeWalls: bool('treeWalls', d.treeWalls ?? true), notes: bool('notes', d.notes ?? true), furniture: bool('furniture', d.furniture ?? true), colors: str('colors', colorModeOf(d)), letters: bool('letters', d.letters ?? true), floorTex: bool('floorTex', d.floorTex ?? true),
+    });
+    // Sataman kerrokset ylhäältä alas: kapakan yläkerta, katutaso, kellari, muut; suunta alaspäin.
+    const keepMain = d.floors[mainIndex(d)];
+    if (isHarborDesign(d)) {
+      const cur = this.#floor, rank = x => partOf(x) ? PART_RANK[partOf(x)] : 4;
+      d.floors = d.floors.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(a => a[0]);
+      d.current = d.floors.indexOf(cur);
+      d.direction = 'down';
+    }
+    // Laivan kannet aina ylhäältä alas (peräkansi, pääkansi, kannen alla); suunta on silloin alaspäin.
+    if (isShipDesign(d)) {
+      d.floors.forEach((x, i) => { x.deck = deckOf(d, i); });
+      const cur = this.#floor;
+      d.floors = d.floors.map((x, i) => [x, i]).sort((a, b) => DECK_RANK[a[0].deck] - DECK_RANK[b[0].deck] || a[1] - b[1]).map(a => a[0]);
+      d.current = d.floors.indexOf(cur);
+      d.direction = 'down';
+    }
+    d.main = isHarborDesign(d) ? d.floors.findIndex(x => partOf(x) === 'ground') : isShipDesign(d) ? d.floors.findIndex(x => x.deck === 'deck') : d.floors.indexOf(keepMain);
+    if (d.main < 0) d.main = Math.max(0, d.floors.indexOf(keepMain));
+    this.#save();
+    return d;
+  }
+
+  #updateTabNames() {
+    this.element.querySelectorAll('.sq-floor-name').forEach(b => { b.textContent = this.#design.floors[Number(b.dataset.index)]?.name ?? ''; });
+    const legend = this.element.querySelector('.sq-floor-legend');
+    if (legend) legend.textContent = this.#floor.name;
+  }
+
+  #drawPreview() {
+    const view = this.element?.querySelector('canvas.sq-preview');
+    if (!view) return;
+    const status = this.element.querySelector('.sq-status');
+    try {
+      const d = this.#design, opt = floorOptions(d, d.current), t0 = performance.now(), m = buildMap(opt);
+      const P = Math.max(10, Math.min(24, Math.floor(1300 / m.cols)));
+      stairWords(); const cv = render(m, opt, P);
+      view.width = cv.width; view.height = cv.height;
+      const ctx = view.getContext('2d'); ctx.drawImage(cv, 0, 0);
+      let extra = '';
+      if (opt.showWalls) extra = t('StatusWalls', { n: drawFoundryOverlay(ctx, m, opt, P).filter(w => w.type === 'wall').length });
+      const doors = m.doors.filter(x => x.type !== 'open').length;
+      const floorInfo = d.floors.length > 1 ? t('StatusFloor', { name: opt.floorName, i: d.current + 1, n: d.floors.length, stairs: opt.anchors.length }) : '';
+      if (opt.lights !== false && m.lights.length) extra += t('StatusLights', { n: m.lights.length });
+      if (m.layout) extra += t('StatusLayout', { layout: t(`LayoutChoice.${m.layout}`).toLowerCase() });
+      status.textContent = t('Status', { floor: floorInfo, cols: m.cols, rows: m.rows, labels: m.labels.length, doors, extra, ms: Math.round(performance.now() - t0) });
+    } catch (err) {
+      console.error(err);
+      status.textContent = t('Error', { msg: err.message });
+    }
+  }
+
+  // Noppa: arpoo valitulle kerrokselle uuden siemenen.
+  static async #onReroll() {
+    this.element.querySelector('[name="f-seed"]').value = randomSeed();
+    this.#readForm(); this.#drawPreview();
+  }
+
+  // Portaiden noppa: arpoo portaille uudet paikat (kaikki kerrokset muuttuvat portaiden kohdalta).
+  static async #onRerollStairs() {
+    this.element.querySelector('[name="stairSeed"]').value = randomSeed();
+    this.#readForm();
+    // Koko kartta uusiksi: jokainen kerros saa myös oman uuden siemenen (luolan muoto, vesi, muunnelma, huoneet).
+    for (const f of this.#design.floors) f.seed = randomSeed();
+    const fs = this.element.querySelector('[name="f-seed"]'); if (fs) fs.value = this.#floor.seed;
+    this.#save(); this.#drawPreview();
+  }
+
+  // Palauta oletukset: yksi kerros samaa karttatyyppiä, kaikki valinnat oletuksiin (Satunnainen) ja uudet siemenet.
+  // Ei koske jo luotuihin sceneihin; muokattavana oleva scene pysyy kohteena.
+  static async #onResetDefaults() {
+    this.#readForm();
+    const ok = await foundry.applications.api.DialogV2.confirm({
+      window: { title: t('ResetDefaults') }, content: `<p>${t('ResetDefaultsConfirm')}</p>`,
+    });
+    if (!ok) return;
+    const D = this.#design, main = D.floors.find(x => TAVERN_TYPES.includes(x.type) && partOf(x) === 'ground') ?? D.floors[0];
+    const d = { ...DEFAULT_DESIGN(), ...defaultStack(main.type) };
+    this.#design = d;
+    this.#save(); this.render();
+  }
+
+  static async #onSelectFloor(event, target) {
+    this.#readForm();
+    this.#design.current = Number(target.dataset.index);
+    this.#save(); this.render();
+  }
+
+  static async #onAddFloor(event, target) {
+    this.#readForm();
+    addFloorTo(this.#design, target?.dataset?.where === 'up' ? 'up' : 'down');
+    this.#save(); this.render();
+  }
+
+  static async #onRemoveFloor() {
+    this.#readForm();
+    const d = this.#design;
+    if (d.floors.length <= 1) return;
+    const ok = await foundry.applications.api.DialogV2.confirm({
+      window: { title: t('RemoveFloor') }, content: `<p>${t('RemoveFloorConfirm', { name: foundry.utils.escapeHTML(this.#floor.name) })}</p>`,
+    });
+    if (!ok) return;
+    const main = mainIndex(d), keep = d.floors[main];
+    d.floors.splice(d.current, 1);
+    // Pääkerros poistettiin: pääkerrokseksi viereinen kerros (lähempänä maata)
+    d.main = keep && d.floors.includes(keep) ? d.floors.indexOf(keep) : Math.min(main, d.floors.length - 1);
+    d.current = Math.min(d.current, d.floors.length - 1);
+    this.#save(); this.render();
+  }
+
+  static async #onCreateScene(event, target) {
+    const d = this.#readForm(), P = d.exportP, [cols, rows] = SIZES[d.size];
+    // Raja: kuvan sivu enintään 8192 px (näytönohjainten tiukin tekstuuriraja) ja ala 70 Mpx (selaimen muisti).
+    if (Math.max(cols, rows) * P > MAX_SIDE || cols * P * rows * P > MAX_AREA) {
+      const maxP = EXPORT_P.map(([p]) => p).filter(p => Math.max(cols, rows) * p <= MAX_SIDE && cols * p * rows * p <= MAX_AREA).pop();
+      return ui.notifications.warn(t('TooLarge', { w: cols * P, h: rows * P, max: MAX_SIDE, p: maxP ?? '–' }));
+    }
+    target.disabled = true;
+    const label = target.innerHTML;
+    try {
+      const floors = await this.#buildFloors(d, P, target);
+      target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('CreatingScene')}`;
+      const data = sceneData(floors, d, P);
+      const scene = await Scene.create(data);
+      if (d.notes !== false) await syncRoomNotes(scene, data, floors, P);
+      try { const t = await scene.createThumbnail(); if (t?.thumb) await scene.update({ thumb: t.thumb }); } catch (e) { console.warn('Stonequill: pikkukuvaa ei voitu luoda', e); }
+      const levelsInfo = d.floors.length > 1 ? t('CreatedLevels', { floors: d.floors.length, regions: scene.regions.size }) : '';
+      ui.notifications.info(t('Created', { name: scene.name, levels: levelsInfo, walls: scene.walls.size }));
+      this.#target = scene.id; this.render();
+      await scene.view();
+    } catch (err) {
+      console.error(err);
+      ui.notifications.error(`Stonequill: ${err.message}`);
+    } finally {
+      target.disabled = false; target.innerHTML = label;
+    }
+  }
+
+  // Päivittää muokattavan scenen paikallaan: tasot säilyttävät tunnuksensa (tokenit pysyvät tasoillaan),
+  // Stonequillin tekemät seinät, alueet, valot ja katot korvataan, muut asiat (tokenit, omat lisäykset) säilyvät.
+  static async #onUpdateScene(event, target) {
+    const scene = game.scenes.get(this.#target);
+    if (!scene) { this.#target = null; this.render(); return ui.notifications.warn(t('TargetMissing')); }
+    const d = this.#readForm(), P = d.exportP, [cols, rows] = SIZES[d.size];
+    if (Math.max(cols, rows) * P > MAX_SIDE || cols * P * rows * P > MAX_AREA) return ui.notifications.warn(t('TooLarge', { w: cols * P, h: rows * P, max: MAX_SIDE, p: '–' }));
+    const ok = await foundry.applications.api.DialogV2.confirm({
+      window: { title: t('UpdateScene') }, content: `<p>${t('UpdateConfirm', { name: foundry.utils.escapeHTML(scene.name) })}</p>`,
+    });
+    if (!ok) return;
+    target.disabled = true;
+    const label = target.innerHTML;
+    try {
+      const floors = await this.#buildFloors(d, P, target);
+      target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('UpdatingScene')}`;
+      const old = scene.levels.contents.sort((a, b) => a.sort - b.sort).map(l => l.id);
+      const data = sceneData(floors, d, P, old.slice(0, floors.length));
+      await replaceSceneContent(scene, data);
+      const res = d.notes !== false ? await syncRoomNotes(scene, data, floors, P) : { renamed: 0 };
+      try { const th = await scene.createThumbnail(); if (th?.thumb) await scene.update({ thumb: th.thumb }); } catch (e) { console.warn('Stonequill: pikkukuvaa ei voitu luoda', e); }
+      ui.notifications.info(t('Updated', { name: scene.name, walls: scene.walls.size }));
+      if (res.renamed) ui.notifications.warn(t('NotesKept', { n: res.renamed }), { permanent: true });
+      if (canvas.scene?.id === scene.id) await canvas.draw();
+    } catch (err) {
+      console.error(err);
+      ui.notifications.error(`Stonequill: ${err.message}`);
+    } finally {
+      target.disabled = false; target.innerHTML = label;
+    }
+  }
+
+  static #onDetachScene() { this.#target = null; this.render(); }
+
+  async #buildFloors(d, P, target) {
+    {
+      const folder = this.#folder(), FP = foundry.applications.apps.FilePicker.implementation;
+      await ensureFolder(folder);
+      const floors = [];
+      for (let i = 0; i < d.floors.length; i++) {
+        target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('Drawing', { i: i + 1, n: d.floors.length })}`;
+        await new Promise(r => setTimeout(r, 20));      // anna napin päivittyä ennen raskasta piirtoa
+        stairWords(); const opt = floorOptions(d, i), m = buildMap(opt), cv = render(m, opt, P);
+        // Häviötön WebP (laatu 1): samat pikselit kuin PNG, noin kolmannes koosta. Jos selain ei osaa WebP:tä, tulee PNG.
+        const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 1));
+        const ext = blob.type === 'image/webp' ? 'webp' : 'png';
+        const fileName = `${exportFileName(opt, P)}${d.floors.length > 1 ? `-k${i + 1}` : ''}.${ext}`;
+        const res = await FP.upload('data', folder, new File([blob], fileName, { type: blob.type }), {}, { notify: false });
+        if (!res || res.status === 'error') throw new Error(res?.message ?? t('SaveFailed'));
+        // Kylän talojen katot omiksi kuvikseen (Foundryn kattotiilet)
+        const roofs = [];
+        if (m.houses && d.roofs !== false) for (let k = 0; k < m.houses.length; k++) {
+          if (m.houses[k].noRoof) continue;   // raunio: katto sortunut
+          const rc = renderRoof(m.houses[k], P, opt.seed * 31 + k, m.openings, colorModeOf(d) === 'simple' ? (['harbor', 'city', 'mansion', 'castle'].includes(opt.type) ? '#d6a184' : '#e3c78c') : null, colorModeOf(d) === 'advanced' ? (['harbor', 'city', 'mansion', 'castle'].includes(opt.type) ? 'tile' : 'thatch') : null), rb = await new Promise(r => rc.toBlob(r, 'image/webp', 1));
+          const rn = `${fileName.replace(/\.\w+$/, '')}-katto-${k + 1}.${rb.type === 'image/webp' ? 'webp' : 'png'}`;
+          const rr = await FP.upload('data', folder, new File([rb], rn, { type: rb.type }), {}, { notify: false });
+          if (!rr || rr.status === 'error') throw new Error(rr?.message ?? t('SaveFailed'));
+          roofs.push({ ...roofRect(m.houses[k]), src: rr.path ?? `${folder}/${rn}` });
+        }
+        floors.push({ m, opt, src: res.path ?? `${folder}/${fileName}`, roofs });
+      }
+      return floors;
+    }
+  }
+}
+
+// Luo kansiopolun osa kerrallaan, jos sitä ei vielä ole.
+// Huoneiden muistiinpanot: journal, jossa on sivu jokaiselle huonenumerolle, ja karttamerkinnät numeroiden viereen.
+// Journalin oletusoikeus on "ei mitään", joten merkinnät ja sivut näkyvät vain pelinjohtajalle.
+// Päivityksessä kerros, jonka huonenumerot ovat samoissa kohdissa samoilla nimillä, säilyttää merkintänsä ja sivunsa.
+// Muuttuneen kerroksen tyhjät sivut poistetaan; sivut, joihin on kirjoitettu, jäävät journaliin "(vanha)"-nimellä.
+const hasText = p => (p.text?.content ?? '').replace(/<[^>]*>|&nbsp;/g, '').trim().length > 0;
+export async function syncRoomNotes(scene, data, floors, P) {
+  const multi = floors.length > 1, off = 0.42 * P, specs = [];
+  floors.forEach((f, i) => {
+    const L = data.levels[i], floorName = L?.name || t('FloorN', { n: i + 1 });
+    for (const l of f.m.labels ?? []) if (l.text) {
+      // Huonetyyppi sivun nimeen: "12 – Varasto"
+      const nm = l.kind ? t('RoomTitle', { n: l.text, kind: t(`RoomKind.${l.kind}`) }) : l.text;
+      specs.push({
+      i, level: L._id, elevation: L.elevation?.bottom ?? 0, name: multi ? `${floorName} ${nm}` : nm,
+      x: Math.round(l.x * P + off), y: Math.round(l.y * P - off),   // kuvake numeron oikealle yläpuolelle
+      });
+    }
+  });
+  let entry = game.journal.get(scene.getFlag(MODULE_ID, 'journal'));
+  const oldNotes = scene.notes.filter(n => n.flags?.[MODULE_ID]?.room !== undefined);
+  const keep = new Set();
+  data.levels.forEach((L, i) => {
+    const mine = specs.filter(s => s.i === i), old = oldNotes.filter(n => n.levels.has(L._id));
+    if (entry && mine.length && old.length === mine.length && mine.every(s => old.some(n =>
+      n.x === s.x && n.y === s.y && n.flags[MODULE_ID].room === s.name && n.entryId === entry.id && entry.pages.get(n.pageId)))) keep.add(L._id);
+  });
+  const drop = oldNotes.filter(n => !n.levels.some(id => keep.has(id)));
+  let renamed = 0;
+  if (entry) {
+    const del = [], upd = [];
+    for (const n of drop) {
+      const p = n.entryId === entry.id && entry.pages.get(n.pageId); if (!p) continue;
+      if (hasText(p)) { upd.push({ _id: p.id, name: t('OldPage', { name: p.name }) }); renamed++; } else del.push(p.id);
+    }
+    if (del.length) await entry.deleteEmbeddedDocuments('JournalEntryPage', del);
+    if (upd.length) await entry.updateEmbeddedDocuments('JournalEntryPage', upd);
+  }
+  if (drop.length) await scene.deleteEmbeddedDocuments('Note', drop.map(n => n.id));
+  const fresh = specs.filter(s => !keep.has(s.level));
+  if (!fresh.length) return { renamed, kept: keep.size };
+  const sort0 = entry ? Math.max(0, ...entry.pages.map(p => p.sort)) : 0;
+  const pages = fresh.map((s, k) => ({ name: s.name, type: 'text', sort: sort0 + (k + 1) * 100,
+    title: { show: true, level: 2 }, text: { content: '', format: 1 } }));
+  let made;
+  if (entry) made = await entry.createEmbeddedDocuments('JournalEntryPage', pages);
+  else {
+    entry = await JournalEntry.create({ name: scene.name, pages, flags: { [MODULE_ID]: { scene: scene.id } } });
+    made = entry.pages.contents.sort((a, b) => a.sort - b.sort);
+    await scene.setFlag(MODULE_ID, 'journal', entry.id);
+  }
+  await scene.createEmbeddedDocuments('Note', fresh.map((s, k) => ({
+    entryId: entry.id, pageId: made[k].id, x: s.x, y: s.y, elevation: s.elevation, levels: [s.level],
+    texture: { src: 'icons/svg/book.svg' }, iconSize: Math.max(32, Math.round(P * 0.36)),
+    text: '', fontSize: 24, flags: { [MODULE_ID]: { room: s.name } },
+  })));
+  return { renamed, kept: keep.size };
+}
+export const createRoomNotes = syncRoomNotes;
+
+function sceneData(floors, d, P, levelIds = []) {
+  return foundryScene(floors, d, P, {
+    sceneDefault: seed => t('SceneDefault', { seed }), stairs: t('RegionStairs'), changeLevel: t('BehaviorChangeLevel'),
+    water: t('RegionWater'), waterBehavior: t('BehaviorWater'),
+  }, levelIds);
+}
+
+// Korvaa Stonequillin tekemät osat uusilla. Vanhoissa (versio < 3) sceneissä osia ei ole merkitty,
+// joten niistä poistetaan kaikki seinät, portaiden ja veden alueet sekä Stonequillin väriset valot.
+const OLD_LIGHT_COLORS = new Set(['#ffa04a', '#ffc46a', '#ff8a30', '#ffb060']);
+export async function replaceSceneContent(scene, data) {
+  const fl = scene.flags?.[MODULE_ID] ?? {}, legacy = (fl.version ?? 0) < 3, gen = doc => !!doc.flags?.[MODULE_ID]?.gen;
+  const del = {
+    Wall: scene.walls.filter(w => legacy || gen(w)),
+    Region: scene.regions.filter(r => gen(r) || (legacy && r.behaviors.some(b => ['changeLevel', 'modifyMovementCost'].includes(b.type)))),
+    AmbientLight: scene.lights.filter(l => gen(l) || (legacy && OLD_LIGHT_COLORS.has(String(l.config.color?.css ?? l.config.color ?? '')))),
+    Tile: scene.tiles.filter(x => x.flags?.[MODULE_ID]?.roof),
+  };
+  for (const [type, docs] of Object.entries(del)) if (docs.length) await scene.deleteEmbeddedDocuments(type, docs.map(x => x.id));
+  // Tasot: päivitä olemassa olevat, luo uudet, siirrä poistuvien tasojen tokenit aloitustasolle ja poista tasot
+  const have = new Set(scene.levels.map(l => l.id)), want = new Set(data.levels.map(l => l._id));
+  const add = data.levels.filter(l => !have.has(l._id)), upd = data.levels.filter(l => have.has(l._id));
+  if (add.length) await scene.createEmbeddedDocuments('Level', add, { keepId: true });
+  if (upd.length) await scene.updateEmbeddedDocuments('Level', upd);
+  await scene.update({
+    width: data.width, height: data.height, padding: data.padding, grid: data.grid, tokenVision: data.tokenVision,
+    environment: data.environment, initialLevel: data.initialLevel, flags: { [MODULE_ID]: data.flags[MODULE_ID] },
+  });
+  const gone = scene.levels.filter(l => !want.has(l.id)).map(l => l.id);
+  const moved = scene.tokens.filter(tk => gone.includes(tk.level)).map(tk => ({ _id: tk.id, level: data.initialLevel }));
+  if (moved.length) await scene.updateEmbeddedDocuments('Token', moved);
+  if (gone.length) await scene.deleteEmbeddedDocuments('Level', gone);
+  for (const [type, key] of [['Wall', 'walls'], ['Region', 'regions'], ['AmbientLight', 'lights'], ['Tile', 'tiles']])
+    if (data[key]?.length) await scene.createEmbeddedDocuments(type, data[key]);
+}
+
+async function ensureFolder(path) {
+  const FP = foundry.applications.apps.FilePicker.implementation;
+  try { await FP.browse('data', path); return; } catch { /* ei ole vielä */ }
+  let cur = '';
+  for (const part of path.split('/')) {
+    cur = cur ? `${cur}/${part}` : part;
+    try { await FP.browse('data', cur); } catch { await FP.createDirectory('data', cur); }
+  }
+}

@@ -1,0 +1,318 @@
+<div class="sq-body">
+  <aside class="sq-controls">
+    <div class="sq-floors">
+      <div class="sq-floors-head">{{localize "STONEQUILL.FloorsHead" n=d.floors.length max=maxFloors}}
+        <a class="sq-reset" data-action="resetDefaults" data-tooltip="{{localize 'STONEQUILL.ResetDefaultsTip'}}"><i class="fa-solid fa-rotate-left"></i> {{localize "STONEQUILL.ResetDefaults"}}</a></div>
+      <div class="sq-floor-tabs">
+        <button type="button" class="sq-floor-add" data-action="addFloor" data-where="up" {{#unless canAddUp}}disabled{{/unless}} data-tooltip="{{localize 'STONEQUILL.AddFloorUpTip'}}"><i class="fa-solid fa-plus"></i> <i class="fa-solid fa-arrow-up"></i> {{localize "STONEQUILL.AddFloorUp"}}</button>
+        {{#each floorTabs}}<button type="button" class="sq-floor-tab {{#if active}}active{{/if}} {{#if main}}main{{/if}}" data-action="selectFloor" data-index="{{index}}" {{#if main}}data-tooltip="{{localize 'STONEQUILL.MainFloorTip'}}"{{/if}}><span class="sq-lv">{{lvText}}</span>{{#if main}}<i class="fa-solid fa-star"></i>{{/if}} <span class="sq-floor-name" data-index="{{index}}">{{name}}</span></button>{{/each}}
+        <button type="button" class="sq-floor-add" data-action="addFloor" data-where="down" {{#unless canAddDown}}disabled{{/unless}} data-tooltip="{{localize 'STONEQUILL.AddFloorDownTip'}}"><i class="fa-solid fa-plus"></i> <i class="fa-solid fa-arrow-down"></i> {{localize "STONEQUILL.AddFloorDown"}}</button>
+      </div>
+    </div>
+
+    <fieldset class="sq-fieldset">
+      <legend class="sq-floor-legend">{{f.name}}</legend>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.FloorName"}}</label>
+        <input type="text" name="f-name" value="{{f.name}}">
+      </div>
+      <div class="form-group stacked">
+        <label>{{#if isMainFloor}}{{localize "STONEQUILL.MapType"}}{{else}}{{localize "STONEQUILL.FloorType"}}{{/if}}</label>
+        <select name="f-type">
+          {{#each types}}<option value="{{value}}" {{#if selected}}selected{{/if}} {{#if disabled}}disabled{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      {{#if isHarbor}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.TavernPartTip'}}">
+        <label>{{localize "STONEQUILL.TavernPart"}}</label>
+        <select name="f-part">
+          {{#each harborParts}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      {{/if}}
+      {{#if showHarborSide}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.HarborSideTip'}}">
+        <label>{{localize "STONEQUILL.HarborSide"}}</label>
+        <select name="f-harborSide">{{#each harborSideList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if isEncounter}}
+      <fieldset class="sq-enc"><legend data-tooltip="{{localize 'STONEQUILL.EncounterTip'}}">{{localize "STONEQUILL.EncounterHead"}}</legend>
+        <label class="sq-check"><input type="checkbox" name="f-encForest" {{checked encForest}}> {{localize "STONEQUILL.EncForest"}}</label>
+        <label class="sq-check"><input type="checkbox" name="f-encRoad" {{checked encRoad}}> {{localize "STONEQUILL.EncRoad"}}</label>
+        <label class="sq-check"><input type="checkbox" name="f-encRuin" {{checked encRuin}}> {{localize "STONEQUILL.EncRuin"}}</label>
+        <label class="sq-check"><input type="checkbox" name="f-encCamp" {{checked encCamp}}> {{localize "STONEQUILL.EncCamp"}}</label>
+        <div class="form-group stacked">
+          <label>{{localize "STONEQUILL.EncWater"}}</label>
+          <select name="f-encWater">{{#each encWaterList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        </div>
+      </fieldset>
+      {{/if}}
+      {{#if showMoat}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.CastleKeepTip'}}">
+        <label>{{localize "STONEQUILL.CastleKeep"}}</label>
+        <select name="f-castleKeep">{{#each castleKeepList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.MoatTip'}}">
+        <label>{{localize "STONEQUILL.Moat"}}</label>
+        <select name="f-moat">{{#each moatList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if showStream}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.StreamTip'}}">
+        <label>{{localize "STONEQUILL.Stream"}}</label>
+        <select name="f-stream">{{#each streamList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if showRiver}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.CityRiverTip'}}">
+        <label>{{localize "STONEQUILL.CityRiver"}}</label>
+        <select name="f-river">{{#each riverList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.AlehouseTip'}}">
+        <label>{{localize "STONEQUILL.Alehouse"}}</label>
+        <select name="f-alehouse">{{#each alehouseList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if showInnRooms}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.InnRoomsTip'}}">
+        <label>{{localize "STONEQUILL.InnRooms"}}</label>
+        <select name="f-innRooms">{{#each innRoomsList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if isShip}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.Deck"}}</label>
+        <select name="f-deck">
+          {{#each shipDecks}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      {{/if}}
+      {{#if showVariant}}
+      <div class="form-group stacked"{{#if isMixed}} data-tooltip="{{localize 'STONEQUILL.MixVariantTip'}}"{{/if}}>
+        <label>{{localize "STONEQUILL.DungeonLayout"}}</label>
+        <select name="f-variant">{{#each variants}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if showDwRiver}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.DwRiverTip'}}">
+        <label>{{localize "STONEQUILL.DwRiver"}}</label>
+        <select name="f-dwRiver">{{#each dwRiverList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if showEntry}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EntryTip'}}">
+        <label>{{localize "STONEQUILL.Entry"}}</label>
+        <select name="f-access">{{#each entries}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if isMixed}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.MixLayout"}}</label>
+        <select name="f-mixLayout" data-tooltip="{{localize 'STONEQUILL.MixLayoutTip'}}">{{#each mixLayouts}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{#if showMixStairs}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.MixStairsTip'}}">
+        <label>{{localize "STONEQUILL.MixStairs"}}</label>
+        <select name="f-mixStairs">{{#each mixStairsList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{/if}}
+      {{#if isCave}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.CaveShape"}}</label>
+        <select name="f-caveShape">{{#each caveShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.Water"}}</label>
+        <select name="f-water">{{#each waters}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if showBattlements}}
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.BattlementsTip'}}"><input type="checkbox" name="f-battlements" {{checked battlements}}> {{localize "STONEQUILL.Battlements"}}</label>
+      {{/if}}
+      {{#if isTowerType}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.TowerShape"}}</label>
+        <select name="f-towerShape">{{#each towerShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if isTemple}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.TempleShapeTip'}}">
+        <label>{{localize "STONEQUILL.TempleShape"}}</label>
+        <select name="f-templeShape">{{#each templeShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.TempleSiteTip'}}">
+        <label>{{localize "STONEQUILL.TempleSite"}}</label>
+        <select name="f-templeSite">{{#each templeSites}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if isFortress}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.FortShape"}}</label>
+        <select name="f-fortShape">{{#each fortShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.WallTowerShape"}}</label>
+        <select name="f-wallTowers">{{#each wallTowerShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.KeepShapeTip'}}">
+        <label>{{localize "STONEQUILL.KeepShape"}}</label>
+        <select name="f-keepShape">{{#each keepShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if isTower}}
+      <div class="form-group stacked">
+        <label>{{layoutLabel}}</label>
+        <select name="f-layout">
+          {{#each layouts}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      {{/if}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.Density"}}</label>
+        <input type="range" name="f-density" min="1" max="5" step="1" value="{{f.density}}">
+      </div>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.Loops"}}</label>
+        <input type="range" name="f-loops" min="0" max="100" step="1" value="{{loopsPct}}">
+      </div>
+      <div class="form-group stacked">
+        <label>{{#if multi}}{{localize "STONEQUILL.SizeAll"}}{{else}}{{localize "STONEQUILL.Size"}}{{/if}}</label>
+        <select name="size">
+          {{#each sizes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.Seed"}}</label>
+        <div class="sq-row">
+          <input type="number" name="f-seed" min="0" value="{{f.seed}}">
+          <button type="button" data-action="reroll" data-tooltip="{{localize 'STONEQUILL.SeedTip'}}"><i class="fa-solid fa-dice"></i></button>
+        </div>
+      </div>
+      {{#if multi}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.BaseSeed"}}</label>
+        <div class="sq-row">
+          <input type="number" name="stairSeed" min="0" value="{{d.stairSeed}}">
+          <button type="button" data-action="rerollStairs" data-tooltip="{{localize 'STONEQUILL.BaseSeedTip'}}"><i class="fa-solid fa-dice"></i></button>
+        </div>
+        <p class="hint">{{localize "STONEQUILL.SeedHint"}}</p>
+      </div>
+      <button type="button" class="sq-remove" data-action="removeFloor"><i class="fa-solid fa-trash"></i> {{localize "STONEQUILL.RemoveFloor"}}</button>
+      {{/if}}
+    </fieldset>
+
+    <fieldset class="sq-fieldset">
+      <legend>{{localize "STONEQUILL.WholeMap"}}</legend>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.MapTitle"}}</label>
+        <input type="text" name="title" value="{{d.title}}" placeholder="{{localize 'STONEQUILL.MapTitlePlaceholder'}}">
+      </div>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.RockStyle"}}</label>
+        <select name="style">
+          {{#each styles}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      {{#if showTavernShape}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.TavernShapeTip'}}">
+        <label>{{localize "STONEQUILL.TavernShape"}}</label>
+        <select name="tavernShape">{{#each tavernShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
+      {{#if showCondition}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.ConditionTip'}}">
+        <label>{{localize "STONEQUILL.Condition"}}</label>
+        <select name="condition">
+          {{#each conditions}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      {{/if}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.DoorStyle"}}</label>
+        <select name="doorStyle">
+          {{#each doorStyles}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.Scale"}}</label>
+        <select name="scale">
+          {{#each scales}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+
+      {{#if shipDesign}}
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.ShipStairs"}}</label>
+        <select name="shipStairs">
+          {{#each shipStairsChoices}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      {{/if}}
+      {{#if multi}}
+      {{#if shipDesign}}
+      <p class="hint">{{localize "STONEQUILL.ShipHint"}}</p>
+      {{else}}
+      {{/if}}
+      <div class="sq-row">
+        <div class="form-group stacked">
+          <label>{{localize "STONEQUILL.FloorHeight" unit=heightUnit}}</label>
+          <input type="number" name="floorHeight" min="1" step="1" value="{{d.floorHeight}}">
+        </div>
+        {{#if showPerLink}}
+        <div class="form-group stacked">
+          <label>{{localize "STONEQUILL.StairsPerLink"}}</label>
+          <select name="stairsPerLink">
+            {{#each stairs}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+          </select>
+        </div>
+        {{/if}}
+      </div>
+      {{/if}}
+
+      <label class="sq-check"><input type="checkbox" name="numbers" {{checked d.numbers}}> {{localize "STONEQUILL.Numbers"}}</label>
+      <label class="sq-check"><input type="checkbox" name="frame" {{checked d.frame}}> {{localize "STONEQUILL.Frame"}}</label>
+      <label class="sq-check"><input type="checkbox" name="grid" {{checked d.grid}}> {{localize "STONEQUILL.Grid"}}</label>
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.ShowWallsTip'}}"><input type="checkbox" name="showWalls" {{checked d.showWalls}}> {{localize "STONEQUILL.ShowWalls"}}</label>
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.DarkTip'}}"><input type="checkbox" name="dark" {{checked d.dark}}> {{localize "STONEQUILL.Dark"}}</label>
+      {{#if showRoofs}}
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.RoofsTip'}}"><input type="checkbox" name="roofs" {{checked roofs}}> {{localize "STONEQUILL.Roofs"}}</label>
+      {{/if}}
+      {{#if showTrees}}
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.TreeWallsTip'}}"><input type="checkbox" name="treeWalls" {{checked treeWalls}}> {{localize "STONEQUILL.TreeWalls"}}</label>
+      {{/if}}
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.NotesTip'}}"><input type="checkbox" name="notes" {{checked notes}}> {{localize "STONEQUILL.Notes"}}</label>
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.FurnitureTip'}}"><input type="checkbox" name="furniture" {{checked furniture}}> {{localize "STONEQUILL.Furniture"}}</label>
+      {{#if showRoofs}}<label class="sq-check" data-tooltip="{{localize 'STONEQUILL.LettersTip'}}"><input type="checkbox" name="letters" {{checked letters}}> {{localize "STONEQUILL.Letters"}}</label>{{/if}}
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.FloorTexTip'}}"><input type="checkbox" name="floorTex" {{checked floorTex}}> {{localize "STONEQUILL.FloorTex"}}</label>
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.LightsTip'}}"><input type="checkbox" name="lights" {{checked d.lights}}> {{localize "STONEQUILL.Lights"}}</label>
+      <label class="sq-check sq-sub"><input type="checkbox" name="lightsOn" {{checked d.lightsOn}}> {{localize "STONEQUILL.LightsOn"}}</label>
+
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.ColorsTip'}}">
+        <label>{{localize "STONEQUILL.Colors"}}</label>
+        <select name="colors">{{#each colorModes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      <div class="form-group stacked">
+        <label>{{localize "STONEQUILL.Resolution"}}</label>
+        <select name="exportP">
+          {{#each exportPs}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </div>
+      <p class="hint">{{{folderHint}}}</p>
+    </fieldset>
+
+    {{#if target}}
+    <p class="sq-target"><i class="fa-solid fa-pen-to-square"></i> {{localize "STONEQUILL.Editing" name=target}}
+      <a data-action="detachScene" data-tooltip="{{localize 'STONEQUILL.DetachTip'}}"><i class="fa-solid fa-xmark"></i></a></p>
+    <button type="button" class="sq-create" data-action="updateScene"><i class="fa-solid fa-rotate"></i> {{localize "STONEQUILL.UpdateScene"}}</button>
+    <button type="button" class="sq-create sq-secondary" data-action="createScene"><i class="fa-solid fa-map"></i> {{localize "STONEQUILL.CreateAsNew"}}</button>
+    {{else}}
+    <button type="button" class="sq-create" data-action="createScene"><i class="fa-solid fa-map"></i> {{localize "STONEQUILL.CreateScene"}}</button>
+    {{/if}}
+  </aside>
+  <section class="sq-view">
+    <div class="sq-canvas-wrap"><canvas class="sq-preview"></canvas></div>
+    <div class="sq-status"></div>
+  </section>
+</div>
