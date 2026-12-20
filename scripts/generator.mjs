@@ -443,7 +443,7 @@ function floorOptions(design, i) {
   const lv = multi ? levelOf(design, i) : 0, isTop = multi && lv > 0 && lv === topLevel(design);
   const acc = floorAccess(f, lv === 0 && (f.type !== 'dungeon' || !multi || topLevel(design) === 0));
   return {
-    ...design, ...f, floors: undefined, floorIndex: i, floorLevel: lv, floorName: f.name,
+    ...design, ...f, floors: undefined, floorIndex: i, floorLevel: lv, floorName: f.name, multiFloor: multi,
     anchors: multi ? floorAnchors(design, i) : [], entrance: acc ? acc !== 'none' : lv === 0, entry: acc === 'gate' ? 'gate' : acc ? 'stairs' : f.entry,
     zoneSeed: multi ? design.stairSeed : f.seed,
     battlements: !!f.battlements && f.type === 'tower' && (!multi || isTop),
@@ -1291,10 +1291,12 @@ function numberLabels(m, start) {
   m.labels.forEach((l, i) => l.text = String(i + 1));
 }
 
+// Tiheys 0–5 (askel 0,25). Alle 1:n tiheydellä vähimmäismäärät pienenevät suhteessa: 0 → ei yhtään.
+const lowMin = (k, d) => d >= 1 ? k : Math.round(k * d);
 // ---------- Generaattorit ----------
 function genDungeon(m, rng, opt) {
   const anchors = opt.anchors || [], C = m.cols, R = m.rows;
-  const extra = Math.round(C * R / (150 - 20 * opt.density));
+  const extra = Math.round(C * R / (150 - 20 * opt.density) * Math.min(1, opt.density));   // tiheys 0: vain muutama huone
   const variant = resolveChoice(opt.variant, DUNGEON_VARIANTS, opt.seed, 0x6a11), vr = makeRng((opt.seed ^ 0x4b1d) >>> 0);
   m.variant = variant;
   // Kääpiöhallien joki: oletus vanhoissa tallennuksissa ei jokea; Satunnainen noin joka toinen
@@ -1321,7 +1323,7 @@ function genDungeon(m, rng, opt) {
     if (addCellBlock(m, vr)) factor = 0.55; else m.variant = 'classic';
   } else if (variant === 'maze') { sz = [2, 4, 2, 4]; factor = 1.6; loops = Math.min(1, loops + 0.5); }
   else if (variant === 'dwarf') { if (dwarfHalls(m, vr)) factor = 0; else m.variant = 'classic'; }
-  if (factor > 0) placeRooms(m, rng, m.rooms.length + Math.max(2, Math.round(extra * factor)), variant !== 'maze', sz);
+  if (factor > 0) placeRooms(m, rng, m.rooms.length + Math.max(opt.density === 0 ? 1 : 2, Math.round(extra * factor)), variant !== 'maze', sz);
   // Yhteydet: sellit ja kääpiöhallien huoneet ovat jo käytävissä kiinni, joten ne jätetään verkon ulkopuolelle
   const net = m.rooms.filter(r => !r.cell && !r.dw), pts = net.map(r => [r.x + r.w / 2, r.y + r.h / 2]), e = mst(pts);
   for (const [ia, ib] of e.concat(extraEdges(pts, e, rng, loops))) {
@@ -1414,6 +1416,9 @@ function ensureHallsReachable(m, start) {
     connectDry(m, start, 'bridge');
   }
 }
+// Sekoituksen tiheys: luolan kammioiden ja salien määrä (0 = vähän, 5 = paljon)
+const mixCaveF = (d, blend) => blend ? 0.45 + 0.13 * d : 0.35 + 0.3 * d;   // sekoitetussa luola ei saa viedä salien tilaa
+const mixHalls = (m, d, share, factor) => Math.max(d === 0 ? 1 : 2, Math.round(m.cols * m.rows * share / (150 - 20 * d) * Math.min(1, d) * factor));
 function genMixed(m, rng, noise, opt) {
   if ((opt.mixLayout ?? 'split') === 'split') return genMixedSplit(m, rng, noise, opt);
   // Sellit ja kääpiöhallit tarvitsevat yhtenäistä kalliota: luola kaivetaan niille varatun alueen ulkopuolelle.
@@ -1424,14 +1429,14 @@ function genMixed(m, rng, noise, opt) {
   if (mz) {
     // Jos varattu alue jättää luolalle liian vähän tilaa (pieni kartta), luola tehdään ilman varausta.
     const g0 = m.grid.slice(), r0 = m.room.slice(), s0 = m.stairs.slice(), rm0 = m.rooms.slice();
-    genCave(m, rng, noise, { ...opt, zone: mz }, 0.6);
-    if (m.chambers.filter(c => !c.anchor).length < 3) { m.grid.set(g0); m.room.set(r0); m.stairs = s0; m.rooms = rm0; m.lake = null; m.river = null; m.seaPool = null; genCave(m, rng, noise, opt, 0.6); }
-  } else genCave(m, rng, noise, opt, 0.6);
+    genCave(m, rng, noise, { ...opt, zone: mz }, 0.6 * mixCaveF(opt.density, true));
+    if (m.chambers.filter(c => !c.anchor).length < 3) { m.grid.set(g0); m.room.set(r0); m.stairs = s0; m.rooms = rm0; m.lake = null; m.river = null; m.seaPool = null; genCave(m, rng, noise, opt, 0.6 * mixCaveF(opt.density, true)); }
+  } else genCave(m, rng, noise, opt, 0.6 * mixCaveF(opt.density, true));
   if (opt.entrance !== false) caveEntrance(m, rng);
   computeWater(m, noise);
   const bigDry = bigDryCells(m);
   const BV = builtVariant(m, opt, () => true, m.cols / 2, m.rows / 2, m.cols * 0.7, m.rows * 0.7);
-  if (BV.factor > 0) placeRooms(m, rng, m.rooms.length + Math.max(2, Math.round((rng.ri(3, 4) + opt.density) * BV.factor)), m.variant !== 'maze', BV.sz);
+  if (BV.factor > 0) placeRooms(m, rng, m.rooms.length + mixHalls(m, opt.density, 0.4, BV.factor), m.variant !== 'maze', BV.sz);
   // Liitä salit luolaan tai jo liitettyyn saliin, lähimmät ensin
   const C = m.cols, connected = new Set();
   const nearCave = r => Math.min(...m.chambers.map(c => Math.hypot(c.x - r.x - r.w / 2, c.y - r.y - r.h / 2)));
@@ -1477,14 +1482,14 @@ function genMixedSplit(m, rng, noise, opt) {
   const Z = mixZone(m, opt.zoneSeed ?? opt.seed), C = m.cols; m.zone = Z;
   const anchors = opt.anchors || [];
   const onCave = s => (Z.horiz ? s.x + s.w / 2 : s.y + s.h / 2) < Z.cut === Z.first;
-  genCave(m, rng, noise, { ...opt, anchors: anchors.filter(onCave), riverAvoid: anchors, zone: Z }, 0.5);
+  genCave(m, rng, noise, { ...opt, anchors: anchors.filter(onCave), riverAvoid: anchors, zone: Z }, 0.5 * mixCaveF(opt.density));
   if (opt.entrance !== false) caveEntrance(m, rng);
   computeWater(m, noise);
   const bigDry = bigDryCells(m);
   anchorRooms(m, rng, anchors.filter(s => !onCave(s)));
   const L = Z.horiz ? m.cols : m.rows, hlo = Z.first ? Z.cut : 0, hhi = Z.first ? L : Z.cut, hc = (hlo + hhi) / 2, hs = hhi - hlo;
   const BV = builtVariant(m, opt, (x, y, w, h) => Z.hall(x, y, w, h), Z.horiz ? hc : m.cols / 2, Z.horiz ? m.rows / 2 : hc, Z.horiz ? hs : m.cols, Z.horiz ? m.rows : hs);
-  if (BV.factor > 0) placeRooms(m, rng, m.rooms.length + Math.max(2, Math.round((rng.ri(4, 5) + opt.density) * BV.factor)), m.variant !== 'maze', BV.sz, (x, y, w, h) => Z.hall(x, y, w, h));
+  if (BV.factor > 0) placeRooms(m, rng, m.rooms.length + mixHalls(m, opt.density, 0.5, BV.factor), m.variant !== 'maze', BV.sz, (x, y, w, h) => Z.hall(x, y, w, h));
   const distCut = r => Math.abs((Z.horiz ? r.x + r.w / 2 : r.y + r.h / 2) - Z.cut);
   const connected = new Set(), maxLinks = rng.ri(1, 2); let links = 0;
   const caveGoal = k => m.grid[k] === CAVE && bigDry[k];
@@ -2388,7 +2393,7 @@ function genFortress(m, rng, opt) {
   const distPath = (x, y) => { const ex = pathB[0] - pathA[0], ey = pathB[1] - pathA[1], h = clamp(((x - pathA[0]) * ex + (y - pathA[1]) * ey) / (ex * ex + ey * ey), 0, 1); return Math.hypot(x - pathA[0] - ex * h, y - pathA[1] - ey * h); };
 
   // Sivurakennukset pihalle, mieluiten muurin viereen
-  const nB = clamp(Math.round((rng.ri(1, 2) + opt.density - 1) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.6)), 1, 9);
+  const nB = clamp(Math.round((rng.ri(1, 2) + opt.density - 1) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.6)), lowMin(1, opt.density), opt.density < 1 ? Math.round(2 * opt.density) : 9);   // tiheys 0: vain päälinna
   for (let slot = 0; slot < nB; slot++) {
     let best = null, bs = Infinity;
     for (let at = 0; at < 120; at++) {
@@ -2731,7 +2736,7 @@ function genVillage(m, rng, opt) {
     if (fits(b) && (!inn || b.near < inn.near)) inn = b;
   }
   if (inn) { inn.inn = true; houses.push(inn); }
-  const nH = clamp(Math.round((3 + 2 * opt.density) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.5)), 4, 18);
+  const nH = opt.density < 1 ? lowMin(4, opt.density) : clamp(Math.round((3 + 2 * opt.density) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.5)), 4, 18);   // tiheys 0: vain kapakka
   for (let n = 0; n < nH; n++) for (let at = 0; at < 150; at++) {
     const b = candidate(vr.ri(4, 7), vr.ri(3, 5));
     if (b.w < b.h + 1 && b.h < b.w + 1 && vr.f() < 0.5) continue;
@@ -3001,7 +3006,7 @@ function genCity(m, rng, opt) {
         if (freeRect(r)) { take(r, cr.f() < shopP ? 'shop' : 'house'); t = tEnd; placed = true; break; }
       }
       if (!placed) t++;
-      else if (cr.f() < (dens <= 2 ? 0.5 : dens === 3 ? 0.2 : 0.05)) t++;   // väljemmin: rako talojen väliin
+      else if (cr.f() < (dens <= 2 ? 0.5 : dens <= 3 ? 0.5 - 0.3 * (dens - 2) : dens < 4 ? 0.2 - 0.15 * (dens - 3) : 0.05)) t++;   // väljemmin: rako talojen väliin
     }
   };
   // Kauppahuone torin laidalle
@@ -3013,13 +3018,17 @@ function genCity(m, rng, opt) {
     if (freeRect(r)) { mr = r; break; }
   }
   // Monikerroksisessa kaupungissa kauppahuone tulee pohjasta (ylä- ja kellarikerros sen kohdalla)
-  if (CP.merch && freeRect(CP.merch)) mr = CP.merch;
+  if (opt.density === 0) mr = null;   // tiheys 0: vain kapakka (paitsi monikerroksisen pohjan kauppahuone)
+  if (CP.merch && freeRect(CP.merch) && (opt.density !== 0 || opt.multiFloor)) mr = CP.merch;
   if (mr) take(mr, 'merchant');
+  if (opt.density !== 0) {   // tiheys 0: ei talorivejä
   terrace(square, 'b-', 0.6); terrace(square, 'a-', 0.6); terrace(square, 'a+', 0.6);
   terrace(main, 'a-', 0.4); terrace(main, 'a+', 0.4);
   for (const s of CP.cross) { terrace(s, 'b-', 0.25); terrace(s, 'b+', 0.25); }
   for (const s of CP.streets.filter(s => s.alley)) { terrace(s, 'a-', 0.1); terrace(s, 'a+', 0.1); }
   for (const s of CP.streets.filter(s => s.lane)) terrace(s, 'b+', 0.1);
+  }
+  if (opt.density > 0 && opt.density < 1) { const kr = makeRng((opt.seed ^ 0x10751) >>> 0); for (let k = lots.length - 1; k >= 0; k--) if ((lots[k].kind === 'house' || lots[k].kind === 'shop') && kr.f() > opt.density) { const l = lots[k]; for (let y = l.b0; y < l.b1; y++) for (let x = l.a0; x < l.a1; x++) occ[oi(x, y)] = 0; lots.splice(k, 1); } }
   // Seppä portin lähelle
   { const near = lots.filter(l => l.kind === 'house' && l.b0 < b0 + 14 && Math.abs((l.a0 + l.a1) / 2 - (main.a0 + main.a1) / 2) < 12); if (near.length && cr.f() < 0.7) cr.pick(near).kind = 'smithy'; }
   const houses = lots.map(l => ({ ...rectG(l.a0, l.b0, l.a1, l.b1), kind: l.kind }));
@@ -3266,7 +3275,7 @@ function genMansion(m, rng, opt) {
   const inner = E ? { x: E.x + WT / 2 + 1, y: E.y + WT / 2 + 1, w: E.w - WT - 2, h: E.h - WT - 2 } : { x: 2, y: 2, w: C - 4, h: R - 4 };
   const edgeOk = b => { for (let k = 0; k <= 16; k++) { const fx = b.x - 0.8 + (b.w + 1.6) * k / 16, fy = b.y - 0.8 + (b.h + 1.6) * k / 16;
     for (const [x, y] of [[fx, b.y - 0.8], [fx, b.y + b.h + 0.8], [b.x - 0.8, fy], [b.x + b.w + 0.8, fy]]) if (roadDist(x, y) < 0.2) return false; } return true; };
-  const kinds = ['stable', 'cottage', 'store'], nOut = clamp(Math.round(E ? E.w * E.h / 260 : 2), 1, 3);
+  const kinds = ['stable', 'cottage', 'store'], nOut = opt.density < 1 ? lowMin(2, opt.density) : clamp(Math.round(E ? E.w * E.h / 260 : 2), 1, 3);   // tiheys 0: vain päärakennus
   for (let k = 0; k < nOut; k++) {
     let best = null;
     for (let at = 0; at < 300; at++) {
@@ -4153,12 +4162,12 @@ function genHarbor(m, rng, opt) {
   houses.push({ ...HP.tav, inn: true, kind: 'inn', tavern: true });
   void anchors;
   const front = (w, h, x) => ({ x: Math.round(x - w / 2), y: Math.floor(qy - 1.2 - 1.0 - h), w, h });
-  const nW = clamp(Math.round(C / 30) + hr.ri(0, 1), 1, 3);
+  const nW = dens === 0 ? 0 : clamp(Math.round(C / 30) + hr.ri(0, 1), 1, 3);   // tiheys 0: vain kapakka
   for (let n = 0, at = 0; n < nW && at < 200; at++) {
     const w = hr.ri(8, 11), h = hr.ri(5, 6), b = { ...front(w, h, hr.rf(w / 2 + 2, C - w / 2 - 2)), hall: true, kind: 'warehouse' };
     if (fits(b)) { houses.push(b); n++; }
   }
-  for (let at = 0; at < 100; at++) { const w = hr.ri(5, 6), h = hr.ri(4, 5), b = { ...front(w, h, hr.rf(w / 2 + 2, C - w / 2 - 2)), kind: 'office' }; if (fits(b)) { houses.push(b); break; } }
+  for (let at = 0; at < (dens === 0 ? 0 : 100); at++) { const w = hr.ri(5, 6), h = hr.ri(4, 5), b = { ...front(w, h, hr.rf(w / 2 + 2, C - w / 2 - 2)), kind: 'office' }; if (fits(b)) { houses.push(b); break; } }
   // Tiheä satama: talorivit rantakadun varteen ja sen taakse, väleissä vain kapea rako tai kuja
   if (dens >= 4) {
     // Rivit alhaalta ylös; seuraava rivi alkaa edellisen korkeimman talon takaa kujan (2 ruutua) jälkeen.
@@ -4179,7 +4188,7 @@ function genHarbor(m, rng, opt) {
   }
   // Muut talot katujen varsille
   const upPts = roads.slice(1).flatMap(r => r.pts.filter(p => p[1] > 1 && p[1] < qy - 3));
-  const nH = clamp(Math.round((2 + 1.5 * opt.density) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.5)), 2, dens >= 4 ? 24 : 12);
+  const nH = dens < 1 ? lowMin(3, dens) : clamp(Math.round((2 + 1.5 * opt.density) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.5)), 2, dens >= 4 ? 24 : 12);
   for (let n = 0; n < nH; n++) for (let at = 0; at < 150; at++) {
     let b;
     if (hr.f() < 0.5 && upPts.length) {
@@ -4443,7 +4452,7 @@ function genCamp(m, rng, opt) {
     const r = rng.rf(2.8, 3.4), a = rng.f() * TAU, d = rng.rf(K.plazaR + r + 1.2, K.plazaR + r + 5), x = K.cx + Math.cos(a) * d, y = K.cy + Math.sin(a) * d;
     if (clearHut(x, y, r)) { huts.push({ x, y, r, chief: true }); break; }
   }
-  const nH = clamp(Math.round((3 + 1.6 * opt.density) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.5)), 4, 16);
+  const nH = opt.density < 1 ? lowMin(4, opt.density) : clamp(Math.round((3 + 1.6 * opt.density) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.5)), 4, 16);   // tiheys 0: vain päällikön maja
   for (let n = 0, at = 0; n < nH && at < 4000; at++) {
     const r = rng.rf(1.5, at > 2500 ? 1.8 : 2.3), x = rng.rf(2, C - 2), y = rng.rf(2, R - 2);
     if (clearHut(x, y, r)) { huts.push({ x, y, r }); n++; }
