@@ -6,8 +6,8 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
 
 | | |
 |---|---|
-| ![A harbour with moored ships, piers, warehouses and a tavern](docs/harbor.jpg) | ![A village with a tavern, a watermill, houses and fields](docs/village.jpg) |
-| ![A fortress with octagonal wall towers and a round keep](docs/fortress.jpg) | ![A dungeon with numbered rooms and furniture](docs/dungeon.jpg) |
+| ![A harbour with moored ships, piers, warehouses and a tavern](docs/harbor.jpg) | ![A village with a tavern, a watermill, houses and fields](docs/village-mill.jpg) |
+| ![A fortress with octagonal wall towers and a round keep](docs/fortress.jpg) | ![A dungeon with numbered rooms and furniture](docs/dungeon-colour.jpg) |
 | ![Cave and built halls with an underground river and bridges](docs/cave-halls.jpg) | ![Halls around a pillared central chamber next to a cave lake, in black-and-white solid style](docs/halls-lake.jpg) |
 | ![Caves and halls in black-and-white solid style](docs/cave-halls-ink.jpg) | ![A dungeon in black-and-white stipple style](docs/dungeon-ink.jpg) |
 
