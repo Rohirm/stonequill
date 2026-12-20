@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- **Density** now goes from 0 to 5 in quarter steps (21 steps instead of 6).
+- **Density 0** makes only the main building: the tavern in villages, harbours and cities, the chief's hut in camps, the keep in fortresses and the main house in mansions. Dungeons get only a few rooms. Between 0 and 1 the number of buildings grows smoothly from one.
+- **Mixed (cave + halls):** density now clearly changes both the number of cave chambers and the number of built halls. Saved mixed maps look different when they are regenerated.
+- Whole-number densities 1–5 give the same maps as before on all other map types.
+
 ## 1.0.0
 
 First release.
