@@ -2,12 +2,14 @@
 
 A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps in an old-school ink style, with optional colours, and turns them into ready-to-play scenes: walls, doors, secret doors, windows, stairs between levels, water, lights and roofs are all set up for you.
 
-![A castle with a moat, in advanced colours](docs/castle.jpg)
+![A walled city on a river, with a market square, a tavern and a merchant house](docs/city.jpg)
 
 | | |
 |---|---|
-| ![A dungeon in black-and-white stipple style](docs/dungeon.jpg) | ![A village with a tavern, houses and a stream](docs/village.jpg) |
-| ![A forest encounter site with a river, a ruin and a campfire](docs/encounter.jpg) | |
+| ![A harbour with moored ships, piers, warehouses and a tavern](docs/harbor.jpg) | ![A village with a tavern, a watermill, houses and fields](docs/village.jpg) |
+| ![A fortress with octagonal wall towers and a round keep](docs/fortress.jpg) | ![A dungeon with numbered rooms and furniture](docs/dungeon.jpg) |
+| ![Cave and built halls with an underground river and bridges](docs/cave-halls.jpg) | ![Halls around a pillared central chamber next to a cave lake, in black-and-white solid style](docs/halls-lake.jpg) |
+| ![Caves and halls in black-and-white solid style](docs/cave-halls-ink.jpg) | |
 
 ## Features
 
