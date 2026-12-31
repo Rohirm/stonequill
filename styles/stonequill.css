@@ -4,9 +4,10 @@
 .stonequill .sq-controls .form-group.stacked { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin: 2px 0; }
 .stonequill .sq-controls .form-group.stacked > label { font-size: var(--font-size-12, 12px); opacity: .8; }
 .stonequill .sq-row { display: flex; gap: 6px; align-items: flex-end; }
-.stonequill .sq-row > input, .stonequill .sq-row > .form-group { flex: 1; min-width: 0; }
+.stonequill .sq-row > input, .stonequill .sq-row > select, .stonequill .sq-row > .form-group { flex: 1; min-width: 0; }
 .stonequill .sq-row > button { flex: 0 0 36px; }
 .stonequill .sq-floors-head { font-size: var(--font-size-12, 12px); opacity: .8; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; }
+.stonequill .sq-code { margin-bottom: 6px; }
 .stonequill .sq-reset { cursor: pointer; white-space: nowrap; }
 .stonequill .sq-reset:hover { text-decoration: underline; }
 .stonequill .sq-floor-tabs { display: flex; flex-direction: column; gap: 3px; }

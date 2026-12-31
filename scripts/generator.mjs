@@ -3,6 +3,9 @@
 // ja Foundryn seinät/ovet. Foundry-integraatio on tiedostoissa main.mjs ja app.mjs.
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
 const TAU = Math.PI * 2;
+// Kasvata yhdellä, kun sama siemen ja samat asetukset alkavat tuottaa eri kartan (tests/update-snapshots.mjs muistuttaa).
+// Karttakoodi (mapcode.mjs) varoittaa, jos koodi on tehty eri versiolla.
+const MAP_GENERATION = 1;
 const DX4 = [1, 0, -1, 0], DY4 = [0, 1, 0, -1];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -350,6 +353,26 @@ function designLinks(design) {
   linksCache.set(key, links);
   return links;
 }
+// Ilman portaita jääneet kerrosvälit: käydään kaikki paikat läpi. Vain viereisten kerrosvälien portaat
+// ovat samassa kerroksessa, joten muiden kanssa paikka saa olla sama. tries: [ehto, väli, kierreportaat?].
+function fillEmptyLinks(links, cols, rows, seed, tries) {
+  const rng = makeRng((seed ^ 0x3e7711) >>> 0);
+  for (let l = 0; l < links.length; l++) {
+    if (links[l].length) continue;
+    const near = [...(links[l - 1] ?? []), ...(links[l + 1] ?? [])];
+    for (const [fits, gap, spiral] of tries) {
+      if (links[l].length) break;
+      const list = [];
+      for (let y = 6; y <= rows - 8; y++) for (let x = 6; x <= cols - 8; x++) for (const dir of spiral ? ['s'] : ['s', 'e']) {
+        const s = { x, y, w: spiral || dir === 'e' ? 2 : 1, h: spiral || dir === 's' ? 2 : 1, dir, link: l, ...(spiral ? { spiral: true } : {}) };
+        if (near.some(p => x < p.x + p.w + gap && p.x < x + s.w + gap && y < p.y + p.h + gap && p.y < y + s.h + gap)) continue;
+        if (avoidOk(s) && fits(s)) list.push(s);
+      }
+      if (list.length) links[l] = [rng.pick(list)];
+    }
+  }
+  return links;
+}
 function rawDesignLinks(design) {
   const [cols, rows] = designDims(design), n = design.floors.length;
   if (n < 2) return [];
@@ -361,15 +384,19 @@ function rawDesignLinks(design) {
     // Kahden kannenalaisen kerroksen välillä portaat voivat olla missä tahansa rungon sisällä.
     const fUp = shipFits(S, true), fDown = shipFits(S, false), fAny = shipFits(S, 'any');
     const pick = l => kinds[l] === 'castle' || kinds[l + 1] === 'castle' ? fUp : kinds[l] === 'deck' || kinds[l + 1] === 'deck' ? fDown : fAny;
-    if (design.shipStairs === 'random') return planStairs(cols, rows, n, design.stairsPerLink, design.stairSeed, st => pick(st.link)(st));
-    return shipEndStairs(S, kinds, design.stairSeed, pick);
+    const inHull = st => pick(st.link)(st);
+    const L = design.shipStairs === 'random' ? planStairs(cols, rows, n, design.stairsPerLink, design.stairSeed, inHull) : shipEndStairs(S, kinds, design.stairSeed, pick);
+    return fillEmptyLinks(L, cols, rows, design.stairSeed, [[inHull, 1, false], [inHull, 0, false]]);
   }
   // Sekoitus erillään: portaat vain rakennetulle puolelle (ellei valittu "missä tahansa")
   const builtOnly = f => f && f.type === 'mixed' && (f.mixLayout ?? 'split') === 'split' && (f.mixStairs ?? 'built') === 'built';
   const Z = design.floors.some(builtOnly) ? mixZone({ cols, rows }, design.stairSeed) : null;
   const KP = design.floors.some(f => f.type === 'camp') ? campPlan(cols, rows, design.stairSeed) : null;
   const TPL = design.floors.some(f => f.type === 'temple') ? templePlan(cols, rows, design.stairSeed, templeShapeOf(design)) : null;
-  if (TPL) return planStairs(cols, rows, n, design.stairsPerLink, design.stairSeed, s => TPL.vestries.some(v => s.x >= v.x + 1 && s.y >= v.y && s.x + s.w <= v.x + v.w - 1 && s.y + s.h <= v.y + v.h - 1));
+  if (TPL) {
+    const inVestry = s => TPL.vestries.some(v => s.x >= v.x + 1 && s.y >= v.y && s.x + s.w <= v.x + v.w - 1 && s.y + s.h <= v.y + v.h - 1);
+    return fillEmptyLinks(planStairs(cols, rows, n, design.stairsPerLink, design.stairSeed, inVestry), cols, rows, design.stairSeed, [[inVestry, 1, false], [inVestry, 0, false]]);
+  }
   const TL = l => [design.floors[l], design.floors[l + 1]].some(f => f && (f.type === 'tower' || f.type === 'fortress'));
   const fits = T || Z || KP ? s => {
     if (KP) { const x = s.x + s.w / 2, y = s.y + s.h / 2;
@@ -380,6 +407,38 @@ function rawDesignLinks(design) {
     return true;
   } : undefined;
   const links = planStairs(cols, rows, n, design.stairsPerLink, design.stairSeed, fits, !!T);
+  if (!T && links.some(l => !l.length)) {
+    // Kerrosväli, jossa ei ole leiriä eikä sekakarttaa, on vapaa; ahtaassa leirissä riittää pienempi väljyys
+    const both = s => [design.floors[s.link], design.floors[s.link + 1]];
+    const free = s => both(s).every(f => f.type === 'dungeon' || f.type === 'cave');
+    const camp = s => { if (!KP || !both(s).some(f => f.type === 'camp')) return false;
+      const x = s.x + s.w / 2, y = s.y + s.h / 2;
+      return sdPoly(KP.poly, x, y) < -3 && Math.hypot(x - KP.cx, y - KP.cy) > KP.plazaR + 2 && KP.paths.every(p => polyDist(p.pts, x, y) > p.hw + 1.5); };
+    fillEmptyLinks(links, cols, rows, design.stairSeed, [[fits ?? free, 1, false], [free, 1, false], [camp, 1, false], [fits ?? free, 0, false]]);
+  }
+  if (T && links.some(l => !l.length)) {
+    const ff = design.floors.find(f => f.type === 'fortress'), F = ff ? fortressPlan(cols, rows, design.stairSeed, ff.fortShape, ff.wallTowers, ff.keepShape) : null;
+    // Linnoituksen ja luolaston väli: portaat voivat olla myös pihalla
+    const yard = s => {
+      if (!F || [design.floors[s.link], design.floors[s.link + 1]].some(f => f.type === 'tower')) return false;
+      for (const x of [s.x, s.x + s.w / 2, s.x + s.w]) for (const y of [s.y, s.y + s.h / 2, s.y + s.h])
+        if (sdPoly(F.poly, x, y) > -(F.t / 2 + 1.5) || towerDist(T, x, y) < T.R + 1.5 || F.towers.some(K => towerDist(K, x, y) < K.R + 1.5)) return false;
+      return true;
+    };
+    fillEmptyLinks(links, cols, rows, design.stairSeed, [[fits, 1, true], [yard, 1, false], [fits, 0, true]]);
+    // Hyvin pieni torni: portaat vuorotellen kahdessa vierekkäisessä paikassa
+    if (links.some((l, i) => !l.length && TL(i))) {
+      const spots = [];
+      for (let y = 1; y < rows - 2; y++) for (let x = 1; x < cols - 2; x++) {
+        let ok = avoidOk({ x, y, w: 2, h: 2 });
+        for (const a of [0, 1, 2]) for (const b of [0, 1, 2]) if (towerDist(T, x + a, y + b) > (T.minRi ?? T.ri) - 0.1) ok = false;
+        if (ok) spots.push({ x, y });
+      }
+      let pair = null, far = 0;
+      for (const a of spots) for (const b of spots) { const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y); if ((dx >= 2 || dy >= 2) && dx + dy > far) { far = dx + dy; pair = [a, b]; } }
+      if (pair) links.forEach((l, i) => { if (TL(i)) links[i] = [{ ...pair[i % 2], w: 2, h: 2, dir: i % 2 ? 'n' : 's', link: i, spiral: true }]; });
+    }
+  }
   const fi = fortWalkLevel(design);
   if (fi >= 0) { const ai = indexAtLevel(design, levelOf(design, fi) + 1), l = Math.min(fi, ai); if (links[l]) links[l] = links[l].concat(wallTowerStairs(fortWalkPlan(design, ai), l)); }
   return links;
@@ -405,6 +464,8 @@ function wallTowerStairs(F, link) {
       let ok = true;
       for (const [a, b] of [[0.5, 0.5], [1.5, 0.5], [0.5, 1.5], [1.5, 1.5]]) if (towerDist(T, x + a, y + b) > T.ri - 0.2) ok = false;
       for (const [a, b] of [[0, 0], [2, 0], [0, 2], [2, 2], [1, 0], [0, 1], [2, 1], [1, 2]]) if (towerDist(T, x + a, y + b) > T.ri - 0.02) ok = false;
+      // Muuritorni kiinni päälinnassa: portaat eivät saa osua päälinnan muuriin
+      if (F.keep) for (const a of [0, 0.5, 1, 1.5, 2]) for (const b of [0, 0.5, 1, 1.5, 2]) if (towerDist(F.keep, x + a, y + b) < F.keep.R + 0.05) ok = false;
       const d = Math.hypot(x + 1 - T.cx, y + 1 - T.cy);
       if (ok && d < bd) { bd = d; best = [x, y]; }
     }
@@ -435,6 +496,16 @@ function floorAccess(f, isMain) {
   return a;
 }
 // Yhden kerroksen generointiasetukset koko kartan suunnitelmasta.
+// Vuorokaudenaika ohjaa asukkaita ja scenen valoisuutta. Vanhoissa kartoissa on vain dark-valinta: pimeä ulkokartta = yö.
+// Maan alla (luolasto, luola, sekoitus, luolaan rakennettu temppeli) on aina pimeää.
+const TIMES = ['day', 'evening', 'night'];
+const templeSiteOf = (site, seed) => site === 'random' ? (makeRng((seed ^ 0x7c4e) >>> 0).f() < 0.35 ? 'cave' : 'ground') : site;
+function underground(design) {
+  const f = design.floors[mainIndex(design)] ?? design.floors[0];
+  return ['dungeon', 'cave', 'mixed'].includes(f.type) || (f.type === 'temple' && templeSiteOf(f.templeSite ?? design.templeSite, design.floors.length > 1 ? design.stairSeed : f.seed) === 'cave');
+}
+const timeOf = design => TIMES.includes(design.time) ? design.time : design.dark && !underground(design) ? 'night' : 'day';
+const darknessOf = design => underground(design) ? 1 : { day: 0, evening: 0.5, night: 1 }[timeOf(design)];
 function floorOptions(design, i) {
   const multi = design.floors.length > 1, [cols, rows] = designDims(design), side = harborSideOf(design);
   let f = design.floors[i];
@@ -443,7 +514,7 @@ function floorOptions(design, i) {
   const lv = multi ? levelOf(design, i) : 0, isTop = multi && lv > 0 && lv === topLevel(design);
   const acc = floorAccess(f, lv === 0 && (f.type !== 'dungeon' || !multi || topLevel(design) === 0));
   return {
-    ...design, ...f, floors: undefined, floorIndex: i, floorLevel: lv, floorName: f.name, multiFloor: multi,
+    ...design, ...f, time: timeOf(design), darkness: darknessOf(design), floors: undefined, floorIndex: i, floorLevel: lv, floorName: f.name, multiFloor: multi,
     anchors: multi ? floorAnchors(design, i) : [], entrance: acc ? acc !== 'none' : lv === 0, entry: acc === 'gate' ? 'gate' : acc ? 'stairs' : f.entry,
     zoneSeed: multi ? design.stairSeed : f.seed,
     battlements: !!f.battlements && f.type === 'tower' && (!multi || isTop),
@@ -496,6 +567,8 @@ function orientMap(m, side) {
   W.lights = (m.lights || []).map(l => { const [x, y] = X.p(l.x, l.y); return { ...l, x, y }; });
   W.openings = (m.openings || []).map(o => { const [x, y] = X.p(o.x, o.y), [nx, ny] = X.n(o.nx, o.ny); return { ...o, x, y, nx, ny }; });
   W.stairs = (m.stairs || []).map(s => ({ ...s, ...X.rect(s), dir: X.dir(s.dir) }));
+  if (m.start) { const q = s => { const [x, y] = X.p(s.x, s.y); return { ...s, x, y }; }; W.start = { party: m.start.party && q(m.start.party), folk: m.start.folk.map(s => ({ ...q(s), cells: s.cells.map(([x, y]) => X.p(x, y)) })) }; }
+  if (m.hidden) { const q = t => { const [x, y] = X.p(t.x, t.y); return { ...t, x, y }; }; W.hidden = { ...m.hidden, traps: m.hidden.traps.map(q), treasure: m.hidden.treasure.map(q) }; }
   if (m.houses) W.houses = m.houses.map(h => ({ ...h, ...X.rect(h) }));
   return W;
 }
@@ -2118,7 +2191,7 @@ function templeRole(design, i) {
 function genTemple(m, rng, opt) {
   const TP = opt.temple, T = TP.T, C = m.cols, BT = TEMPLE_BT, { nw, sw, cd, vb } = TP, W = T.w, H = T.h;
   const crypt = opt.templeRole === 'crypt';
-  const site = opt.templeSite === 'random' ? (makeRng(((opt.zoneSeed ?? opt.seed) ^ 0x7c4e) >>> 0).f() < 0.35 ? 'cave' : 'ground') : opt.templeSite;
+  const site = templeSiteOf(opt.templeSite, opt.zoneSeed ?? opt.seed);
   const caveF = !crypt && site === 'cave' ? templeCave(TP, m.cols, m.rows, opt.zoneSeed ?? opt.seed) : null;
   m.outside = crypt || caveF ? 'rock' : 'ground'; m.temple = TP;
   const outV = crypt ? 0 : M_GROUND;
@@ -3515,6 +3588,15 @@ function genEncounter(m, rng, opt) {
       q.ext = ext; ruin = q;
     }
   }
+  // Ahdas kartta: haetaan koko kartalta, yhä pienempi raunio ja väljyys
+  if (on('encRuin') && !ruin) {
+    const r2 = makeRng((opt.seed ^ 0x2b1d) >>> 0);
+    for (let at = 0; at < 3000 && !ruin; at++) {
+      const k = at / 3000, ri = r2.rf(2.4, 3.3) - 0.8 * k, ext = ri + 0.8, x = r2.rf(ext + 1.5, C - ext - 1.5), y = r2.rf(ext + 1.5, R - ext - 1.5), gap = 1.3 - 0.8 * k;
+      if (roadDist(x, y) < ext + gap || wDist(x, y) < ext + gap || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < ext + 2)) continue;
+      ruin = { round: true, x, y, ri, t: 0.8, ext };
+    }
+  }
   const ruinSd = !ruin ? () => Infinity : ruin.round ? (u, v) => Math.hypot(u - ruin.x, v - ruin.y) - ruin.ri
     : (u, v) => { const dx = Math.max(ruin.x0 - u, u - ruin.x0 - ruin.w), dy = Math.max(ruin.y0 - v, v - ruin.y0 - ruin.h); return dx > 0 || dy > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy); };
   m.classify = (u, v) => { const d = ruinSd(u, v); return d < 0 ? 1 : d < ruin?.t ? M_MASONRY : M_GROUND; };
@@ -3742,7 +3824,12 @@ function harborStairs(design, cols, rows, HP) {
       if (!cands.length) break;
       // Kauimmas jo sijoitetuista portaista (eteisessä ylös- ja alasportaat eri päihin)
       const scored = cands.map(s => { const nb = near(s); return [s, (nb.length ? Math.min(...nb.map(p => Math.hypot(p.x - s.x, p.y - s.y))) : 0) + rng.f() * 1.5]; });
-      const s = scored.reduce((a, b) => b[1] > a[1] ? b : a)[0];
+      const best = l => l.reduce((a, b) => b[1] > a[1] ? b : a)[0];
+      let s = best(scored);
+      // Linnan L-siiven seinä ulottuu päälinnan reunaruutuihin: portaat pois siiven vierestä
+      const W = HP.castle ? HP.side.find(b => b.wing) : null, inWing = (s, px, py) => s.x < W.x + W.w + px && W.x < s.x + s.w + px && s.y < W.y + W.h + py && W.y < s.y + s.h + py,
+        byWing = s => !!W && (inWing(s, 0.5, 0) || inWing(s, 0, 0.5));
+      if (byWing(s)) { const ok = scored.filter(q => !byWing(q[0])); if (ok.length) s = best(ok); }
       s.dir = s.w === 2 ? (rng.f() < 0.5 ? 'e' : 'w') : (rng.f() < 0.5 ? 'n' : 's');
       placed.push(s); list.push(s);
     }
@@ -3767,7 +3854,9 @@ function harborStairs(design, cols, rows, HP) {
     }
     links.push(list);
   }
-  return links;
+  // Kellarien alla olevat luolastot: vain viereisten kerrosvälien portaat ovat tiellä
+  const free = s => [design.floors[s.link], design.floors[s.link + 1]].every(f => f.type === 'dungeon' || f.type === 'cave');
+  return fillEmptyLinks(links, cols, rows, design.stairSeed, [[free, 1, false]]);
 }
 // Kaupungin kauppahuone maailman koordinaatteina (vain kaupungin pohjassa)
 function merchRect(HP) { return HP && HP.city && HP.merch ? HP.rectG(HP.merch.a0, HP.merch.b0, HP.merch.a1, HP.merch.b1) : null; }
@@ -5234,6 +5323,411 @@ function assignRoomKinds(m, opt) {
   m.roomKinds = items.filter(it => it.kind);
 }
 
+// ================= Asukkaat =================
+// Kerroksen asujat muuttavat huonetyyppejä (ja niiden kautta kalusteita ja kuvauksia), eivät seiniä, ovia tai portaita.
+// l.folk = { n, leader, prisoners, state }: montako huoneessa on ja mitä he tekevät. Omat satunnaisluvut.
+const INHABITANTS = ['locals', 'orcs', 'bandits', 'cult', 'soldiers', 'undead', 'beasts', 'abandoned'];
+const FOLK_TYPES = ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'temple', 'camp', 'village', 'harbor', 'city', 'mansion', 'castle', 'ship', 'encounter'];
+// Näissä rakennuksen tiloilla on oma käyttönsä (kapakka, valtaistuinsali, ruuma): asujat vaihtavat vain asuintilat
+const HOMES = ['village', 'harbor', 'city', 'mansion', 'castle', 'ship'], HOME_ROOMS = ['living', 'bedroom', 'guestroom', 'dormitory', 'commons', 'study', 'cabin'];
+const inhabitantsOf = opt => { const v = opt.inhabitants ?? 'none'; if (!FOLK_TYPES.includes(opt.type)) return null;
+  return v === 'random' ? makeRng((opt.seed ^ 0x7f01c) >>> 0).pick(INHABITANTS) : INHABITANTS.includes(v) ? v : null; };
+// rooms = tavalliset huoneet, halls = suuret salit, camp = leirin majat, cave = luolan kammiot
+// house = kylän, kaupungin, kartanon, linnan ja laivan asuintilat
+const HOUSE = {
+  orcs: ['den', 'loot', 'den', 'empty', 'den'], bandits: ['barracks', 'loot', 'store', 'barracks', 'empty'], cult: ['bedroom', 'shrine', 'bedroom', 'study', 'empty'],
+  soldiers: ['barracks', 'store', 'barracks', 'armory', 'empty'], undead: ['ossuary', 'empty', 'empty', 'ossuary', 'empty'], beasts: ['lair', 'empty', 'empty', 'empty'],
+};
+// Tavallinen väki (locals) ei muuta huoneita. Ihmiset valitaan huoneen mukaan: f.roles = tokenin tyyppi jokaiselle.
+const VILLAGERS = ['townsman', 'townswoman'], GUESTS = ['merchant', 'townsman', 'townswoman', 'ranger', 'townsman', 'dwarf', 'townswoman', 'halfling', 'merchant', 'elf'];
+function localRoles(m, opt) {
+  const kinds = new Map(m.roomKinds.filter(it => it.l).map(it => [it.l, it.kind])), noble = ['castle', 'mansion'].includes(opt.type), sea = ['harbor', 'ship'].includes(opt.type);
+  [...m.labels, ...(m.bands ?? [])].forEach((l, i) => {
+    const f = l.folk; if (!f?.n) return;
+    const rng = makeRng((opt.seed ^ Math.imul(i + 1, 0x27d4eb2f) ^ Math.imul(opt.folkSeed ?? 0, 0x9e3779b1)) >>> 0), k = l.kind ?? kinds.get(l) ?? (l.band ? 'band' : opt.type === 'ship' ? 'moored' : 'cave');
+    // [ensimmäinen, muut]
+    const guests = sea ? ['sailor', 'sailor', ...GUESTS] : GUESTS, crowd = noble ? ['noble', 'soldier', 'noble', 'townswoman'] : VILLAGERS;
+    const [first, rest] = {
+      taproom: ['innkeeper', guests], innkeeper: ['innkeeper', VILLAGERS], commons: [null, guests], guestroom: [null, guests], dormitory: [null, guests], cabin: [null, guests],
+      shop: ['merchant', VILLAGERS], office: ['merchant', ['sailor', 'merchant']], warehouse: ['merchant', VILLAGERS], loot: ['merchant', VILLAGERS],
+      netshed: [null, ['sailor']], moored: [null, ['sailor']], crew: [null, ['sailor']], captain: ['sailor', ['sailor']], hold: [null, ['sailor']], galley: [null, ['sailor']], seacave: [null, ['sailor']],
+      throne: ['noble', crowd], lord: ['noble', ['noble', 'townswoman']], hall: [noble ? 'noble' : null, crowd], dining: [noble ? 'noble' : null, crowd], bedroom: [null, noble ? ['noble', 'townswoman', 'townsman'] : VILLAGERS], study: [noble ? 'noble' : 'merchant', VILLAGERS],
+      library: ['priest', VILLAGERS], chapel: ['priest', VILLAGERS], nave: ['priest', VILLAGERS], sanctum: ['priest', ['priest']], shrine: ['priest', VILLAGERS], vestry: ['priest', ['priest']], narthex: [null, ['priest', ...VILLAGERS]],
+      guard: [null, ['soldier']], barracks: [null, ['soldier']], armory: [null, ['soldier']], roof: [null, ['soldier']], entry: [null, noble ? ['soldier'] : VILLAGERS], chief: ['noble', ['soldier', ...VILLAGERS]],
+      band: [l.band === 'ruin' ? 'ranger' : 'merchant', ['ranger', 'soldier', ...VILLAGERS]],
+    }[k] ?? [null, VILLAGERS];
+    if (l.out) { const calm = VILLAGERS, [a, b] = f.state === 'watch' ? ['soldier', ['soldier']] : { market: ['merchant', ['merchant', ...calm, ...calm]], pier: ['sailor', ['sailor', 'sailor', 'townsman']], yard: [null, noble ? ['soldier', 'noble', ...calm] : calm], outside: [null, opt.type === 'temple' ? ['priest', ...calm] : calm], road: [null, [...calm, ...calm, 'merchant', 'ranger']], street: [null, [...calm, ...calm, ...calm, 'merchant', 'soldier', 'dwarf', 'halfling']] }[l.band] ?? [null, calm];
+      f.roles = Array.from({ length: f.n }, (_, q) => q === 0 && a ? a : rng.pick(b)); return; }
+    f.roles = Array.from({ length: f.n }, (_, q) => q === 0 && first ? first : rng.pick(rest));
+  });
+}
+const FOLK = {
+  orcs: { rooms: ['den', 'den', 'armory', 'cell', 'loot', 'den', 'kitchen', 'store'], halls: ['den', 'dining'], camp: ['hut', 'hut', 'loot', 'hut', 'armory', 'cell'], cave: ['den', 'den', 'loot', 'empty', 'cell', 'den'], guards: 2 },
+  bandits: { rooms: ['barracks', 'loot', 'store', 'barracks', 'dining', 'armory', 'kitchen', 'cell'], halls: ['dining', 'hall'], camp: ['hut', 'hut', 'loot', 'hut', 'store', 'armory'], cave: ['den', 'loot', 'store', 'den', 'empty'], guards: 2 },
+  cult: { rooms: ['shrine', 'bedroom', 'library', 'cell', 'bedroom', 'store', 'study', 'dining'], halls: ['shrine'], camp: ['hut', 'shrine', 'hut', 'store', 'cell'], cave: ['shrine', 'den', 'cell', 'empty', 'store'], guards: 1 },
+  soldiers: { rooms: ['barracks', 'armory', 'barracks', 'store', 'kitchen', 'dining', 'study', 'barracks'], halls: ['dining', 'barracks'], camp: ['barracks', 'barracks', 'armory', 'store', 'kitchen'], cave: ['den', 'store', 'den', 'empty'], guards: 2 },
+  undead: { rooms: ['crypt', 'empty', 'crypt', 'ossuary', 'empty', 'shrine', 'crypt'], halls: ['crypt'], camp: ['empty', 'ossuary', 'hut', 'empty'], cave: ['ossuary', 'empty', 'crypt', 'empty'], guards: 0, leader: 'crypt' },
+  beasts: { rooms: ['lair', 'empty', 'lair', 'empty', 'empty'], halls: ['lair'], camp: ['lair', 'empty', 'empty'], cave: ['lair', 'empty', 'lair', 'empty'], guards: 0, leader: 'lair' },
+};
+// Tilat, joiden käyttö ei vaihdu asujien mukana (temppelin sali, vallitus…)
+const FOLK_KEEP = ['nave', 'sanctum', 'narthex', 'roof', 'chief', 'stable', 'smithy'];
+function settle(m, opt) {
+  const who = m.inhabitants = inhabitantsOf(opt); if (!who) return;
+  if (['abandoned', 'undead', 'beasts'].includes(who)) m.lights = [];   // kukaan ei pidä tulia yllä
+  if (who === 'abandoned') return;
+  const locals = who === 'locals', rng = makeRng((opt.seed ^ 0x3a9d7) >>> 0), G = FOLK[who] ?? {}, C = m.cols, living = !['undead', 'beasts'].includes(who);
+  const access = m.stairs.map(s => [s.x + s.w / 2, s.y + s.h / 2]); if (m.entrance) access.push([m.entrance[0] + 0.5, m.entrance[1] + 0.5]);
+  const far = c => access.length ? Math.min(...access.map(([x, y]) => Math.hypot(x - c[0], y - c[1]))) : 0;
+  const home = HOMES.includes(opt.type), camp = opt.type === 'camp', of = new Map(m.roomKinds.filter(it => it.l).map(it => [it.l, it])), spots = [];
+  for (const l of m.labels) {
+    const it = of.get(l);
+    if (it) spots.push({ l, it, n: it.n, c: it.c, keep: locals || home ? locals || !HOME_ROOMS.includes(it.kind) : FOLK_KEEP.includes(it.kind) || (it.r.cell && living) });
+    else if (home && l.anchor && !l.kind) spots.push({ l, deck: true, keep: true, n: 40, c: [l.anchor[0] + 0.5, l.anchor[1] + 0.5] });   // laivan kansi
+    else if (l.anchor && m.grid[l.anchor[1] * C + l.anchor[0]] === CAVE) { const c = [l.anchor[0] + 0.5, l.anchor[1] + 0.5], ch = (m.chambers || []).find(q => Math.hypot(q.x - c[0], q.y - c[1]) < q.r + 1.5); spots.push({ l, cave: true, keep: locals, n: ch ? Math.round(Math.PI * ch.r * ch.r) : 12, c }); }
+  }
+  // Kohtaamisessa ei ole huoneita: väki nuotiolla tai aukiolla, tiellä ja rauniolla
+  if (m.encounter) {
+    const fire = m.features.find(f => f.kind === 'campfire'), R = m.rows, add = (band, x, y) => m.bands.push({ band, text: '', x, y, anchor: [clamp(Math.floor(x), 1, C - 2), clamp(Math.floor(y), 1, R - 2)] });
+    m.bands = []; if (fire) add('camp', fire.x, fire.y); else add('clearing', C / 2, R / 2);
+    const road = m.roads?.[0]?.pts; if (road) { const p = road[Math.floor(road.length * (rng.f() < 0.5 ? 0.25 : 0.75))]; add('road', p[0], p[1]); }
+    if (m.encRuin) add('ruin', m.encRuin.x, m.encRuin.y);
+    for (const l of m.bands) spots.push({ l, band: l.band, keep: true, n: 40, c: [l.x, l.y] });
+  }
+  const put = (s, k) => { s.kind = s.l.kind = k; if (s.it) s.it.kind = k; };
+  const open = spots.filter(s => !s.keep).sort((a, b) => b.n - a.n);
+  // Johtaja: suurimmista huoneista se, joka on kauimpana sisäänkäynnistä. Vartijat lähinnä sisäänkäyntiä.
+  let boss = locals ? null : spots.find(s => s.it?.kind === 'chief' || (s.band && s === spots[0])) ?? null;
+  if (home && !locals) for (const k of ['throne', 'lord', 'captain', 'innkeeper', 'hall', 'taproom']) boss ??= spots.find(s => s.it?.kind === k) ?? null;
+  if (!boss && open.length > 2) { boss = open.slice(0, Math.min(4, open.length - 1)).reduce((a, b) => far(b.c) > far(a.c) ? b : a); put(boss, home && who === 'undead' ? 'ossuary' : G.leader ?? 'leader'); }
+  const guards = open.filter(s => s !== boss).sort((a, b) => far(a.c) - far(b.c)).slice(0, open.length > 3 && !home ? G.guards : 0);
+  for (const s of guards) put(s, 'guard');
+  const bags = { rooms: bagOf(rng, G.rooms), halls: bagOf(rng, G.halls), camp: bagOf(rng, G.camp), cave: bagOf(rng, G.cave), house: bagOf(rng, HOUSE[who]) };
+  for (const s of open) if (s !== boss && !guards.includes(s)) put(s, bags[home ? 'house' : camp ? 'camp' : s.cave ? 'cave' : s.it.r.hall || s.it.r.core ? 'halls' : 'rooms']());
+  const people = (s, rng) => {
+    const k0 = s.deck ? 'moored' : s.l.kind ?? s.it?.kind, some = (a, b, div = 7) => clamp(Math.round(s.n / div) + rng.ri(-1, 1), a, b), roll = rng.f();
+    const f = { n: 0, state: 'idle' };
+    // Rakennusten omat tilat rinnastetaan tavallisiin
+    const k = !home ? k0 : { crew: 'den', cabin: 'bedroom', galley: 'kitchen', taproom: 'dining', throne: 'dining', entry: G.guards ? 'guard' : 'empty', moored: G.guards ? 'guard' : 'empty', cellar: 'store', hold: 'store', warehouse: 'store', captain: 'bedroom', lord: 'bedroom', innkeeper: 'bedroom' }[k0] ?? k0;
+    if (locals) {
+      const has = (p, n, ...st) => { if (roll < p) Object.assign(f, { n, state: rng.pick(st) }); };
+      if (s.band) has(s.band === 'ruin' ? 0.4 : 1, s.band === 'camp' || s.band === 'clearing' ? rng.ri(2, 5) : rng.ri(1, 3), ...(s.band === 'camp' ? ['eat', 'sleep', 'idle'] : ['idle']));
+      else if (k0 === 'cell') { if (roll < 0.4) f.prisoners = 1; }
+      else if (k0 === 'taproom') has(1, some(3, 8, 9), 'eat', 'gamble');
+      else if (['guard', 'roof'].includes(k0) || (k0 === 'entry' && ['castle', 'mansion'].includes(opt.type))) has(0.85, rng.ri(1, 2), 'watch');
+      else if (['smithy', 'kitchen', 'galley', 'shop', 'office', 'warehouse', 'mill', 'netshed', 'stable', 'moored', 'library', 'study'].includes(k0)) has(0.75, rng.ri(1, 2), 'work');
+      else if (['throne', 'hall', 'dining', 'commons'].includes(k0)) has(0.75, some(2, 6, 10), 'eat', 'idle');
+      else if (['chapel', 'nave', 'sanctum', 'shrine', 'vestry'].includes(k0)) has(0.7, some(1, 5, 14), 'pray');
+      else if (k0 === 'living') has(0.7, rng.ri(1, 3), 'idle', 'eat', 'work', 'sleep');
+      else if (['barracks', 'crew', 'hut', 'chief', 'dormitory'].includes(k0)) has(0.8, some(1, 4, 8), 'sleep', 'gamble', 'idle');
+      else if (['bedroom', 'guestroom', 'cabin', 'captain', 'lord', 'innkeeper'].includes(k0)) has(0.5, rng.ri(1, 2), 'sleep', 'idle');
+      else has(s.cave ? 0.35 : 0.12, 1, 'idle');
+    } else if (s.band) {
+      const den = s.band === 'camp' || s.band === 'clearing';
+      if (who === 'undead') Object.assign(f, s.band === 'ruin' ? { n: rng.ri(2, 4), state: 'still' } : { n: rng.ri(1, 3), state: 'wander' });
+      else if (who === 'beasts') Object.assign(f, { n: den ? rng.ri(2, 4) : roll < 0.6 ? rng.ri(1, 2) : 0, state: den ? rng.pick(['eat', 'alert']) : 'alert' });
+      else Object.assign(f, den ? { n: rng.ri(3, 6), state: rng.pick(['sleep', 'eat', 'gamble', { orcs: 'quarrel', cult: 'pray', soldiers: 'gear', bandits: 'gamble' }[who]]) } : { n: rng.ri(1, 2), state: 'watch' });
+      if (den && living && rng.f() < 0.35) f.prisoners = 1;
+    } else if (who === 'beasts') { if (k === 'lair') Object.assign(f, { n: some(1, 4, 16), state: rng.pick(['sleep', 'eat', 'alert']) }); }
+    else if (who === 'undead') { if (['crypt', 'ossuary'].includes(k)) Object.assign(f, { n: some(1, 5, 9), state: rng.pick(['still', 'still', 'wander']) }); else if (roll < 0.25) Object.assign(f, { n: 1, state: 'wander' }); }
+    else if (['den', 'barracks', 'hut', 'bedroom'].includes(k)) { if (roll < 0.8) Object.assign(f, { n: some(1, k === 'bedroom' ? 2 : 7), state: rng.pick(['sleep', 'sleep', ...{ orcs: ['gamble', 'quarrel'], bandits: ['gamble', 'gamble'], cult: ['whisper', 'pray'], soldiers: ['gear', 'gamble'] }[who]]) }); }
+    else if (k === 'guard' || k === 'roof') Object.assign(f, { n: rng.ri(1, 3), state: 'watch' });
+    else if (k === 'dining' || k === 'hall') { if (roll < 0.7) Object.assign(f, { n: some(2, 6, 10), state: 'eat' }); }
+    else if (k === 'kitchen' || k === 'smithy' || k === 'stable') { if (roll < 0.7) Object.assign(f, { n: rng.ri(1, 2), state: 'work' }); }
+    else if (['shrine', 'chapel', 'nave', 'sanctum'].includes(k)) { if (roll < (who === 'cult' ? 0.85 : 0.2)) Object.assign(f, { n: who === 'cult' ? some(1, 6, 12) : 1, state: who === 'cult' ? 'pray' : 'idle' }); }
+    else if (k === 'cell') { if (roll < 0.6) f.prisoners = rng.ri(1, 2); }
+    else if (k !== 'empty' && s !== boss && roll < 0.2) f.n = 1;
+    if (s === boss) { f.leader = true; if (s.band) f.n = Math.max(1, f.n - 1); else if (living) Object.assign(f, { n: rng.ri(0, 2), state: 'counsel' }); else f.n = Math.max(0, f.n - 1); }
+    return f;
+  };
+  for (const s of spots) s.l.folk = people(s, rng);
+  // Pienessäkin kerroksessa on aina joku kotona
+  if (spots.length && !spots.some(s => s.l.folk.n || s.l.folk.leader)) {
+    const s = open[0] ?? spots[0]; if (open[0]) put(s, G[camp ? 'camp' : s.cave ? 'cave' : 'rooms'][0]);
+    s.l.folk = { n: rng.ri(1, 3), state: { undead: 'still', beasts: 'alert', locals: 'idle' }[who] ?? 'watch' };
+  }
+  // Asukkaiden noppa (folkSeed) ja määrä (folkAmount): väki uusiin huoneisiin tai väkeä lisää tai vähemmän. Kutsutaan vasta, kun kalusteet,
+  // lukot, ansat ja aarteet on sijoitettu, joten mikään muu ei muutu. Johtaja pysyy omassa huoneessaan ja on pienimmällä määrällä ainoa asukas.
+  const regroup = () => {
+    const mixSeed = opt.folkSeed ? Math.imul(opt.folkSeed, 0x9e3779b1) : 0, r2 = makeRng((opt.seed ^ mixSeed ^ 0x41c6d) >>> 0), r3 = makeRng((opt.seed ^ mixSeed ^ 0x2b7f1) >>> 0);
+    const old = spots.map(s => s.l.folk), sum = (fs, k) => fs.reduce((a, f) => a + (f[k] ?? 0), 0), kind = s => s.l.kind ?? s.it?.kind;
+    const now = opt.folkSeed ? spots.map(s => people(s, r2)) : old.map(f => ({ ...f })), spare = { undead: 'wander', beasts: 'alert' }[who] ?? 'idle';
+    const amount = folkAmountOf(opt), lead = old.some(f => f.leader) ? 1 : 0, all = sum(old, 'n') + lead;
+    const want = amount < 5 ? Math.round(1 + (all - 1) * amount / 5) : Math.round(all * (1 + (amount - 5) * 0.6));
+    const level = (k, goal, homes, max) => {
+      if (!homes.length) return;
+      for (let d = goal - sum(now, k), guard = 0; d && guard < 9000; guard++) {
+        const i = r3.pick(homes), f = now[i], roomy = (f[k] ?? 0) < max(spots[i]) || (guard > 4500 && goal - d < sum(old, k)); if (d > 0 ? !roomy : !f[k]) continue;
+        if (d > 0 && k === 'n' && !f.n && !f.leader) f.state = kind(spots[i]) === 'guard' ? 'watch' : spare;
+        f[k] = (f[k] ?? 0) + Math.sign(d); d -= Math.sign(d);
+        if (k === 'n' && !f.n && !f.leader) f.state = 'idle';
+      }
+    };
+    const idx = now.map((_, i) => i), lived = idx.filter(i => now[i].n), homes = idx.filter(i => kind(spots[i]) !== 'cell');
+    level('n', want - lead, amount > 5 || !lived.length ? (homes.length ? homes : idx) : lived, s => clamp(Math.floor(s.n / 3), 1, s.n < 18 ? 3 : 30));
+    level('prisoners', Math.round(sum(old, 'prisoners') * amount / 5), idx.filter(i => kind(spots[i]) === 'cell' || (living && !locals && ['camp', 'clearing'].includes(spots[i].band))), () => 4);
+    spots.forEach((s, i) => { s.l.folk = now[i]; });
+  };
+  return () => { if (opt.folkSeed || folkAmountOf(opt) !== 5) regroup(); dayRhythm(m, opt, spots, who); };
+}
+
+// Vuorokauden rytmi: sama väki, mutta osa siirtyy ulos, kapakkaan tai nukkumaan. Kutsutaan viimeisenä, joten kartta ei muutu.
+const OUT_SHARE = {   // ulkona olevien osuus
+  locals: { day: 0.5, evening: 0.15, night: 0.06 }, soldiers: { day: 0.4, evening: 0.2, night: 0.15 }, orcs: { day: 0.1, evening: 0.3, night: 0.6 },
+  bandits: { day: 0, evening: 0.3, night: 0.35 }, cult: { day: 0, evening: 0.25, night: 0.3 }, undead: { day: 0, evening: 0.25, night: 0.6 }, beasts: { day: 0.4, evening: 0.6, night: 0.7 },
+};
+const BED_ROOMS = ['living', 'bedroom', 'guestroom', 'dormitory', 'commons', 'cabin', 'captain', 'lord', 'innkeeper', 'crew', 'barracks', 'den', 'hut', 'chief', 'leader', 'cave'];
+const WATCH_ROOMS = ['guard', 'roof', 'entry', 'moored'];
+// Ulkona seisottava ruutu: maata tai laituria, ei rakennuksessa, muurissa eikä vedessä
+const outdoorCell = (m, k) => {
+  const x = k % m.cols, y = (k / m.cols) | 0; if (x < 1 || y < 1 || x >= m.cols - 1 || y >= m.rows - 1 || ![OUT, BUILT].includes(m.grid[k]) || m.room[k] >= 0 || m.wet?.[k]) return false;
+  const c = m.classify ? m.classify(x + 0.5, y + 0.5) : M_GROUND; return !(c === M_MASONRY || c === 0 || c === M_AIR);
+};
+function outdoorBands(m, opt, rng, day) {
+  if (m.encounter || opt.type === 'ship' || opt.outside !== 'ground' || (opt.floorLevel ?? 0) !== 0) return [];
+  const C = m.cols, R = m.rows, ok = []; for (let k = 0; k < m.grid.length; k++) if (outdoorCell(m, k)) ok.push(k);
+  const out = [], add = (band, x, y, reach = 3, gap = 5) => {
+    let best = -1, bd = reach; for (const k of ok) { const d = Math.hypot(k % C + 0.5 - x, ((k / C) | 0) + 0.5 - y); if (d < bd) { bd = d; best = k; } }
+    if (best < 0) return; const ax = best % C, ay = (best / C) | 0; if (out.some(b => Math.hypot(b.x - ax - 0.5, b.y - ay - 0.5) < gap)) return;
+    const room = ok.filter(k => Math.hypot(k % C - ax, ((k / C) | 0) - ay) < 4).length;
+    out.push({ band, out: true, text: '', x: ax + 0.5, y: ay + 0.5, anchor: [ax, ay], cap: clamp(Math.floor(room / 4), 1, 9), big: ['market', 'pier', 'yard', 'camp'].includes(band) });
+  };
+  const of = kind => m.features.filter(f => f.kind === kind), stalls = of('stall');
+  if (stalls.length) add('market', stalls.reduce((a, f) => a + f.x, 0) / stalls.length, stalls.reduce((a, f) => a + f.y, 0) / stalls.length, 6);
+  for (const f of of('campfire')) add('camp', f.x, f.y);
+  for (const p of m.harbor?.piers ?? []) add('pier', p.x + p.w / 2, p.y + p.h / 2);
+  for (const f of of('well')) add('well', f.x, f.y);
+  if (['camp', 'castle', 'fortress', 'mansion', 'tower', 'temple'].includes(opt.type)) add(['tower', 'temple'].includes(opt.type) ? 'outside' : 'yard', C / 2, R / 2, Infinity);
+  if (day) for (const f of (m.fields ?? []).slice(0, 3)) add('field', f.x + f.w / 2, f.y + f.h / 2);
+  const pts = shuffled(rng, (m.roads ?? []).flatMap(r => r.pts ?? []));
+  const most = opt.type === 'city' ? 12 : 5; let n = 0;
+  for (const p of pts) { if (n >= most) break; const had = out.length; add(opt.type === 'city' ? 'street' : 'road', p[0], p[1], 2, 7); if (out.length > had) n++; }
+  return out;
+}
+function dayRhythm(m, opt, spots, who) {
+  const time = opt.time ?? 'day', rng = makeRng((opt.seed ^ Math.imul(opt.folkSeed ?? 0, 0x9e3779b1) ^ 0x7d3a5) >>> 0), locals = who === 'locals', living = !['undead', 'beasts'].includes(who);
+  const kind = s => s.deck ? 'moored' : s.band ? s.band : s.l.kind ?? s.it?.kind ?? 'cave', F = s => s.l.folk, cap = s => clamp(Math.floor(s.n / 3), 1, s.n < 18 ? 3 : 30);
+  const inside = spots.filter(s => !s.band && kind(s) !== 'cell'), watch = s => WATCH_ROOMS.includes(kind(s)) || (F(s).state === 'watch' && !s.band);
+  // Ulos
+  const total = spots.reduce((a, s) => a + F(s).n, 0), bands = outdoorBands(m, opt, rng, time === 'day' && locals), share = OUT_SHARE[who]?.[time] ?? 0;
+  const pickOne = (list, stay = () => 0) => { const from = list.filter(s => F(s).n > stay(s)); if (!from.length) return false; let r = rng.f() * from.reduce((a, s) => a + F(s).n, 0); const s = from.find(q => (r -= F(q).n) < 0) ?? from[0]; F(s).n--; return true; };
+  const leavers = inside.filter(s => !watch(s)), stay = s => kind(s) === 'taproom' ? (locals ? 2 : 1) : 0;
+  for (const b of bands) b.folk = { n: 0, state: 'idle' };
+  let left = Math.round(total * share); if (share && !left && total >= 6) left = 1;
+  for (let guard = 0; left > 0 && guard < 500; guard++) {
+    const open = bands.filter(b => b.folk.n < b.cap); if (!open.length) break;
+    const big = open.filter(b => b.big), b = rng.pick(big.length && rng.f() < 0.45 ? big : open);
+    for (let g = b.big ? rng.ri(2, 4) : rng.ri(1, 3); g > 0 && left > 0 && b.folk.n < b.cap; g--) { if (!pickOne(leavers, stay)) { left = 0; break; } b.folk.n++; left--; }
+  }
+  const guarded = ['city', 'castle', 'fortress', 'harbor', 'mansion'].includes(opt.type);
+  for (const b of bands) if (b.folk.n) b.folk.state = locals ? (time === 'night' ? (guarded ? 'watch' : 'stroll') : time === 'evening' ? rng.pick(['stroll', 'idle']) : b.band === 'market' ? 'trade' : ['field', 'pier'].includes(b.band) ? 'work' : rng.pick(['stroll', 'stroll', 'idle']))
+    : who === 'soldiers' ? (time === 'day' && b.big ? 'drill' : 'watch') : who === 'orcs' ? (time === 'day' ? 'watch' : rng.pick(['stroll', 'quarrel', 'stroll']))
+    : who === 'bandits' ? 'lurk' : who === 'cult' ? rng.pick(['pray', 'stroll']) : who === 'undead' ? 'wander' : time === 'day' ? 'alert' : 'hunt';
+  if (bands.some(b => b.folk.n)) m.bands = bands.filter(b => b.folk.n);
+  // Sisällä
+  const move = (from, to, n) => { for (; n > 0; n--) { const free = to.filter(s => F(s).n < cap(s)); if (!free.length || !pickOne(from)) return; F(rng.pick(free)).n++; } };
+  const asleep = living && (who === 'orcs' ? time === 'day' : time === 'night');
+  if (asleep) {
+    const beds = inside.filter(s => BED_ROOMS.includes(kind(s)) && !watch(s)), up = inside.filter(s => !watch(s) && !beds.includes(s));
+    // Lähes kaikki vuoteisiin; laivan kannelle ja eteiseen jää yksi vartioon
+    move(up, beds, Math.round(up.reduce((a, s) => a + F(s).n, 0) * 0.9));
+    for (const s of inside) if (watch(s) && F(s).n > 1 && ['moored', 'entry'].includes(kind(s))) { const n = F(s).n - 1, rest = { l: { folk: { n } } }; F(s).n = 1; move([rest], beds, n); F(s).n += rest.l.folk.n; }
+    for (const s of spots) { const f = F(s), k = kind(s); if (!f.n) continue; if (watch(s)) f.state = 'watch'; else if (beds.includes(s) || ['camp', 'clearing'].includes(k)) f.state = 'sleep'; else if (!s.band) f.state = ['shrine', 'chapel', 'nave', 'sanctum'].includes(k) ? 'pray' : rng.f() < 0.75 ? 'sleep' : 'idle'; }
+  } else {
+    if (locals && time === 'evening') { const taps = inside.filter(s => kind(s) === 'taproom'), rest = inside.filter(s => !taps.includes(s) && !watch(s)); if (taps.length) move(rest, taps, Math.round(rest.reduce((a, s) => a + F(s).n, 0) * 0.45)); }
+    const awake = { locals: time === 'day' ? ['work', 'idle'] : ['eat', 'idle'], soldiers: time === 'day' ? ['gear', 'idle'] : ['eat', 'gamble'], orcs: ['eat', 'quarrel', 'gamble'], bandits: ['gamble', 'idle'], cult: ['whisper', 'pray'] }[who];
+    for (const s of spots) { const f = F(s), k = kind(s); if (!f.n) continue;
+      if (awake && f.state === 'sleep') f.state = rng.pick(awake);
+      if (locals && time === 'evening' && f.state === 'work' && !['kitchen', 'galley', 'stable', 'moored'].includes(k)) f.state = 'idle';
+      if (k === 'taproom' && locals) f.state = rng.pick(['eat', 'eat', 'gamble']);
+      if (who === 'undead') f.state = time === 'day' ? 'still' : time === 'night' ? 'wander' : f.state;
+      if (who === 'beasts' && time !== 'day' && f.state === 'sleep') f.state = 'alert'; }
+  }
+  for (const s of spots) if (!F(s).n && !F(s).leader) F(s).state = 'idle';
+}
+const folkAmountOf = opt => { const v = Number(opt.folkAmount ?? 5); return Number.isFinite(v) ? clamp(v, 0, 10) : 5; };   // 0 = yksi asukas, 5 = tavallinen määrä, 10 = nelinkertainen, jos tilaa on
+
+// ================= Ansat, lukot ja aarteet =================
+// m.hidden = { traps, treasure, keys }: vain pelinjohtajalle (esikatselu, karttamerkit, journal); ei koskaan kartan kuvaan.
+// Lukittu ovi saa merkinnän locked, joka viedään Foundryn oveen.
+const LOCK_ODDS = { loot: 0.8, armory: 0.7, leader: 0.5, cell: 0.4, crypt: 0.2, library: 0.2, study: 0.2, corridor: 0 };
+function conceal(m, opt) {
+  const level = opt.traps ?? 'none', nTraps = { few: 8, many: 4 }[level] ?? 0;
+  if (!FOLK_TYPES.includes(opt.type) || !(nTraps || opt.locks || opt.treasure)) return;
+  const rng = makeRng((opt.seed ^ 0x6e2b1) >>> 0), C = m.cols, who = m.inhabitants, H = m.hidden = { traps: [], treasure: [], keys: -1 };
+  const idAt = (x, y) => m.room[Math.floor(y) * C + Math.floor(x)];
+  const labelId = m.labels.map(l => l.anchor ? m.room[l.anchor[1] * C + l.anchor[0]] : -1);
+  // Kohdan numero: saman huoneen numero tai luolassa lähin; near = lähin numero, vaikka kohta olisi käytävällä
+  const nearest = (x, y, max) => m.labels.reduce((a, l, k) => { const [i, j] = l.anchor ?? [l.x, l.y], d = Math.hypot(i + 0.5 - x, j + 0.5 - y); return d < a.d ? { d, k } : a; }, { d: max, k: -1 }).k;
+  const spot = (x, y) => { const id = idAt(x, y), k = id >= 0 ? labelId.indexOf(id) : m.grid[Math.floor(y) * C + Math.floor(x)] === CAVE ? nearest(x, y, 9) : -1; return { x, y, label: k, near: k >= 0 ? k : nearest(x, y, Infinity) }; };
+  const kindOf = new Map(m.roomKinds.map(it => [it.r.id, it.kind])), stairIds = new Set(m.stairs.flatMap(s => [idAt(s.x, s.y), idAt(s.x + s.w - 1, s.y + s.h - 1)]));
+  if (m.entrance) stairIds.add(idAt(m.entrance[0], m.entrance[1]));
+  if (opt.locks) {
+    const shut = new Set();
+    for (const d of m.doors) {
+      if (d.type !== 'door' || d.gate) continue;
+      const ids = [m.room[d.ry * C + d.rx], m.room[(d.ry + d.dy) * C + d.rx + d.dx]].filter(id => id >= 0 && !m.rooms[id]?.corridor && !stairIds.has(id));
+      const odds = Math.max(0, ...ids.map(id => LOCK_ODDS[kindOf.get(id)] ?? 0.05)), roll = rng.f();
+      if (roll < odds) { d.locked = true; for (const id of ids) shut.add(id); }
+    }
+    // Avaimet: johtajalla, vartijoilla tai muussa huoneessa, joka ei itse ole lukossa
+    if (shut.size) {
+      // Mihin pääsee sisäänkäynniltä ja portailta avaamatta lukkoja tai löytämättä salaovia
+      const seen = new Set(stairIds); for (const o of m.openings) if (o.kind === 'door') for (const s of [-1, 1]) { const id = idAt(o.x + o.nx * s * (o.hd + 0.55), o.y + o.ny * s * (o.hd + 0.55)); if (id >= 0) seen.add(id); }
+      for (let grew = true; grew;) { grew = false; for (const d of m.doors) { if (d.locked || d.type === 'secret') continue; const a = m.room[d.ry * C + d.rx], b = m.room[(d.ry + d.dy) * C + d.rx + d.dx]; if (seen.has(a) !== seen.has(b)) { seen.add(a); seen.add(b); grew = true; } } }
+      const all = m.labels.map((l, k) => k).filter(k => m.labels[k].text && !shut.has(labelId[k])), near = all.filter(k => seen.has(labelId[k])), free = near.length ? near : all;
+      H.keys = free.find(k => m.labels[k].folk?.leader) ?? free.find(k => m.labels[k].kind === 'guard') ?? (free.length ? rng.pick(free) : -1);
+    }
+  }
+  const busy = new Set(), block = (x, y, w = 1, h = 1) => { for (let j = Math.floor(y); j < y + h; j++) for (let i = Math.floor(x); i < x + w; i++) busy.add(j * C + i); };
+  for (const f of m.furniture ?? []) if (f.t !== 'rug') block(f.x, f.y, f.w, f.h);
+  for (const [x, y] of m.pillars || []) block(x, y);
+  // Lattiaruutu, joka on kokonaan vapaa eikä portaiden, sisäänkäynnin, numeron tai asukkaiden vieressä
+  const folkIds = new Set(m.labels.flatMap((l, k) => l.folk?.n && labelId[k] >= 0 ? [labelId[k]] : []));
+  const wild = !!m.encounter;   // kohtaamisessa ansat ovat maastossa
+  const okAt = (k, loose = false) => {
+    const gap = loose ? 1 : 2;
+    const i = k % C, j = (k / C) | 0, x = i + 0.5, y = j + 0.5, id = m.room[k];
+    if (busy.has(k) || m.wet?.[k] || (wild ? ![BUILT, OUT].includes(m.grid[k]) || Math.hypot((x - C / 2) / C, (y - m.rows / 2) / m.rows) > 0.36 || m.trees?.some(t => Math.hypot(t.x - x, t.y - y) < 0.9) : !(m.grid[k] === BUILT ? id >= 0 : m.grid[k] === CAVE)) || (!loose && folkIds.has(id))) return false;
+    if (m.classify) for (const a of [0.1, 0.5, 0.9]) for (const b of [0.1, 0.5, 0.9]) { const c = m.classify(i + a, j + b); if (c === M_MASONRY || c === 0 || c === M_AIR || (c === M_GROUND && !wild)) return false; }
+    if (m.stairs.some(s => x > s.x - gap && x < s.x + s.w + gap && y > s.y - gap && y < s.y + s.h + gap)) return false;
+    if (m.entrance && Math.hypot(m.entrance[0] + 0.5 - x, m.entrance[1] + 0.5 - y) < gap * 2) return false;
+    if (m.features.some(f => Math.hypot(f.x - x, f.y - y) < (loose ? 1 : 1.5)) || m.rubble.some(b => Math.hypot(b.x - x, b.y - y) < b.r + 0.6)) return false;
+    return m.labels.every(l => Math.hypot(l.x - x, l.y - y) > (loose ? 0.9 : 1.3) && !(!loose && l.folk?.n && m.grid[k] === CAVE && l.anchor && Math.hypot(l.anchor[0] + 0.5 - x, l.anchor[1] + 0.5 - y) < 4));
+  };
+  // Ahtaassa kerroksessa tingitään väljyydestä
+  let cells = []; for (let k = 0; k < m.grid.length; k++) if (okAt(k)) cells.push(k);
+  if (cells.length < 6) { cells = []; for (let k = 0; k < m.grid.length; k++) if (okAt(k, true)) cells.push(k); }
+  if (nTraps && cells.length) {
+    const want = clamp(Math.round((wild ? 16 : m.labels.length) / nTraps), level === 'few' ? 1 : 2, level === 'few' ? 5 : 12), made = !['beasts', 'undead', 'abandoned'].includes(who);
+    const halls = cells.filter(k => m.room[k] >= 0 && m.rooms[m.room[k]]?.corridor);
+    const KINDS = { cave: ['rockfall', 'pit', ...(made ? ['snare', 'alarm', 'net'] : [])], built: ['pit', 'darts', 'stone', 'blade', 'gas', ...(made ? ['alarm', 'net'] : []), ...(['cult', 'undead'].includes(who) || opt.type === 'temple' ? ['rune', 'rune'] : [])] };
+    if (opt.type === 'camp') KINDS.built = ['alarm', 'pit'];
+    if (wild) KINDS.built = made ? ['leafpit', 'snare', 'alarm'] : ['leafpit', 'snare'];
+    // Laivan kannessa ja yläkerran lattiassa ei ole kuoppaa
+    if (opt.type === 'ship' || (HOMES.includes(opt.type) && ['upper', 'attic'].includes(opt.part))) KINDS.built = KINDS.built.filter(k => k !== 'pit' && k !== 'stone');
+    const bags = { cave: bagOf(rng, KINDS.cave), built: bagOf(rng, KINDS.built) };
+    for (let at = 0; at < 400 && H.traps.length < want; at++) {
+      const k = rng.pick(halls.length && rng.f() < 0.65 ? halls : cells), x = k % C + 0.5, y = ((k / C) | 0) + 0.5;
+      if (H.traps.some(t => Math.hypot(t.x - x, t.y - y) < (at < 200 ? 6 : 3))) continue;
+      H.traps.push({ ...spot(x, y), kind: bags[m.grid[k] === CAVE ? 'cave' : 'built']() });
+    }
+    // Numerot lukujärjestyksessä
+    H.traps.sort((a, b) => Math.floor(a.y / 3) - Math.floor(b.y / 3) || a.x - b.x);
+  }
+  if (opt.treasure) {
+    const cap = clamp(Math.round(m.labels.length / 3), 1, 10), rich = ['leader', 'loot', 'throne', 'chief', 'lord'];
+    const boxes = (m.furniture ?? []).filter(f => f.t === 'chest' || f.t === 'tomb').map(f => { const s = spot(f.x + f.w / 2, f.y + f.h / 2), k = m.labels[s.label]?.kind; return { ...s, where: f.t, fine: rich.includes(k), sort: rng.f() + (rich.includes(k) ? 0 : 0.6) }; })
+      .filter(b => b.label >= 0).sort((a, b) => a.sort - b.sort);
+    const per = {};
+    for (const b of boxes) {
+      if (H.treasure.length >= cap || (per[b.label] = (per[b.label] ?? 0) + 1) > 2) continue;
+      const chest = b.where === 'chest';
+      H.treasure.push({ x: b.x, y: b.y, label: b.label, near: b.near, where: b.where, loot: chest ? (b.fine ? 'fine' : 'common') : 'grave', locked: chest && rng.f() < 0.5, trap: chest && nTraps && rng.f() < (level === 'many' ? 0.5 : 0.3) ? rng.pick(['needle', 'spring', 'powder']) : null });
+    }
+    // Kätköt vapaalle lattialle tyhjiin nurkkiin; pienessäkin kerroksessa on aina jotain löydettävää
+    const quiet = wild ? cells.filter(k => { const x = k % C + 0.5, y = ((k / C) | 0) + 0.5; return !H.traps.some(t => Math.hypot(t.x - x, t.y - y) < 2) && (m.grid[k] === BUILT || m.trees?.some(t => Math.hypot(t.x - x, t.y - y) < 2.5) || m.rubble.some(b => Math.hypot(b.x - x, b.y - y) < 2.5)); }) : cells.filter(k => (m.grid[k] === CAVE || !m.rooms[m.room[k]]?.corridor) && !H.traps.some(t => Math.hypot(t.x - k % C - 0.5, t.y - ((k / C) | 0) - 0.5) < 2) && [0, 1, 2, 3].some(d => !walkable(m.grid[k + DX4[d] + DY4[d] * C] ?? 0) || m.room[k + DX4[d] + DY4[d] * C] !== m.room[k]));
+    const n = Math.max(H.treasure.length ? 0 : 1, m.labels.length >= 8 ? 1 : 0) + (m.labels.length >= 20 ? 1 : 0);
+    for (let q = 0; q < n && quiet.length; q++) { const k = rng.pick(quiet); H.treasure.push({ ...spot(k % C + 0.5, ((k / C) | 0) + 0.5), where: 'cache', loot: 'cache', locked: false, trap: null }); }
+  }
+}
+// ================= Aloituspaikat =================
+// m.start = { party: {x, y} | null, folk: [{ x, y, label, kind: 'leader' | 'guard' | 'folk' | 'prisoner', n, state, cells }] }.
+// cells = oma vapaa ruutu jokaiselle (tokeneita varten); x, y = ryhmän merkin paikka. Ei muuta karttaa.
+const startsOf = opt => opt.starts === true ? 'all' : ['npc', 'all'].includes(opt.starts) ? opt.starts : 'none';   // ei mitään, asukkaat, asukkaat ja pelaajat
+function startSpots(m, opt) {
+  const C = m.cols, R = m.rows, rng = makeRng((opt.seed ^ 0x5c4d3) >>> 0), S = m.start = { party: null, folk: [] };
+  const mid = k => [k % C + 0.5, ((k / C) | 0) + 0.5], dist = (k, x, y) => Math.hypot(mid(k)[0] - x, mid(k)[1] - y);
+  const taken = new Set(), block = f => { for (let j = Math.floor(f.y); j < f.y + f.h; j++) for (let i = Math.floor(f.x); i < f.x + f.w; i++) taken.add(j * C + i); };
+  for (const f of m.furniture ?? []) if (f.t !== 'rug') block(f);
+  for (const [x, y] of m.pillars || []) block({ x, y, w: 1, h: 1 });
+  for (const s of m.stairs) block(s);
+  for (const t of [...(m.hidden?.traps ?? []), ...(m.hidden?.treasure ?? [])]) block({ x: t.x, y: t.y, w: 0.01, h: 0.01 });
+  // Ruutu, jossa voi seistä: lattiaa tai maata, ei seinässä, vedessä eikä puun juurella
+  const solid = (x, y) => { const c = m.classify ? m.classify(x, y) : M_GROUND; return c === M_MASONRY || c === 0 || c === M_AIR; };
+  const pass = k => [BUILT, CAVE, OUT].includes(m.grid[k]) && !m.wet?.[k] && !(m.classify && m.grid[k] !== CAVE && solid(...mid(k)));
+  const trees = new Set((m.trees ?? []).map(t => Math.floor(t.y) * C + Math.floor(t.x)));
+  const free = (k, loose) => {
+    if (!pass(k) || taken.has(k) || trees.has(k)) return false;
+    const [x, y] = mid(k), e = loose ? 0.3 : 0.42;
+    if (m.classify && m.grid[k] !== CAVE) for (const a of [-e, e]) for (const b of [-e, e]) if (solid(x + a, y + b)) return false;
+    return m.features.every(f => Math.hypot(f.x - x, f.y - y) > (loose === 2 ? 0.6 : loose ? 0.8 : 1.2)) && m.rubble.every(b => Math.hypot(b.x - x, b.y - y) > b.r + 0.3) && m.labels.every(l => Math.hypot(l.x - x, l.y - y) > (loose === 2 ? 0 : loose ? 0.7 : 1.3));
+  };
+  const spread = (from, ok, max = Infinity) => {   // ruudut lähimmästä alkaen, vain kuljettavaa reittiä
+    const seen = new Set(from), q = from.map(k => [k, 0]), out = [];
+    for (let h = 0; h < q.length; h++) { const [k, d] = q[h]; out.push(k); if (d >= max) continue; for (let e = 0; e < 4; e++) { const x = k % C + DX4[e], y = ((k / C) | 0) + DY4[e], j = y * C + x; if (x < 0 || y < 0 || x >= C || y >= R || seen.has(j) || !ok(j)) continue; seen.add(j); q.push([j, d + 1]); } }
+    return out;
+  };
+  // Pelaajat: pääkerroksen sisäänkäynti, tien pää, kartan reuna tai portaat ulos
+  if (startsOf(opt) === 'all' && (opt.floorLevel ?? 0) === 0) {
+    let from = [];
+    const cell = (x, y) => clamp(Math.floor(y), 0, R - 1) * C + clamp(Math.floor(x), 0, C - 1);
+    // Rakennuksen sisäänkäynti: ulkopuolelle, linnoituksessa muurin portin eteen
+    const outer = () => {
+      if (m.road) for (const s of [3, 2, 1]) for (const e of [1, -1]) { const x = m.road.x + m.road.dx * s * e, y = m.road.y + m.road.dy * s * e; if (Math.hypot(x - C / 2, y - R / 2) > Math.hypot(m.road.x - C / 2, m.road.y - R / 2) && pass(cell(x, y))) return cell(x, y); }
+      if (m.grid[cell(...m.entrance)] !== BUILT) return -1;
+      const [ex, ey] = [m.entrance[0] + 0.5, m.entrance[1] + 0.5];
+      const near = m.openings.filter(o => o.kind === 'door' && Math.hypot(o.x - ex, o.y - ey) < 4).sort((a, b) => Math.hypot(a.x - ex, a.y - ey) - Math.hypot(b.x - ex, b.y - ey));
+      for (const o of near) for (const s of [1, -1]) { const k = cell(o.x + o.nx * s * (o.hd + 1.5), o.y + o.ny * s * (o.hd + 1.5)); if (m.grid[k] === OUT && pass(k)) return k; }
+      // Luolaan rakennettu temppeli: tunnelin suu kartan reunassa
+      for (let k = 0; k < m.grid.length; k++) { const x = k % C, y = (k / C) | 0; if (m.grid[k] === CAVE && (!x || !y || x === C - 1 || y === R - 1) && pass(k)) return k; }
+      return -1;
+    };
+    if (m.entrance) { const k = outer(); from = [k >= 0 ? k : cell(...m.entrance)]; }
+    else if (m.encounter) { const r = m.roads?.[0], end = r && (rng.f() < 0.5 ? r.pts[0] : r.pts[r.pts.length - 1]), side = rng.ri(0, 3), t = rng.rf(0.3, 0.7); from = [end ? cell(...end) : side < 2 ? cell(side ? C - 1 : 0, t * R) : cell(t * C, side === 2 ? 0 : R - 1)]; }
+    else { const s = m.stairs.find(q => q.goes === 'up') ?? m.stairs[0]; if (s) for (let j = s.y; j < s.y + s.h; j++) for (let i = s.x; i < s.x + s.w; i++) from.push(j * C + i); }
+    if (from.length) {
+      const inner = k => { const x = k % C, y = (k / C) | 0; return x > 0 && y > 0 && x < C - 1 && y < R - 1; }, near = spread(from, pass);
+      const k = near.find(q => inner(q) && free(q)) ?? near.find(q => inner(q) && free(q, true)) ?? near.find(q => pass(q) && inner(q));
+      if (k !== undefined) { const [x, y] = mid(k); S.party = { x, y }; taken.add(k); }
+    }
+  }
+  // Asukkaat: kukin omassa huoneessaan
+  const roomCells = new Map(); for (let k = 0; k < m.room.length; k++) if (m.room[k] >= 0) { if (!roomCells.has(m.room[k])) roomCells.set(m.room[k], []); roomCells.get(m.room[k]).push(k); }
+  const doors = [...m.doors.map(d => [d.rx + 0.5 + d.dx / 2, d.ry + 0.5 + d.dy / 2]), ...m.openings.filter(o => o.kind === 'door').map(o => [o.x, o.y])];
+  const ways = [...m.stairs.map(s => [s.x + s.w / 2, s.y + s.h / 2]), ...(m.entrance ? [[m.entrance[0] + 0.5, m.entrance[1] + 0.5]] : [])];
+  const SEAT = { sleep: /bed|bunk|straw|cot|nest/, eat: /table|cauldron|bones/, gamble: /table/, pray: /altar|shrine/, work: /hearth|oven|forge|table/, counsel: /table|desk|throne/ };
+  [...m.labels, ...(m.bands ?? [])].forEach((l, label) => {
+    const f = l.folk; if (!f || !l.anchor || !(f.n || f.leader || f.prisoners)) return;
+    let a = l.anchor[1] * C + l.anchor[0];
+    if (l.band && !pass(a)) { let best = Infinity; for (let k = 0; k < m.grid.length; k++) if (pass(k)) { const d = dist(k, l.x, l.y); if (d < best) { best = d; a = k; } } }
+    const id = l.band ? -1 : m.room[a];
+    const cells = l.band ? spread([a], l.out ? k => outdoorCell(m, k) : pass, l.out ? 9 : 5) : id >= 0 ? roomCells.get(id) : spread([a], k => m.grid[k] === CAVE && !m.wet?.[k], 6).filter(k => !m.labels.some(o => o !== l && o.anchor && dist(k, o.anchor[0] + 0.5, o.anchor[1] + 0.5) < dist(k, l.anchor[0] + 0.5, l.anchor[1] + 0.5)));
+    const inRoom = new Set(cells), gates = (id >= 0 ? doors.filter(([x, y]) => cells.some(k => dist(k, x, y) < 1.2)) : ways), toGate = k => Math.min(99, ...gates.map(([x, y]) => dist(k, x, y)));
+    const marks = [];
+    const place = (kind, n, score) => {
+      const got = [];
+      for (const loose of [0, 1, 2]) {   // ahtaassa huoneessa tingitään väljyydestä
+        const list = cells.filter(k => free(k, loose)).map(k => [k, score(k)]).sort((p, q) => p[1] - q[1]);
+        // Ryhmän ensimmäinen ruutu irti huoneen muista merkeistä
+        if (!got.length && list.length) { const at = list.findIndex(([k]) => marks.every(([x, y]) => dist(k, x, y) > 1.6)); if (at > 0) list.unshift(...list.splice(at, 1)); }
+        for (const [k] of list) { if (got.length >= n) break; got.push(k); taken.add(k); }
+        if (got.length >= n) break;
+      }
+      // Täynnä oleva huone: merkki numeron viereen
+      const [x, y] = got.length ? mid(got[0]) : [l.x, l.y + 0.9]; marks.push([x, y]);
+      S.folk.push({ x, y, label, ...(f.roles && kind !== 'prisoner' ? { roles: f.roles } : {}), ...(l.band ? { band: l.band } : {}), kind, n, state: f.state, cells: got.map(mid) });
+    };
+    const seat = SEAT[f.state], seats = seat ? (m.furniture ?? []).filter(q => seat.test(q.t) && inRoom.has(Math.floor(q.y + q.h / 2) * C + Math.floor(q.x + q.w / 2))).map(q => [q.x + q.w / 2, q.y + q.h / 2]) : [];
+    // Asukkaiden noppa siirtää väkeä myös huoneen sisällä
+    const jr = opt.folkSeed ? makeRng((opt.seed ^ Math.imul(opt.folkSeed, 0x9e3779b1) ^ label * 0x1f3d) >>> 0) : rng, wide = opt.folkSeed ? 3 : 1, jitter = new Map(cells.map(k => [k, jr.f() * wide]));
+    if (f.leader) place('leader', 1, k => -Math.min(toGate(k), 12) + jitter.get(k));
+    if (f.n) place(f.state === 'watch' ? 'guard' : 'folk', f.n, f.state === 'watch' ? k => Math.abs(toGate(k) - 1.5) + jitter.get(k) * 0.3 : seats.length ? k => Math.min(...seats.map(([x, y]) => dist(k, x, y))) + jitter.get(k) * 0.5 : k => jitter.get(k));
+    if (f.prisoners) place('prisoner', f.prisoners, k => -Math.min(toGate(k), 12) + jitter.get(k));
+  });
+}
+// Pelinjohtajan merkit editorin esikatseluun (ei vietävään kuvaan)
+function drawHidden(ctx, m, P, code = 'A') {
+  const H = m.hidden ?? { traps: [], treasure: [] }; if (!m.hidden && !m.start) return;
+  const r = Math.max(7, P * 0.55); ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = Math.max(1, P * 0.07); ctx.strokeStyle = '#fff';
+  const mark = (x, y, col, s) => { ctx.beginPath(); ctx.arc(x * P, y * P, r, 0, TAU); ctx.fillStyle = col; ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(r * 1.05)}px sans-serif`; ctx.fillText(s, x * P, y * P); };
+  for (const d of m.doors) if (d.locked) { const at = [d.rx + 0.5 + d.dx * 0.5, d.ry + 0.5 + d.dy * 0.5], [x, y] = m.orientOf ? m.orientOf.X.p(...at) : at, w = r * 0.7; ctx.fillStyle = '#5a5f6e'; ctx.fillRect(x * P - w, y * P - w * 0.7, w * 2, w * 1.6); ctx.beginPath(); ctx.arc(x * P, y * P - w * 0.7, w * 0.6, Math.PI, 0); ctx.save(); ctx.strokeStyle = '#5a5f6e'; ctx.lineWidth = w * 0.4; ctx.stroke(); ctx.restore(); }
+  for (const t of H.treasure) mark(t.x, t.y, '#b8860b', '★');
+  H.traps.forEach((t, k) => mark(t.x, t.y, '#c0282d', `${code}${k + 1}`));
+  for (const s of m.start?.folk ?? []) mark(s.x, s.y, { leader: '#7b1fa2', guard: '#2e7d32', folk: '#8d5524', prisoner: '#5a5f6e' }[s.kind], s.kind === 'leader' ? '♛' : String(s.n));
+  if (m.start?.party) mark(m.start.party.x, m.start.party.y, '#1565c0', '⚑');
+  ctx.restore();
+}
+
 function furnish(m, opt) {
   const rng = makeRng((opt.seed ^ 0x2f1e7) >>> 0), C = m.cols, R = m.rows;
   m.furniture = [];
@@ -5373,6 +5867,11 @@ function furnish(m, opt) {
       case 'narthex': wall('brazier', 1, 1, 2); if (n >= 15) rug(2, 3); break;
       case 'crypt': wall('tomb', 1, 2, clamp(Math.floor(n / 7), 1, 6), 'any', true) || wall('tomb', 1, 1); break;
       case 'ossuary': wall('tomb', 1, 2, 2, 'any', true); fill([['shelf', 2], ['shelf', 3]], 0.5); break;
+      case 'den': wall('pallet', 1, 2, clamp(Math.floor(n / 6), 2, 9)) || wall('pallet', 1, 1, 2); if (n >= 24) center('campsite', 2, 2); wall('bones', 1, 1, rng.ri(1, 2)); wall('barrel', 1, 1); break;
+      case 'loot': if (n >= 20) piles(Math.floor(n / 16)); wall('chest', 1, 1, clamp(Math.floor(n / 8), 2, 5)); if (n >= 16) rug(2, 2); fill([['crate', 1], ['sacks', 1], ['barrel', 1]], 0.25); break;
+      case 'leader': rug(2, 3) || rug(2, 2); wall('bed', 1, 2, 1, 'far'); wall('desk', 2, 2) || wall('table', 2, 1); wall('chest', 1, 1, 2); wall('rack', 2, 1); break;
+      case 'lair': wall('bones', 1, 1, clamp(Math.floor(n / 9), 2, 6)); center('bones', 1, 1); break;
+      case 'empty': if (rng.f() < 0.4) wall('bones', 1, 1); if (rng.f() < 0.3) wall('crate', 1, 1); break;
       case 'hut': wall('pallet', 1, 2, rng.ri(1, 3), 'any', true) || wall('pallet', 1, 1); wall('chest', 1, 1); if (n >= 14) wall('barrel', 1, 1); break;
       case 'chief': rug(2, 3); wall('bed', 1, 2); wall('chest', 1, 1, 2); wall('rack', 2, 1); break;
       case 'roof': wall('brazier', 1, 1, rng.ri(1, 2)); if (n >= 40) { wall('crate', 1, 1); wall('barrel', 1, 1); } break;
@@ -5471,8 +5970,23 @@ function caveDecor(m, opt) {
   const clear = (x, y, r) => m.labels.every(l => Math.hypot(l.x - x, l.y - y) > r + 0.9) && m.stairs.every(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) > r + 1.8)
     && (!m.entrance || Math.hypot(m.entrance[0] + 0.5 - x, m.entrance[1] + 0.5 - y) > r + 1.5) && m.rubble.every(b => Math.hypot(b.x - x, b.y - y) > b.r + r + 0.3)
     && m.features.every(f => Math.hypot(f.x - x, f.y - y) > r + 1) && (m.pillars || []).every(([a, b]) => Math.hypot(a + 0.5 - x, b + 0.5 - y) > r + 0.8);
+  const place = (l, t, s, extra) => {
+    for (let at = 0; at < 90; at++) {
+      const a = rng.f() * TAU, d = rng.rf(1.4, 4.8), x = Math.floor(l.x + Math.cos(a) * d - s / 2 + 0.5), y = Math.floor(l.y + Math.sin(a) * d - s / 2 + 0.5);
+      let ok = true;
+      for (let j = y; j < y + s && ok; j++) for (let i = x; i < x + s; i++) if (!okCell(i, j)) { ok = false; break; }
+      if (!ok || !clear(x + s / 2, y + s / 2, s / 2)) continue;
+      m.furniture.push({ t, x, y, w: s, h: s, ...extra }); for (let j = y; j < y + s; j++) for (let i = x; i < x + s; i++) taken.add(j * C + i);
+      return;
+    }
+  };
+  // Asutussa luolassa esineet tulevat kammion käytön mukaan
+  const THINGS = { den: ['campsite', 'pallet', 'pallet', 'bones'], guard: ['campsite', 'crate'], loot: ['chest', 'chest', 'crate', 'barrel', 'sacks'], store: ['crate', 'crate', 'barrel', 'sacks'], leader: ['campsite', 'chest', 'chest', 'pallet'],
+    lair: ['bones', 'bones', 'bones'], shrine: ['altar', 'brazier', 'brazier'], cell: ['pallet', 'bucket', 'bones'], ossuary: ['bones', 'bones', 'bones'], crypt: ['tomb', 'tomb', 'bones'], empty: [] };
+  const settled = m.inhabitants && !['abandoned', 'locals'].includes(m.inhabitants);
   for (const l of m.labels) {
     if (!l.anchor || m.grid[l.anchor[1] * C + l.anchor[0]] !== CAVE) continue;
+    if (settled) { for (const t of THINGS[l.kind] ?? []) place(l, t, t === 'campsite' ? 2 : 1, ['campsite', 'bones'].includes(t) ? { rot: rng.f() * TAU } : { d: 3 }); continue; }
     const roll = rng.f(), t = roll < 0.3 ? 'campsite' : roll < 0.6 ? 'bones' : null; if (!t) continue;
     const s = t === 'campsite' ? 2 : 1;
     for (let at = 0; at < 90; at++) {
@@ -5683,6 +6197,7 @@ function buildMapLocal(opt) {
   else genCaveMap(m, rng, noise, opt);
   applyCondition(m, m.encRuin ? { ...opt, condition: 'ruin' } : opt);
   assignRoomKinds(m, opt);
+  const regroup = settle(m, opt);
   if (opt.letters && ['village', 'harbor', 'city'].includes(opt.type) && m.houses?.length) letterLabels(m);
   nudgeLabels(m);
   if (opt.furniture !== false) furnish(m, opt);
@@ -5691,6 +6206,11 @@ function buildMapLocal(opt) {
     const fr = makeRng((opt.seed ^ 0x51ab) >>> 0), keep = m.condition === 'ruin' ? 0.4 : 0.75;
     m.furniture = m.furniture.filter(f => fr.f() < (f.t === 'rug' ? keep * 0.6 : keep));
   }
+  if (m.inhabitants === 'abandoned' && m.furniture?.length) { const ar = makeRng((opt.seed ^ 0x1ab3) >>> 0); m.furniture = m.furniture.filter(() => ar.f() < 0.45); }
+  conceal(m, opt);
+  regroup?.();
+  if (m.inhabitants === 'locals') localRoles(m, opt);
+  if (startsOf(opt) !== 'none' || opt.tokens) startSpots(m, opt);
   return m;
 }
 
@@ -6407,7 +6927,7 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
   }
 }
 // Lattiatekstuurit huonetyypin mukaan: tiili, laatoitus (vinoruudut), kivilaatat ja lankut.
-const TEX_OF = { shop: 'plank', mill: 'plank', warehouse: 'plank', office: 'plank', netshed: 'plank', kitchen: 'brick', cellar: 'brick', smithy: 'brick', galley: 'brick', store: 'brick', throne: 'diamond', shrine: 'diamond', hall: 'flag', dining: 'flag', roof: 'flag',
+const TEX_OF = { leader: 'flag', loot: 'brick', shop: 'plank', mill: 'plank', warehouse: 'plank', office: 'plank', netshed: 'plank', kitchen: 'brick', cellar: 'brick', smithy: 'brick', galley: 'brick', store: 'brick', throne: 'diamond', shrine: 'diamond', hall: 'flag', dining: 'flag', roof: 'flag',
   living: 'plank', taproom: 'plank', guestroom: 'plank', dormitory: 'plank', bedroom: 'plank', study: 'plank', library: 'plank', captain: 'plank', cabin: 'plank', crew: 'plank' };
 function drawFloorTextures(ctx, m, opt, P) {
   if (opt.type === 'camp') return;   // leirin majoissa maalattia
@@ -6781,8 +7301,8 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
       const w = 1 - d / r; light[py * W + px] += w * w;
     }
   }
-  const lit = (m.lights || []).length > 0, dark = !!opt.dark;
-  const AMB = dark ? [0.86, 0.87, 0.93] : [0.95, 0.95, 0.98], WARM = [1.07, 0.98, 0.8];
+  const lit = (m.lights || []).length > 0, dark = (opt.darkness ?? 0) >= 1;
+  const AMB = dark ? [0.86, 0.87, 0.93] : opt.darkness ? [0.93, 0.9, 0.93] : [0.95, 0.95, 0.98], WARM = [1.07, 0.98, 0.8];
   const tc = document.createElement('canvas'); tc.width = W; tc.height = H;
   const tx = tc.getContext('2d'), img = tx.createImageData(W, H), d = img.data;
   const isCity = opt.type === 'city', shOut = Math.round(0.45 * Q), shIn = Math.round(0.2 * Q);
@@ -7173,7 +7693,7 @@ function foundryGeometry(m, opt, P) {
 const trunkR = t => clamp(t.r * 0.2, 0.16, 0.28);
 function foundryGeometryLocal(m, opt, P) {
   const s = P / WALL_PX, walls = [];
-  const push = (type, x0, y0, x1, y1, solid = false) => walls.push({ type, c: [x0, y0, x1, y1].map(v => Math.round(v)), solid });
+  const push = (type, x0, y0, x1, y1, solid = false, locked = false) => walls.push({ type, c: [x0, y0, x1, y1].map(v => Math.round(v)), solid, ...(locked ? { locked } : {}) });
   for (const loop of traceContours(m, opt)) {
     for (let i = 0; i + 1 < loop.length; i++) {
       const type = m.wallTypeAt ? m.wallTypeAt((loop[i][0] + loop[i + 1][0]) / 2 / WALL_PX, (loop[i][1] + loop[i + 1][1]) / 2 / WALL_PX) : 'wall';
@@ -7183,8 +7703,8 @@ function foundryGeometryLocal(m, opt, P) {
   for (const d of m.doors) {
     if (d.type === 'open') continue;
     const ex = d.rx + 0.5 + d.dx * 0.5, ey = d.ry + 0.5 + d.dy * 0.5;
-    if (d.dx !== 0) push(d.type, ex * P, d.ry * P, ex * P, (d.ry + 1) * P);
-    else push(d.type, d.rx * P, ey * P, (d.rx + 1) * P, ey * P);
+    if (d.dx !== 0) push(d.type, ex * P, d.ry * P, ex * P, (d.ry + 1) * P, false, d.locked);
+    else push(d.type, d.rx * P, ey * P, (d.rx + 1) * P, ey * P, false, d.locked);
   }
   for (const w of m.windows || []) push('window', w.x0 * P, w.y0 * P, w.x1 * P, w.y1 * P);
   // Tornin väliseinät ja muurin aukot (ovi tai ikkuna aukon keskellä, hieman aukkoa leveämpänä)
@@ -7235,7 +7755,7 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
   // Katot (kylä): seinät estävät liikkumisen ja valon mutta eivät näkyvyyttä; katto peittää sisätilat.
   const roofed = f => f.m.houses && design.roofs !== false;
   const walls = floors.flatMap((f, i) => foundryGeometry(f.m, f.opt, P).map(w => ({
-    c: w.c, ...WALL_TYPES[w.type], ...(roofed(f) && !w.solid ? { sight: SENSE.NONE } : {}), ds: 0, dir: 0, levels: [ids[i]], flags: GEN,
+    c: w.c, ...WALL_TYPES[w.type], ...(roofed(f) && !w.solid ? { sight: SENSE.NONE } : {}), ds: w.locked ? 2 : 0, dir: 0, levels: [ids[i]], flags: GEN,
     ...(w.type === 'window' ? { threshold: { light: 2 * dist, sight: 2 * dist, attenuation: true } } : {}),
   })));
   const sd = harborSideOf(design), LX = sd !== 'bottom' ? orientXf(sd, ...designDims(design)) : null;
@@ -7272,7 +7792,7 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
     levels, initialLevel: ids[base],
     grid: { type: 1, size: P, distance: dist, units },
     tokenVision: true,
-    environment: { darknessLevel: design.dark ? 1 : 0, globalLight: { enabled: !design.dark } },
+    environment: { darknessLevel: darknessOf(design), globalLight: { enabled: darknessOf(design) < 1 } },
     walls, regions, lights,
     flags: { stonequill: { version: 3, design: structuredClone(design), gridPx: P } },
   };
@@ -7309,5 +7829,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };
