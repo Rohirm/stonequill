@@ -60,7 +60,7 @@ export async function loadApp() {
     .replace("from './actors.mjs'", `from '${new URL('../scripts/actors.mjs', import.meta.url).href}'`)
     .replace("from './describe.mjs'", `from '${new URL('../scripts/describe.mjs', import.meta.url).href}'`);
   const dir = mkdtempSync(join(tmpdir(), 'stonequill-')), file = join(dir, 'app.mjs');
-  writeFileSync(file, src + '\nexport { addFloorTo, newFloor, DEFAULT_DESIGN, defaultStack, isAutoName };\n');
+  writeFileSync(file, src + '\nexport { loadDesign, addFloorTo, newFloor, DEFAULT_DESIGN, defaultStack, defaultTerrain, isAutoName };\n');
   try { return await import(pathToFileURL(file).href); } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

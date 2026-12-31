@@ -99,7 +99,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     rows.push(...folkRow(l));
     const things = [...furnitureOf(inside, l.kind), ...featuresOf(inside)];
     rows.push(row('contents', things.length ? esc(cap(list(things))) : D('empty')));
-    const lights = tally((C0.lights ?? []).filter(q => inside(q.x, q.y)), q => has(`Light.${q.kind}`) ? `Light.${q.kind}` : null);
+    const lights = tally([...(C0.lights ?? []), ...(C0.glow ?? []).filter(q => q.kind === 'candle')].filter(q => inside(q.x, q.y)), q => has(`Light.${q.kind}`) ? `Light.${q.kind}` : null);
     const mine = linksOf(id);
     const win = mine.filter(q => q.kind === 'window').length, slit = mine.filter(q => q.kind === 'slit').length;
     if (win) lights.push(count('window', win)); if (slit) lights.push(count('slit', slit));
@@ -128,13 +128,13 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
   }
 
   // Tunnelma: ehjässä huoneessa huonetyypin mukaan, rauniossa oma sarja
-  const cond = opt.condition;
+  const cond = opt.type === 'cave' ? 'intact' : opt.condition;   // kunto ei koske luolia
   function mood(kind, f) {
     // Asutussa huoneessa puhuvat asukkaat, tyhjässä huone itse
     if (who === 'abandoned' || (who !== 'locals' && (f?.n || f?.leader))) return pick(`Folk.Mood.${who}`);
     if (cond === 'ruin') return pick('Mood.ruin');
     const s = kind && has(`Mood.${kind}`) ? pick(`Mood.${kind}`) : pick('Mood.cave');
-    return cond === 'worn' ? `${s} ${pick('Mood.worn')}` : s;
+    return cond === 'worn' || cond === 'siege' ? `${s} ${pick(`Mood.${cond}`)}` : s;
   }
 
   // Luolan kohta: lähin kammio, veden läheisyys ja lähellä olevat esineet
@@ -170,9 +170,14 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
   function overview() {
     const rows = [], f = design.floors[index];
     const part = f.part && f.part !== 'ground' ? f.part : null, under = part ? part === 'cellar' : levelOf(design, index) < 0;
-    const natural = ['dungeon', 'cave', 'mixed', 'ship'].includes(opt.type), scene = cond === 'ruin' ? 'ruin' : natural ? opt.type : under ? 'below' : part ? 'above' : opt.type;
+    const natural = ['dungeon', 'cave', 'mixed', 'ship'].includes(opt.type), scene = cond === 'ruin' || (cond === 'siege' && !natural && !under) ? cond : natural ? opt.type : under ? 'below' : part ? 'above' : opt.type;
     rows.push(row('type', (part ? tr(`${{ mansion: 'Mansion', castle: 'Castle' }[opt.type] ?? 'Tavern'}PartChoice.${part}`) : tr(`Type.${opt.type}`)) + (cond && cond !== 'intact' ? ` (${tr(`ConditionChoice.${cond}`).toLowerCase()})` : '')));
     const W = m.cols, H = m.rows; rows.push(row('area', D('rect', { w: size(W), h: size(H), unit: U })));
+    if (C0.condition && opt.type !== 'encounter') {
+      const n = { breach: C0.falls ?? 0, brokenDoor: C0.doors.filter(q => q.broken).length + C0.openings.filter(q => q.kind === 'door' && q.broken).length, noRoof: (C0.houses ?? []).filter(q => q.noRoof).length, barricade: C0.features.filter(q => q.kind === 'barricade').length };
+      const bits = Object.entries(n).filter(([, v]) => v).map(([k, v]) => count(`Damage.${k}`, v)); if (C0.growth?.length && cond === 'ruin') bits.push(D('Damage.growth')); if (bits.length) rows.push(row('damage', cap(list(bits))));
+      if (C0.siegeCamp) rows.push(row('siegeCamp', D('siegeCampAt', { dir: dir((C0.siegeCamp.x - C / 2) / C, (C0.siegeCamp.y - R / 2) / R) })));
+    }
     const nr = C0.labels.filter(l => l.text).length; if (nr) rows.push(row('numbered', nr));
     const pt = C0.start?.party;
     if (pt) {
@@ -193,11 +198,13 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
       if (jail) rows.push(row('prisoners', `${sum(f => f.prisoners ?? 0)} (${jail})`));
     }
     const env = [];
+    if (C0.land) { if (C0.land.terrain !== 'green') env.push(D(`Env.${C0.land.terrain}`)); if (C0.land.terrain !== 'desert') env.push(D(`Env.${C0.land.season}`)); }
     if (C0.moat) env.push(D('Env.moat')); else if (C0.stream) env.push(D(C0.stream.lake ? 'Env.pond' : 'Env.river'));
     if (C0.river) env.push(D('Env.river')); if (C0.lake) env.push(D('Env.lake')); if (C0.seaPool) env.push(D('Env.sea'));
     if (opt.type === 'harbor' && (f.part ?? 'ground') === 'ground') env.push(D('Env.harbor'));
     if (C0.trees?.length) env.push(D(C0.trees.length > 60 ? 'Env.forest' : 'Env.trees'));
-    if (C0.roads?.length) env.push(D('Env.road')); if (C0.encRuin) env.push(D('Env.ruin'));
+    if (C0.roads?.length) env.push(D('Env.road')); if (C0.encRuins?.length > 1) env.push(D('Env.ruins')); else if (C0.encRuin) env.push(D('Env.ruin'));
+    if (C0.encSite) env.unshift(D(`Env.${C0.encSite === 'oasis' && C0.land?.terrain !== 'desert' ? 'pool' : C0.encSite}`)); if (C0.bushes?.length) env.push(D('Env.bushes'));
     if (C0.features?.some(q => q.kind === 'campfire')) env.push(D('Env.campfire')); if (C0.well) env.push(D('Env.well'));
     if (env.length) rows.push(row('surroundings', cap(list(env))));
     const at = s => { const [i, j] = [s.x + s.w / 2, s.y + s.h / 2]; const ids = [...stairRooms(s)].find(id => labelOf.has(id)); return ids !== undefined ? D('room', { n: esc(labelOf.get(ids).text) }) : placeName(i, j); };

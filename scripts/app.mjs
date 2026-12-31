@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { TIMES, timeOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { CONDITION_LIST, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
@@ -22,10 +22,13 @@ const newFloor = (n, from = {}) => ({
   layout: from.type === 'ship' ? 'corridor' : from.layout ?? 'random',
   ...(from.type === 'ship' ? { deck: from.deck ?? 'below' } : {}),
   ...(from.part === 'upper' ? { innRooms: 'random' } : {}),
+  ...(from.type === 'encounter' ? { encSite: 'random', encRuins: 'random', encCover: true } : {}),
 });
+// Kohtaamisen maasto arvotaan oletuksena. Itse valittu maasto säilyy, ja muihin karttatyyppeihin palatessa arvonta poistuu.
+const defaultTerrain = (type, prev, now = 'green') => type === 'encounter' && now === 'green' ? { terrain: 'random' } : prev === 'encounter' && now === 'random' ? { terrain: 'green' } : {};
 const DEFAULT_DESIGN = () => ({
   style: 'stipple', size: 'm', scale: '5ft', title: '', colors: 'advanced', letters: true,
-  numbers: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true,
+  numbers: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true, tokens: true,
   direction: 'down', floorHeight: 10, stairsPerLink: 1, stairSeed: randomSeed(), shipStairs: 'ends', tavernShape: 'random',
   floors: [newFloor(1)], current: 0,
 });
@@ -36,8 +39,7 @@ const STYLES = keyed('Style', ['stipple', 'hatch', 'solid', 'grey']);
 const SIZE_LABELS = keyed('SizeChoice', ['s', 'm', 'l']);
 const SCALE_LABELS = keyed('ScaleChoice', ['5ft', '10ft', '1.5m', '3m']);
 const DOOR_STYLES = keyed('DoorStyleChoice', ['swing', 'plain']);
-const CONDITIONS = keyed('ConditionChoice', ['intact', 'worn', 'ruin']);
-const CONDITION_TYPES = ['dungeon', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple'];
+const CONDITIONS = keyed('ConditionChoice', ['random', ...CONDITION_LIST]);
 // Vallituskerros on tarjolla vain tornin ylimmälle kerrokselle (tai yksikerroksiselle tornille).
 const canBattle = (d, i) => d.floors[i].type === 'tower' && (d.floors.length === 1 || (levelOf(d, i) > 0 && levelOf(d, i) === topLevel(d)));
 // Portaiden ylös/alas-sanat käyttäjän kielellä ennen piirtoa
@@ -59,13 +61,14 @@ const TAVERN_SHAPES = keyed('TavernShapeChoice', ['random', 'wide', 'narrow']);
 const INN_ROOMS = keyed('InnRoomsChoice', ['random', 'private', 'dorm']);
 const STREAMS = keyed('StreamChoice', ['random', 'none', 'stream', 'mill']);
 const MOATS = keyed('MoatChoice', ['random', 'none', 'moat']);
-const ENC_WATERS = keyed('EncWaterChoice', ['random', 'none', 'river', 'lake']);
+const ENC_WATERS = keyed('EncWaterChoice', ['random', 'none', 'river', 'lake']), ENC_SITE_LIST = keyed('EncSiteChoice', ['random', 'none', ...ENC_SITES]), ENC_RUINS = keyed('EncRuinsChoice', ['random', '1', '2', '3']);
 const CASTLE_KEEPS = keyed('CastleKeepChoice', ['random', 'rect', 'L']);
 const RIVERS = keyed('CityRiverChoice', ['random', 'none', 'river']);
 const HARBOR_SIDES = keyed('HarborSideChoice', ['random', 'bottom', 'top', 'left', 'right']);
 const ALEHOUSES = keyed('AlehouseChoice', ['random', 'none', 'yes']);
 const FOLKS = keyed('InhabitantsChoice', ['none', 'random', ...INHABITANTS]);
 const TRAPS = keyed('TrapsChoice', ['none', 'few', 'many']);
+const SEASON_LIST = keyed('SeasonChoice', ['random', ...SEASONS]), TERRAIN_LIST = keyed('TerrainChoice', ['random', ...TERRAINS]), OUTDOOR = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'encounter'];
 const TIME_LIST = keyed('TimeChoice', TIMES);
 const STARTS = keyed('StartsChoice', ['none', 'npc', 'all']), startsValue = d => d.starts === true ? 'all' : d.starts || 'none';
 const DW_RIVERS = keyed('DwRiverChoice', ['random', 'none', 'river']);
@@ -100,6 +103,7 @@ const choices = (list, value) => list.map(([v, label, disabled]) => ({ value: v,
 function loadDesign(saved) {
   const d = DEFAULT_DESIGN();
   if (!saved || typeof saved !== 'object') return d;
+  d.tokens = false;   // ennen oletuksen vaihtoa tallennettu kartta: tokeneita ei lisätä pyytämättä
   if (!Array.isArray(saved.floors)) {
     const { type, density, loops, seed, ...rest } = saved;
     return { ...d, ...rest, floors: [{ ...newFloor(1), type: type ?? 'cave', density: density ?? 3, loops: loops ?? 0.4, seed: seed ?? randomSeed() }], current: 0 };
@@ -236,16 +240,16 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       directions: choices(DIRECTIONS, d.direction), stairs: choices(STAIRS, d.stairsPerLink),
       isTower: (['tower', 'fortress'].includes(f.type) || (f.type === 'ship' && deckOf(d, d.current) === 'below')) && !(canBattle(d, d.current) && f.battlements),
       showBattlements: canBattle(d, d.current), battlements: !!f.battlements,
-      showCondition: d.floors.some(x => CONDITION_TYPES.includes(x.type)), conditions: choices(CONDITIONS, d.condition ?? 'intact'),
+      showCondition: d.floors.some(x => x.type !== 'encounter' && CONDITION_TYPES.includes(x.type)), conditions: choices(CONDITIONS, d.condition ?? 'intact'),
       isHarbor: TAVERN_TYPES.includes(f.type), harborParts: choices(f.type === 'mansion' ? MANSION_PARTS : f.type === 'castle' ? CASTLE_PARTS : HARBOR_PARTS, partOf(f)),
       showTavernShape: isHarborDesign(d) && !d.floors.some(x => ['mansion', 'castle'].includes(x.type)), tavernShapes: choices(TAVERN_SHAPES, d.tavernShape ?? 'wide'),
       showRiver: f.type === 'city' && partOf(f) === 'ground', riverList: choices(RIVERS, f.river ?? 'none'), alehouseList: choices(ALEHOUSES, f.alehouse ?? 'none'),
-      showHidden: d.floors.some(x => FOLK_TYPES.includes(x.type)), trapList: choices(TRAPS, d.traps ?? 'none'), locks: !!d.locks, treasure: !!d.treasure, startList: choices(STARTS, startsValue(d)), timeList: choices(TIME_LIST, timeOf(d)), tokens: !!d.tokens,
+      showHidden: d.floors.some(x => FOLK_TYPES.includes(x.type)), trapList: choices(TRAPS, d.traps ?? 'none'), locks: !!d.locks, treasure: !!d.treasure, startList: choices(STARTS, startsValue(d)), timeList: choices(TIME_LIST, timeOf(d)), showLand: d.floors.some(x => OUTDOOR.includes(x.type)), seasonList: choices(SEASON_LIST, seasonChoice(d)), terrainList: choices(TERRAIN_LIST, terrainChoice(d)), tokens: !!d.tokens,
       showFolk: FOLK_TYPES.includes(f.type), folkAmount: f.folkAmount ?? 5, folkList: choices(FOLKS, f.inhabitants ?? 'none'),
       showDwRiver: f.type === 'dungeon' && ['dwarf', 'random'].includes(f.variant ?? 'random'), dwRiverList: choices(DW_RIVERS, f.dwRiver ?? 'none'),
       showStream: f.type === 'village' && partOf(f) === 'ground', streamList: choices(STREAMS, f.stream ?? 'none'),
       showMoat: f.type === 'castle' && partOf(f) === 'ground', moatList: choices(MOATS, f.moat ?? 'none'),
-      isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
+      isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encCover: !!f.encCover, encSiteList: choices(ENC_SITE_LIST, encSiteChoice(f)), encRuinsList: choices(ENC_RUINS, f.encRuins ?? '1'), encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
       showHarborSide: f.type === 'harbor' && partOf(f) === 'ground', harborSideList: choices(HARBOR_SIDES, f.harborSide ?? 'bottom'),
       showInnRooms: partOf(f) === 'upper' && !['mansion', 'castle'].includes(f.type), innRoomsList: choices(INN_ROOMS, f.innRooms ?? 'private'),
       isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
@@ -327,13 +331,14 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     // palautetaan uuden tyypin oletuksiin (yleisasetukset säilyvät). Muun kerroksen tyypin vaihto ei koske muihin kerroksiin.
     const mainF = d.floors[mainIndex(d)], isMain = f === mainF;
     if (isMain && prevType !== f.type) {
-      Object.assign(d, defaultStack(f.type));
+      Object.assign(d, defaultStack(f.type), defaultTerrain(f.type, prevType, terrainChoice(d)));
       this.#save();
       return d;
     }
     f.layout = str('f-layout', f.layout ?? 'random');
     if (canBattle(d, d.current)) f.battlements = bool('f-battlements', f.battlements ?? false);
-    if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random'); }
+    if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random');
+      const fresh = prevType !== 'encounter'; f.encCover = bool('f-encCover', f.encCover ?? fresh); f.encSite = str('f-encSite', f.encSite ?? (fresh ? 'random' : 'none')); f.encRuins = str('f-encRuins', f.encRuins ?? (fresh ? 'random' : '1')); }
     if (f.type === 'temple') { const ts = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeShape) ? 'random' : str('f-templeShape', null); if (ts) for (const x of d.floors) if (x.type === 'temple') x.templeShape = ts;
       const tsite = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeSite) ? 'random' : str('f-templeSite', null); if (tsite) for (const x of d.floors) if (x.type === 'temple') x.templeSite = tsite; }
     if (f.type === 'tower') { const ts = str('f-towerShape', null); if (ts) for (const x of d.floors) if (x.type === 'tower') x.towerShape = ts; }
@@ -346,7 +351,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     Object.assign(d, {
       style: str('style', d.style), doorStyle: str('doorStyle', d.doorStyle ?? 'swing'), condition: str('condition', d.condition ?? 'intact'), size: str('size', d.size), scale: str('scale', d.scale), title: str('title', d.title).trim(),
       numbers: bool('numbers', d.numbers), frame: bool('frame', d.frame), grid: bool('grid', d.grid),
-      showWalls: bool('showWalls', d.showWalls), time: str('time', timeOf(d)), exportP: num('exportP', d.exportP),
+      showWalls: bool('showWalls', d.showWalls), time: str('time', timeOf(d)), season: str('season', seasonChoice(d)), terrain: str('terrain', terrainChoice(d)), exportP: num('exportP', d.exportP),
       lights: bool('lights', d.lights), lightsOn: bool('lightsOn', d.lightsOn),
       direction: str('direction', d.direction), floorHeight: Math.max(1, num('floorHeight', d.floorHeight) || 10),
       stairsPerLink: num('stairsPerLink', d.stairsPerLink), shipStairs: str('shipStairs', d.shipStairs ?? 'ends'), tavernShape: str('tavernShape', d.tavernShape ?? 'wide'),
@@ -438,7 +443,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     });
     if (!ok) return;
     const D = this.#design, main = D.floors.find(x => TAVERN_TYPES.includes(x.type) && partOf(x) === 'ground') ?? D.floors[0];
-    const d = { ...DEFAULT_DESIGN(), ...defaultStack(main.type) };
+    const d = { ...DEFAULT_DESIGN(), ...defaultStack(main.type), ...defaultTerrain(main.type) };
     this.#design = d;
     this.#save(); this.render();
   }
@@ -608,7 +613,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
         const roofs = [];
         if (m.houses && d.roofs !== false) for (let k = 0; k < m.houses.length; k++) {
           if (m.houses[k].noRoof) continue;   // raunio: katto sortunut
-          const rc = renderRoof(m.houses[k], P, opt.seed * 31 + k, m.openings, colorModeOf(d) === 'simple' ? (['harbor', 'city', 'mansion', 'castle'].includes(opt.type) ? '#d6a184' : '#e3c78c') : null, colorModeOf(d) === 'advanced' ? (['harbor', 'city', 'mansion', 'castle'].includes(opt.type) ? 'tile' : 'thatch') : null), rb = await new Promise(r => rc.toBlob(r, 'image/webp', 1));
+          const rc = renderRoof(m.houses[k], P, opt.seed * 31 + k, m.openings, colorModeOf(d) === 'simple' ? (['harbor', 'city', 'mansion', 'castle'].includes(opt.type) ? '#d6a184' : '#e3c78c') : null, colorModeOf(d) === 'advanced' ? (['harbor', 'city', 'mansion', 'castle'].includes(opt.type) ? 'tile' : 'thatch') : null, snowy(m)), rb = await new Promise(r => rc.toBlob(r, 'image/webp', 1));
           const rn = `${fileName.replace(/\.\w+$/, '')}-katto-${k + 1}.${rb.type === 'image/webp' ? 'webp' : 'png'}`;
           const rr = await FP.upload('data', folder, new File([rb], rn, { type: rb.type }), {}, { notify: false });
           if (!rr || rr.status === 'error') throw new Error(rr?.message ?? t('SaveFailed'));

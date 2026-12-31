@@ -45,6 +45,17 @@
         <label class="sq-check"><input type="checkbox" name="f-encRoad" {{checked encRoad}}> {{localize "STONEQUILL.EncRoad"}}</label>
         <label class="sq-check"><input type="checkbox" name="f-encRuin" {{checked encRuin}}> {{localize "STONEQUILL.EncRuin"}}</label>
         <label class="sq-check"><input type="checkbox" name="f-encCamp" {{checked encCamp}}> {{localize "STONEQUILL.EncCamp"}}</label>
+        <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.EncCoverTip'}}"><input type="checkbox" name="f-encCover" {{checked encCover}}> {{localize "STONEQUILL.EncCover"}}</label>
+        <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EncSiteTip'}}">
+          <label>{{localize "STONEQUILL.EncSite"}}</label>
+          <select name="f-encSite">{{#each encSiteList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        </div>
+        {{#if encRuin}}
+        <div class="form-group stacked">
+          <label>{{localize "STONEQUILL.EncRuins"}}</label>
+          <select name="f-encRuins">{{#each encRuinsList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        </div>
+        {{/if}}
         <div class="form-group stacked">
           <label>{{localize "STONEQUILL.EncWater"}}</label>
           <select name="f-encWater">{{#each encWaterList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
@@ -241,6 +252,16 @@
         <label>{{localize "STONEQUILL.Time"}}</label>
         <select name="time">{{#each timeList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
       </div>
+      {{#if showLand}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.SeasonTip'}}">
+        <label>{{localize "STONEQUILL.Season"}}</label>
+        <select name="season">{{#each seasonList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.TerrainTip'}}">
+        <label>{{localize "STONEQUILL.Terrain"}}</label>
+        <select name="terrain">{{#each terrainList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
       <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.StartsTip'}}">
         <label>{{localize "STONEQUILL.Starts"}}</label>
         <select name="starts">{{#each startList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>

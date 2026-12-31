@@ -6,7 +6,7 @@ import { speciesOf } from './describe.mjs';
 const ID = 'stonequill';
 const t = (k, d) => d ? game.i18n.format(`STONEQUILL.${k}`, d) : game.i18n.localize(`STONEQUILL.${k}`);
 const GROUPS = {
-  townsfolk: ['townsman', 'townswoman', 'innkeeper', 'merchant', 'noble', 'sailor', 'priest', 'prisoner'], armed: ['soldier', 'bandit', 'cultist', 'ranger'],
+  townsfolk: ['townsman', 'townswoman', 'innkeeper', 'cook', 'server', 'merchant', 'noble', 'sailor', 'priest', 'prisoner'], armed: ['soldier', 'bandit', 'cultist', 'ranger'],
   peoples: ['dwarf', 'elf', 'halfling'], monsters: ['orc', 'troll', 'demon'], undead: ['skeleton', 'zombie', 'ghost'], beasts: ['wolf', 'spider', 'rat'],
 };
 const KIND_OF = { orcs: 'orc', bandits: 'bandit', cult: 'cultist', soldiers: 'soldier', undead0: 'skeleton', undead1: 'zombie', undead2: 'ghost', beasts0: 'wolf', beasts1: 'spider', beasts2: 'rat' };

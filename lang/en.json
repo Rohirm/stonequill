@@ -58,7 +58,7 @@
     "TreeWalls": "Tree trunks block (Foundry)",
     "TreeWallsTip": "Each tree trunk becomes a small wall that blocks movement, sight and light. The foliage does not block, so you can move between the trees in a forest, and a lantern casts shadows from the trunks.",
     "Lights": "Create lights",
-    "LightsTip": "Fortress, ship, village and city: torches, lanterns and hearths",
+    "LightsTip": "Foundry lights for torches, lanterns, hearths and campfires. In the evening and at night also windows, candles and street lanterns. Outdoor lanterns are off by day.",
     "LightsOn": "Lights on by default",
     "Resolution": "Resolution (px per square)",
     "FolderHint": "Images are saved to <code>{folder}</code>.",
@@ -89,7 +89,7 @@
       "castle": "Castle (residence, walls, floors)",
       "ship": "Ship",
       "temple": "Temple (crypt below)",
-      "encounter": "Encounter (forest, clearing)"
+      "encounter": "Encounter (outdoor battle site)"
     },
     "Style": {
       "stipple": "Stipple and boulders",
@@ -269,10 +269,12 @@
     "Battlements": "Battlements (open roof)",
     "BattlementsTip": "The top floor of the tower as an open roof: a thin parapet with merlons (in Foundry a railing that blocks movement but not sight), no interior walls. Offered for the top tower floor when floors go up.",
     "Condition": "Condition",
-    "ConditionTip": "Worn: some doors broken, rubble and cracks, less furniture. Ruin: also collapsed wall sections and partitions, half of the doors broken, no lights. Applies to dungeons, mixed maps, towers and fortresses.",
+    "ConditionTip": "Worn: some doors broken, rubble and cracks, less furniture, weeds along the walls. Besieged: breached walls, scorch marks and barricades, but the people and the lights are still there; a siege camp stands outside the walls if there is room. Ruin: collapsed walls, half the doors broken, some roofs gone, ivy and moss, no lights. Walls, rooms and stairs otherwise stay the same, so you can make a scene of the same place in each condition. Caves and encounters are not affected.",
     "ConditionChoice": {
+      "random": "Random",
       "intact": "Intact",
       "worn": "Worn",
+      "siege": "Besieged",
       "ruin": "Ruin"
     },
     "TavernShape": "Inn shape",
@@ -320,7 +322,7 @@
       "L": "L shape (wing into the courtyard)"
     },
     "EncounterHead": "Map contents",
-    "EncounterTip": "A random encounter site for combat: a clearing that can be surrounded by forest, with a road, a river or pond, a ruin and a campsite. Density sets how thick the forest is.",
+    "EncounterTip": "A random encounter site for combat: a clearing that can be surrounded by forest, with a road, a river or pond, ruins and a campsite. A special place turns it into a bridge, a ford or a pass, for example. Density sets how thick the forest is.",
     "EncForest": "Forest",
     "EncRoad": "Road",
     "EncRuin": "Ruin (tower or house)",
@@ -492,13 +494,33 @@
         "road": "a road",
         "ruin": "a ruin",
         "campfire": "a campfire",
-        "well": "a well"
+        "well": "a well",
+        "spring": "spring",
+        "summer": "summer",
+        "autumn": "autumn",
+        "winter": "snow",
+        "marsh": "marshland",
+        "mountain": "mountains",
+        "desert": "desert",
+        "ambush": "an ambush spot at a bridge",
+        "ford": "a ford",
+        "pass": "a mountain pass",
+        "circle": "a stone circle",
+        "bushes": "bushes",
+        "ruins": "ruins",
+        "tents": "a tent camp",
+        "crossroads": "a crossroads",
+        "caravan": "a halted caravan",
+        "barrows": "burial mounds",
+        "oasis": "an oasis with an ancient stone circle",
+        "pool": "a pool with an ancient stone circle"
       },
       "Light": {
         "hearth": "a hearth|{n} hearths",
         "torch": "a torch|{n} torches",
         "lantern": "a lantern|{n} lanterns",
-        "bonfire": "a fire|{n} fires"
+        "bonfire": "a fire|{n} fires",
+        "candle": "a candle|{n} candles"
       },
       "Furn": {
         "rack": "a weapon rack|{n} weapon racks",
@@ -568,7 +590,8 @@
         "below": "The air cools on the stairs, and the sounds from above fade.|Down here is kept whatever is not meant to be seen.",
         "above": "The floor creaks, and muffled sounds drift up from below.|It is quieter up here, and every step can be heard downstairs.",
         "encounter": "The birds fall silent, and for a moment everything is still.|It is a good place to rest, and just as good for an ambush.",
-        "night": "The windows are dark, and your own footsteps sound too loud.|Somewhere a dog barks, and then it is quiet again."
+        "night": "The windows are dark, and your own footsteps sound too loud.|Somewhere a dog barks, and then it is quiet again.",
+        "siege": "Smoke hangs over the walls, and hammering carries in from outside.|Everyone is waiting for the next assault."
       },
       "Mood": {
         "hall": "Footsteps echo in the high hall, and the ceiling is lost in shadow.|The hall was built to impress: every sound comes back from the walls a moment late.|Years of footsteps have worn a smooth path across the floor.",
@@ -624,7 +647,8 @@
         "loot": "Goods have been gathered from here and there, and nothing matches.|The precious and the worthless are thrown on the same heap.",
         "leader": "This room is better than the rest, and is meant to be noticed.|Here the decisions are made that others only hear about.",
         "lair": "The hollow in the floor is just the size for something large to sleep in.|Whatever lives here is not at home.",
-        "empty": "The space is empty, and your own voice comes back from the walls.|There is nothing here, which is a little odd in itself."
+        "empty": "The space is empty, and your own voice comes back from the walls.|There is nothing here, which is a little odd in itself.",
+        "siege": "The air smells of smoke.|There is a fresh mark on the wall where something heavy struck.|Ash and broken arrows litter the floor.|Blows sound from far away, and dust drifts from the ceiling."
       },
       "Folk": {
         "Name": {
@@ -699,7 +723,9 @@
           "soldier": "a soldier|{n} soldiers",
           "dwarf": "a dwarf|{n} dwarves",
           "elf": "an elf|{n} elves",
-          "halfling": "a halfling|{n} halflings"
+          "halfling": "a halfling|{n} halflings",
+          "cook": "the cook|{n} cooks",
+          "server": "a server|{n} servers"
         }
       },
       "inhabitants": "Inhabitants",
@@ -820,7 +846,17 @@
         "outside": "Outside"
       },
       "wildSpot": "in the open, direction from the middle of the map: {dir}",
-      "time": "Time of day"
+      "time": "Time of day",
+      "damage": "Damage",
+      "siegeCamp": "Besiegers",
+      "siegeCampAt": "a camp and a catapult, direction from the middle of the map: {dir}",
+      "Damage": {
+        "breach": "a collapsed stretch of wall|{n} collapsed stretches of wall",
+        "brokenDoor": "a broken door|{n} broken doors",
+        "noRoof": "a building without a roof|{n} buildings without roofs",
+        "barricade": "a barricade|{n} barricades",
+        "growth": "overgrowth"
+      }
     },
     "Descriptions": "Room descriptions in the notes",
     "DescriptionsTip": "Writes a ready description on every room's page: mood, size, contents, light, exits, secret doors and stairs. Each floor also gets an overview. Write your own text below the line on the page: it is kept when you update the scene.",
@@ -907,7 +943,9 @@
       "ghost": "Ghost",
       "wolf": "Wolf",
       "spider": "Giant spider",
-      "rat": "Giant rat"
+      "rat": "Giant rat",
+      "cook": "Cook",
+      "server": "Server"
     },
     "RerollFolkTip": "Roll new positions for the inhabitants. Their number, the rooms, furniture, traps and the rest of the map stay the same, and the leader stays in their own room. Does not move tokens already created in a scene.",
     "RerollFolkNone": "First choose who lives here.",
@@ -920,6 +958,48 @@
       "day": "Day",
       "evening": "Evening",
       "night": "Night"
+    },
+    "Season": "Season",
+    "SeasonTip": "Changes how the ground, fields, trees and roofs look on outdoor maps. Winter brings snow and bare trees. Seasons do not show in the desert. Buildings and roads stay the same. Random draws the season, and the dice change it.",
+    "SeasonChoice": {
+      "random": "Random",
+      "spring": "Spring",
+      "summer": "Summer",
+      "autumn": "Autumn",
+      "winter": "Winter"
+    },
+    "Terrain": "Terrain",
+    "TerrainTip": "Marsh: pools and reeds. Mountains: firs and rocks. Desert: sand, palms and cacti. Everywhere but green land has fewer trees. Rocks and pools are decoration and do not block movement. Buildings and roads stay the same. Random draws the terrain, and the dice change it.",
+    "TerrainChoice": {
+      "random": "Random",
+      "green": "Green land",
+      "marsh": "Marsh",
+      "mountain": "Mountains",
+      "desert": "Desert"
+    },
+    "EncCover": "Rocks and bushes (cover)",
+    "EncCoverTip": "A boulder blocks movement, but you can see over it. You can move through a bush, but not see past it.",
+    "EncSite": "Special place",
+    "EncSiteTip": "The ambush bridge and the ford always bring a road and a river. A ford has no bridge, and the water slows movement. In a mountain pass, cliffs line the road and there is no water. The standing stones of a circle block sight. A tent camp always has a campfire, and tents can be entered through the open end. A caravan always brings a road, and a crossroads two. You can walk over a burial mound, but not see past it. Every site follows the chosen terrain: in the desert the pass is a sandstone canyon and the pool an oasis.",
+    "EncSiteChoice": {
+      "random": "Random",
+      "none": "None (clearing)",
+      "ambush": "Ambush at a bridge",
+      "ford": "Ford",
+      "pass": "Mountain pass",
+      "circle": "Stone circle",
+      "tents": "Tent camp",
+      "crossroads": "Crossroads",
+      "caravan": "Caravan (wagons)",
+      "barrows": "Burial mounds",
+      "oasis": "Pool and stone circle"
+    },
+    "EncRuins": "Ruins at most",
+    "EncRuinsChoice": {
+      "random": "Random (1–3)",
+      "1": "1",
+      "2": "2",
+      "3": "3"
     }
   }
 }

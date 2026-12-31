@@ -514,7 +514,7 @@ function floorOptions(design, i) {
   const lv = multi ? levelOf(design, i) : 0, isTop = multi && lv > 0 && lv === topLevel(design);
   const acc = floorAccess(f, lv === 0 && (f.type !== 'dungeon' || !multi || topLevel(design) === 0));
   return {
-    ...design, ...f, time: timeOf(design), darkness: darknessOf(design), floors: undefined, floorIndex: i, floorLevel: lv, floorName: f.name, multiFloor: multi,
+    ...design, ...f, condition: conditionOf(design, i), time: timeOf(design), darkness: darknessOf(design), floors: undefined, floorIndex: i, floorLevel: lv, floorName: f.name, multiFloor: multi,
     anchors: multi ? floorAnchors(design, i) : [], entrance: acc ? acc !== 'none' : lv === 0, entry: acc === 'gate' ? 'gate' : acc ? 'stairs' : f.entry,
     zoneSeed: multi ? design.stairSeed : f.seed,
     battlements: !!f.battlements && f.type === 'tower' && (!multi || isTop),
@@ -565,6 +565,7 @@ function orientMap(m, side) {
   W.orientOf = { m, X }; W.cols = X.dims[0]; W.rows = X.dims[1];
   W.labels = m.labels.map(l => { const [x, y] = X.p(l.x, l.y); return { ...l, x, y }; });
   W.lights = (m.lights || []).map(l => { const [x, y] = X.p(l.x, l.y); return { ...l, x, y }; });
+  if (m.glow) W.glow = m.glow.map(l => { const [x, y] = X.p(l.x, l.y), [nx, ny] = X.n(l.nx ?? 0, l.ny ?? 0); return { ...l, x, y, ...(l.nx != null ? { nx, ny } : {}) }; });
   W.openings = (m.openings || []).map(o => { const [x, y] = X.p(o.x, o.y), [nx, ny] = X.n(o.nx, o.ny); return { ...o, x, y, nx, ny }; });
   W.stairs = (m.stairs || []).map(s => ({ ...s, ...X.rect(s), dir: X.dir(s.dir) }));
   if (m.start) { const q = s => { const [x, y] = X.p(s.x, s.y); return { ...s, x, y }; }; W.start = { party: m.start.party && q(m.start.party), folk: m.start.folk.map(s => ({ ...q(s), cells: s.cells.map(([x, y]) => X.p(x, y)) })) }; }
@@ -1250,7 +1251,7 @@ function tintBridges(x, m, S) {
     }
   }
   // Puron sillat: tien ja puron risteys lankun väriseksi (vesi ei näy sillan läpi)
-  if (m.stream && m.roads?.length) {
+  if (!m.ford && m.stream && m.roads?.length) {
     const st = m.stream;
     const sc = document.createElement('canvas'); sc.width = x.canvas.width; sc.height = x.canvas.height;
     const sx = sc.getContext('2d'); sx.lineCap = 'round'; sx.lineJoin = 'round';
@@ -3540,30 +3541,43 @@ function castleWalkDoor(m, CP) {
   m.openings = m.openings.filter(o => !(o.kind === 'window' && Math.hypot(o.x - op.x, o.y - op.y) < 1.6));
   m.openings.push(op); openPassage(m, op);
 }
+// Kohtaamisen erikoispaikka: väijytys sillalla, kahlaamo, vuoristosola, kivikehä, telttaleiri, tienristeys, karavaani tai hautakummut. Puuttuva arvo (vanha kartta) = ei mitään.
+const ENC_SITES = ['ambush', 'ford', 'pass', 'circle', 'tents', 'crossroads', 'caravan', 'barrows', 'oasis'];
+// Ulkoasu tulee aina maastovalinnasta. Entiset aavikkopaikat (kanjoni ja aavikon kahlaamo) ovat nyt sola ja kahlaamo; oasis = lampi ja kivikehä.
+const OLD_SITES = { canyon: 'pass', wadi: 'ford' }, encSiteChoice = f => OLD_SITES[f.encSite] ?? f.encSite ?? 'none';
+const encSiteOf = opt => { const v = encSiteChoice(opt); return v === 'random' ? makeRng((opt.seed ^ 0x51e7e) >>> 0).pick(['none', ...ENC_SITES]) : ENC_SITES.includes(v) ? v : 'none'; };
 // Kohtaaminen: ulkoalue taisteluun. Valinnat: metsä, tie, vesi (joki/lampi), raunio (torni tai talo), leiripaikka.
 function genEncounter(m, rng, opt) {
   const C = m.cols, R = m.rows, anchors = opt.anchors || [], N = makeNoise((opt.seed ^ 0xe7c0) >>> 0);
   const on = k => opt[k] !== false, S = Math.min(C, R);
   m.outside = 'ground'; m.encounter = true;
-  const cx = C / 2 + rng.rf(-0.08, 0.08) * C, cy = R / 2 + rng.rf(-0.08, 0.08) * R, clearR = S * rng.rf(0.27, 0.34);
-  const horiz = rng.f() < 0.5;
+  const named = encSiteOf(opt), site = named === 'oasis' ? 'circle' : named, sr = makeRng((opt.seed ^ 0x3c0e5) >>> 0), cross = site === 'ambush' || site === 'ford'; m.encSite = named === 'none' ? null : named;
+  let cx = C / 2 + rng.rf(-0.08, 0.08) * C, cy = R / 2 + rng.rf(-0.08, 0.08) * R, clearR = S * rng.rf(0.27, 0.34);
+  const hz = rng.f() < 0.5, horiz = site === 'pass' ? C >= R : hz;   // sola pitkän sivun suuntaan
   // Tie reunasta reunaan aukion halki
   const roads = [];
-  if (on('encRoad')) {
+  if (on('encRoad') || cross || site === 'crossroads' || site === 'caravan') {
     const a = horiz ? [-1.5, R * rng.rf(0.3, 0.7)] : [C * rng.rf(0.3, 0.7), -1.5], b = horiz ? [C + 1.5, R * rng.rf(0.3, 0.7)] : [C * rng.rf(0.3, 0.7), R + 1.5];
     roads.push({ pts: wavyRoad(rng, a, b, 3), hw: rng.rf(1, 1.3) });
+  }
+  // Tienristeys: toinen tie poikki, aukio risteykseen
+  if (site === 'crossroads') {
+    const a = horiz ? [C * sr.rf(0.35, 0.65), -1.5] : [-1.5, R * sr.rf(0.35, 0.65)], b = horiz ? [C * sr.rf(0.35, 0.65), R + 1.5] : [C + 1.5, R * sr.rf(0.35, 0.65)];
+    roads.push({ pts: wavyRoad(sr, a, b, 2), hw: sr.rf(0.8, 1.1) });
+    let best = Infinity; for (const [x, y] of roads[1].pts) { const d = polyDist(roads[0].pts, x, y); if (d < best) { best = d; [cx, cy] = [x, y]; } }
   }
   const roadDist = (x, y) => { let d = Infinity; for (const r of roads) d = Math.min(d, polyDist(r.pts, x, y) - r.hw); return d; };
   m.roads = roads; m.roadDist = roadDist;
   // Vesi: joki poikittain tiehen nähden (silta risteyksessä) tai lampi aukion laidalla
   let water = opt.encWater ?? 'random';
   if (water === 'random') water = rng.pick(['none', 'river', 'lake']);
+  if (cross) water = 'river'; else if (site === 'pass') water = 'none'; else if (site === 'crossroads' && water === 'river') water = 'lake'; else if (named === 'oasis') water = 'lake';
   let stream = null;
   if (water === 'river') {
     const a = horiz ? [C * rng.rf(0.2, 0.8), -1.5] : [-1.5, R * rng.rf(0.2, 0.8)], b = horiz ? [C * rng.rf(0.2, 0.8), R + 1.5] : [C + 1.5, R * rng.rf(0.2, 0.8)];
     stream = { pts: wavyRoad(rng, a, b, 4), hw: rng.rf(1.2, 1.9) };
   } else if (water === 'lake') {
-    for (let at = 0; at < 200 && !stream; at++) {
+    for (let at = 0; at < (named === 'oasis' ? 4000 : 200) && !stream; at++) {
       const ang = rng.f() * TAU, d = S * rng.rf(0.22, 0.36), lx = cx + Math.cos(ang) * d * C / S, ly = cy + Math.sin(ang) * d * R / S, hw = rng.rf(2.4, 3.6);
       const t = ang + Math.PI / 2 + rng.rf(-0.5, 0.5), len = rng.rf(3, 6), bend = rng.rf(-1.5, 1.5);
       const pts = smoothLine([[lx - Math.cos(t) * len, ly - Math.sin(t) * len], [lx + Math.cos(ang) * bend, ly + Math.sin(ang) * bend], [lx + Math.cos(t) * len, ly + Math.sin(t) * len]], 3);
@@ -3573,7 +3587,20 @@ function genEncounter(m, rng, opt) {
     }
   }
   const wDist = stream ? (x, y) => polyDist(stream.pts, x, y) - stream.hw : () => Infinity;
-  m.stream = stream; m.streamDist = stream ? wDist : null;
+  m.stream = stream; m.streamDist = stream ? wDist : null; m.ford = site === 'ford';
+  // Taistelu käydään ylityspaikalla: aukio joen ja tien risteykseen
+  if (cross) {
+    let best = Infinity; const [a, b] = [roads[0].pts, stream.pts];
+    for (let k = 0; k + 1 < a.length; k++) for (let t = 0; t < 1; t += 0.1) { const x = a[k][0] + (a[k + 1][0] - a[k][0]) * t, y = a[k][1] + (a[k + 1][1] - a[k][1]) * t, d = polyDist(b, x, y); if (d < best) { best = d; [cx, cy] = [x, y]; } }
+    if (site === 'ambush') clearR *= 0.75;
+    m.crossing = [cx, cy];
+  }
+  // Sola: kallioseinämät tien (tai solan pohjan) molemmin puolin, levein kohta aukiolla
+  const spine = site !== 'pass' ? null : roads[0]?.pts ?? wavyRoad(sr, horiz ? [-1.5, cy] : [cx, -1.5], horiz ? [C + 1.5, cy] : [cx, R + 1.5], 3);
+  const passW = clamp(S * sr.rf(0.13, 0.17), 4, 6.5), bowls = [];
+  const cliffRaw = !spine ? () => Infinity : (x, y) => { let d = passW + 4 * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (clearR * clearR * 0.6)) + (N.fbm(x * 0.22 + 9, y * 0.22 + 5) - 0.5) * 5 - polyDist(spine, x, y); for (const b of bowls) d = Math.max(d, b[2] + (N.fbm(x * 0.35 + 31, y * 0.35 + 7) - 0.4) * 3 - Math.hypot(x - b[0], y - b[1])); return d; };
+  if (spine) for (const s of anchors) bowls.push([s.x + s.w / 2, s.y + s.h / 2, 4]);
+  const offPass = (x, y, ext) => spine && polyDist(spine, x, y) > passW + ext * 0.6;   // raunio kiinni solan pohjassa
   // Raunio: sortunut torni tai talo aukion laidalla
   let ruin = null;
   if (on('encRuin')) {
@@ -3583,7 +3610,7 @@ function genEncounter(m, rng, opt) {
       const q = round ? { round, x, y, ri: rng.rf(2.4, 3.3), t: 0.8 } : { round, x, y, w: rng.ri(7, 10), h: rng.ri(5, 7), t: 0.55 };
       const ext = round ? q.ri + q.t : Math.hypot(q.w, q.h) / 2 + q.t;
       if (x < ext + 2 || y < ext + 2 || x > C - ext - 2 || y > R - ext - 2) continue;
-      if (roadDist(x, y) < ext + 1.2 || wDist(x, y) < ext + 1.5 || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < ext + 2)) continue;
+      if (offPass(x, y, ext) || roadDist(x, y) < ext + 1.2 || wDist(x, y) < ext + 1.5 || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < ext + 2)) continue;
       if (!round) { q.x0 = Math.round(x - q.w / 2); q.y0 = Math.round(y - q.h / 2); q.x = q.x0 + q.w / 2; q.y = q.y0 + q.h / 2; }
       q.ext = ext; ruin = q;
     }
@@ -3593,16 +3620,33 @@ function genEncounter(m, rng, opt) {
     const r2 = makeRng((opt.seed ^ 0x2b1d) >>> 0);
     for (let at = 0; at < 3000 && !ruin; at++) {
       const k = at / 3000, ri = r2.rf(2.4, 3.3) - 0.8 * k, ext = ri + 0.8, x = r2.rf(ext + 1.5, C - ext - 1.5), y = r2.rf(ext + 1.5, R - ext - 1.5), gap = 1.3 - 0.8 * k;
-      if (roadDist(x, y) < ext + gap || wDist(x, y) < ext + gap || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < ext + 2)) continue;
+      if (offPass(x, y, ext + 3 * k) || roadDist(x, y) < ext + gap || wDist(x, y) < ext + gap || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < ext + 2)) continue;
       ruin = { round: true, x, y, ri, t: 0.8, ext };
     }
   }
-  const ruinSd = !ruin ? () => Infinity : ruin.round ? (u, v) => Math.hypot(u - ruin.x, v - ruin.y) - ruin.ri
-    : (u, v) => { const dx = Math.max(ruin.x0 - u, u - ruin.x0 - ruin.w), dy = Math.max(ruin.y0 - v, v - ruin.y0 - ruin.h); return dx > 0 || dy > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy); };
-  m.classify = (u, v) => { const d = ruinSd(u, v); return d < 0 ? 1 : d < ruin?.t ? M_MASONRY : M_GROUND; };
+  // Lisää raunioita: oma satunnaisuus, ensimmäinen pysyy paikallaan
+  const ruins = ruin ? [ruin] : [], nRuin = opt.encRuins === 'random' ? sr.pick([1, 1, 2, 2, 3]) : clamp(Number(opt.encRuins) || 1, 1, 3);
+  if (ruin) for (let at = 0; at < 1500 && ruins.length < nRuin; at++) {
+    const round = sr.f() < 0.4, q = round ? { round, ri: sr.rf(1.8, 2.8), t: 0.8 } : { round, w: sr.ri(5, 8), h: sr.ri(4, 6), t: 0.55 }, ext = round ? q.ri + q.t : Math.hypot(q.w, q.h) / 2 + q.t;
+    let x = sr.rf(ext + 1.5, C - ext - 1.5), y = sr.rf(ext + 1.5, R - ext - 1.5);
+    if (!round) { q.x0 = Math.round(x - q.w / 2); q.y0 = Math.round(y - q.h / 2); x = q.x0 + q.w / 2; y = q.y0 + q.h / 2; }
+    if (offPass(x, y, ext) || roadDist(x, y) < ext + 1 || wDist(x, y) < ext + 1.2 || ruins.some(o => Math.hypot(o.x - x, o.y - y) < o.ext + ext + 3) || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < ext + 2)) continue;
+    ruins.push({ ...q, x, y, ext });
+  }
+  if (spine) for (const q of ruins) bowls.push([q.x, q.y, q.ext + 2.2]);
+  // Kallion reuna taulukoidaan (neljännesruutu), koska sitä kysytään joka pikselille
+  const CW = C * 4 + 9, CH = R * 4 + 9, tab = spine && Float32Array.from({ length: CW * CH }, (_, k) => cliffRaw((k % CW) / 4 - 1, Math.floor(k / CW) / 4 - 1));
+  const cliff = !spine ? cliffRaw : (x, y) => { const u = clamp((x + 1) * 4, 0, CW - 1.001), v = clamp((y + 1) * 4, 0, CH - 1.001), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, k = j * CW + i; return (tab[k] * (1 - a) + tab[k + 1] * a) * (1 - b) + (tab[k + CW] * (1 - a) + tab[k + CW + 1] * a) * b; };
+  m.cliff = spine ? cliff : null;
+  const sdOf = q => q.round ? (u, v) => Math.hypot(u - q.x, v - q.y) - q.ri
+    : (u, v) => { const dx = Math.max(q.x0 - u, u - q.x0 - q.w), dy = Math.max(q.y0 - v, v - q.y0 - q.h); return dx > 0 || dy > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy); };
+  const sds = ruins.map(q => [sdOf(q), q.t]), ruinSd = (u, v) => { let d = Infinity; for (const [f] of sds) d = Math.min(d, f(u, v)); return d; };
+  m.classify = (u, v) => { for (const [f, t] of sds) { const d = f(u, v); if (d < 0) return 1; if (d < t) return M_MASONRY; } return cliff(u, v) < 0 ? 0 : M_GROUND; };
   fillGrid(m);
   placeAnchors(m, anchors);
-  if (ruin) {
+  const mainRng = rng;
+  for (const ruin of ruins) {
+    const rng = ruin === ruins[0] ? mainRng : sr;
     // Oviaukko aukion puolelle
     const ang = Math.atan2(cy - ruin.y, cx - ruin.x);
     let op;
@@ -3615,20 +3659,88 @@ function genEncounter(m, rng, opt) {
     // Kivikasoja raunion ympärillä
     for (let k = 0, at = 0; k < rng.ri(3, 6) && at < 80; at++) {
       const a = rng.f() * TAU, d = ruin.ext + rng.rf(0.4, 2.2), x = ruin.x + Math.cos(a) * d, y = ruin.y + Math.sin(a) * d;
-      if (roadDist(x, y) < 0.8 || wDist(x, y) < 0.8 || Math.hypot(x - op.x, y - op.y) < 1.5) continue;
+      if (roadDist(x, y) < 0.8 || wDist(x, y) < 0.8 || cliff(x, y) < 1 || Math.hypot(x - op.x, y - op.y) < 1.5) continue;
       m.rubble.push({ x, y, r: rng.rf(0.5, 0.9), n: rng.ri(8, 16), seed: rng.ri(1, 1e9) }); k++;
     }
-    m.encRuin = ruin;
+    m.encRuin ??= ruin;
   }
+  m.encRuins = ruins;
+  const stone = (kind, x, y, r, a = 0) => m.features.push({ kind, x, y, r, a, s: sr.ri(1, 1e9) });
+  const clearOf = (x, y, r) => x > r + 0.5 && y > r + 0.5 && x < C - r - 0.5 && y < R - r - 0.5 && roadDist(x, y) > r + 0.25 && wDist(x, y) > r + 0.25 && ruinSd(x, y) > r + 1.6 && cliff(x, y) > r + 0.3
+    && !anchors.some(s => x > s.x - r - 1 && x < s.x + s.w + r + 1 && y > s.y - r - 1 && y < s.y + s.h + r + 1) && !m.openings.some(o => Math.hypot(o.x - x, o.y - y) < r + 1.4) && !m.features.some(f => Math.hypot(f.x - x, f.y - y) < r + (f.r ?? (f.kind === 'campfire' ? 2.4 : 1.6)) + 0.25) && !m.rubble.some(b => Math.hypot(b.x - x, b.y - y) < r + b.r);
   // Leiripaikka: nuotio ja istuinpölkyt aukiolla
   let fire = null;
-  if (on('encCamp')) {
+  // Telttaleiri: nuotio sinne, minne sen ympärille mahtuu eniten telttoja
+  if (site === 'tents') {
+    let bs = -1;
+    for (let at = 0; at < 250; at++) {
+      const w = 0.3 + at / 250, x = cx + sr.rf(-w, w) * clearR * C / S, y = cy + sr.rf(-w, w) * clearR; if (!clearOf(x, y, 2.4)) continue;
+      let fit = 0; for (let k = 0; k < 12; k++) if (clearOf(x + Math.cos(k / 12 * TAU) * 5, y + Math.sin(k / 12 * TAU) * 5, 1.6)) fit++;
+      if (fit > bs) { bs = fit; fire = [x, y]; }
+    }
+  }
+  if (on('encCamp') || site === 'tents') {
     for (let at = 0; at < 300 && !fire; at++) {
       const x = cx + rng.rf(-0.5, 0.5) * clearR, y = cy + rng.rf(-0.5, 0.5) * clearR;
-      if (roadDist(x, y) < 3.4 || wDist(x, y) < 3.6 || ruinSd(x, y) < 4.2 || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < 4.5)) continue;
+      if (roadDist(x, y) < 3.4 || wDist(x, y) < 3.6 || ruinSd(x, y) < 4.2 || cliff(x, y) < 2.5 || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < 4.5)) continue;
+      fire = [x, y];
+    }
+    if (site !== 'none') for (let at = 0; at < 1500 && !fire; at++) {
+      const w = 0.6 + at / 1500, x = cx + sr.rf(-w, w) * clearR * 1.3, y = cy + sr.rf(-w, w) * clearR * 1.3; if (x < 3 || y < 3 || x > C - 3 || y > R - 3) continue;
+      if (roadDist(x, y) < 2.6 || wDist(x, y) < 2.8 || ruinSd(x, y) < 3.6 || cliff(x, y) < 1.8 || anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < 4.5)) continue;
       fire = [x, y];
     }
     if (fire) { m.features.push({ kind: 'campfire', x: fire[0], y: fire[1] }); m.lights.push({ kind: 'bonfire', x: fire[0], y: fire[1] }); }
+  }
+  // Kivikehä: pystykivet renkaana, keskellä alttarikivi (tai nuotio)
+  let ring = null;
+  if (site === 'circle') {
+    let bs = -Infinity;
+    const far = named === 'oasis';   // keidas vie tilaa: kehä saa olla kauempana ja hieman pienempi
+    for (let at = 0; at < (far ? 900 : 400); at++) {
+      const rad = far ? clamp(S * sr.rf(0.1, 0.17), 3, 6.5) : clamp(S * sr.rf(0.12, 0.17), 3.6, 6.5), x = far ? sr.rf(0, C) : cx + sr.rf(-1, 1) * clearR, y = far ? sr.rf(0, R) : cy + sr.rf(-1, 1) * clearR; if (x < rad + 1.5 || y < rad + 1.5 || x > C - rad - 1.5 || y > R - rad - 1.5) continue;
+      const score = Math.min(0, roadDist(x, y) - rad - 0.8) + Math.min(0, wDist(x, y) - rad - 0.8) + Math.min(0, ruinSd(x, y) - rad - 2) + rad * 0.15 - Math.hypot(x - cx, y - cy) * 0.03;
+      let fit = 0; for (let k = 0; k < 12; k++) if (clearOf(x + Math.cos(k / 12 * TAU) * rad, y + Math.sin(k / 12 * TAU) * rad, 0.5)) fit++;
+      if (score + fit * 2 > bs) { bs = score + fit * 2; ring = [x, y, rad]; }
+    }
+    if (ring) { const n = sr.ri(8, 12), ph = sr.f() * TAU;
+      for (let k = 0; k < n; k++) { const a = ph + k / n * TAU, x = ring[0] + Math.cos(a) * ring[2], y = ring[1] + Math.sin(a) * ring[2]; if (sr.f() < 0.9 && clearOf(x, y, 0.45)) stone('menhir', x, y, sr.rf(0.45, 0.6), a); }
+      if (clearOf(ring[0], ring[1], 0.8)) stone('slab', ring[0], ring[1], 0.8, ph); }
+  }
+  // Teltat, vaunut, laatikot, kummut ja viitta (f.prop): esineitä, joita väki, puut ja ansat väistävät
+  const props = [], prop = (kind, x, y, w, h, a) => { const f = { kind, prop: true, x, y, w, h, a, r: kind === 'mound' || kind === 'pavilion' ? w / 2 : Math.hypot(w, h) / 2, s: sr.ri(1, 1e9) }; props.push(f); m.features.push(f); return f; };
+  const crates = (n, x, y, far) => { for (let k = 0, q = 0; k < n && q < 60; q++) { const a = sr.f() * TAU, d = sr.rf(far * 0.6, far), u = x + Math.cos(a) * d, v = y + Math.sin(a) * d, w = sr.rf(0.55, 0.8); if (!clearOf(u, v, w * 0.7)) continue; prop('crate', u, v, w, w, sr.f() * TAU); k++; } };
+  if (site === 'tents' && fire) {
+    const want = clamp(Math.round(C * R / 260), 4, 12);
+    // Päällikön pyöreä teltta, sitten tavalliset teltat kehiksi suu nuotioon päin
+    for (let at = 0, big = false; at < 900 && (props.length < want || !big); at++) {
+      const pav = !big && at < 300, a = sr.f() * TAU, d = pav ? sr.rf(5, 8) : sr.rf(4, 5.5 + at / 90), x = fire[0] + Math.cos(a) * d, y = fire[1] + Math.sin(a) * d, w = pav ? sr.rf(3.4, 4) : sr.rf(2.2, 2.9), h = pav ? w : sr.rf(1.8, 2.2);
+      if (at >= 300) big = true;
+      if (!clearOf(x, y, pav ? w / 2 : Math.hypot(w, h) / 2)) continue;
+      prop(pav ? 'pavilion' : 'tent', x, y, w, h, a + Math.PI + (pav ? 0 : sr.rf(-0.25, 0.25))); if (pav) big = true;
+    }
+    for (const f of props.slice(0, 3)) crates(2, f.x, f.y, f.r + 1);
+  }
+  if (site === 'crossroads') for (let at = 0; at < 400; at++) {
+    const a = sr.f() * TAU, d = 1.6 + at / 60, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; if (clearOf(x, y, 0.3)) { prop('signpost', x, y, 0.4, 0.4, sr.f() * TAU); break; }
+  }
+  if (site === 'caravan') {
+    // Vaunut peräkkäin tiellä, yksi kaatuneena tien vieressä
+    const T = []; let L = 0; const q = roads[0].pts;
+    for (let k = 0; k + 1 < q.length; k++) { const l = Math.hypot(q[k + 1][0] - q[k][0], q[k + 1][1] - q[k][1]); for (let t = 0; t < 1; t += 0.1) T.push([q[k][0] + (q[k + 1][0] - q[k][0]) * t, q[k][1] + (q[k + 1][1] - q[k][1]) * t, Math.atan2(q[k + 1][1] - q[k][1], q[k + 1][0] - q[k][0]), L + l * t]); L += l; }
+    const okRoad = ([x, y]) => x > 2.5 && y > 2.5 && x < C - 2.5 && y < R - 2.5 && wDist(x, y) > 1.8 && !anchors.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < 3.5), n = clamp(Math.round(S / 11), 2, 4);
+    const spots = T.filter(okRoad).sort((a, b) => Math.hypot(a[0] - cx, a[1] - cy) - Math.hypot(b[0] - cx, b[1] - cy));
+    for (const t of spots) { if (props.length >= n) break; if (props.some(f => Math.hypot(f.x - t[0], f.y - t[1]) < 4.6)) continue; prop('wagon', t[0], t[1], 2.7, 1.5, t[2] + sr.rf(-0.15, 0.15)); }
+    if (props[0]) { cx = props[0].x; cy = props[0].y; }
+    for (let at = 0; at < 600; at++) { const a = sr.f() * TAU, d = 3 + at / 90, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; if (clearOf(x, y, 1.55)) { const f = prop('wagon', x, y, 2.7, 1.5, sr.f() * TAU); f.wreck = true; crates(5, x, y, 3); break; } }
+    if (props[0]) crates(3, props[0].x, props[0].y, 3.4);
+  }
+  if (site === 'barrows') {
+    const want = clamp(Math.round(C * R / 330), 3, 8);
+    for (let at = 0; at < 1500 && props.length < want; at++) {
+      const k = at / 1500, w = 2 * (sr.rf(2, 3.1) - 0.7 * k), u = 0.9 + k, x = cx + sr.rf(-u, u) * clearR * C / S, y = cy + sr.rf(-u, u) * clearR; if (!clearOf(x, y, w / 2 + 0.4 - 0.3 * k)) continue;
+      prop('mound', x, y, w, w, Math.atan2(cy - y, cx - x) + sr.rf(-0.5, 0.5));
+    }
   }
   // Metsä: tiheä puusto aukion ympärillä (tiheys säätää määrää); ilman metsää muutama yksittäinen puu
   const trees = [], forest = on('encForest');
@@ -3636,14 +3748,32 @@ function genEncounter(m, rng, opt) {
   const inClear = (x, y) => Math.hypot((x - cx) * S / C, (y - cy) * S / R) < clearR * (0.85 + 0.35 * N.v(x * 0.25, y * 0.25));
   for (let at = 0; at < nT * 14 && trees.length < nT; at++) {
     const r = rng.rf(0.7, 1.45), x = rng.rf(0.3, C - 0.3), y = rng.rf(0.3, R - 0.3);
-    if (inClear(x, y) || roadDist(x, y) < r + 0.4 || wDist(x, y) < r * 0.6 + 0.3 || ruinSd(x, y) < r + 0.9 || (fire && Math.hypot(x - fire[0], y - fire[1]) < r + 3.2)
+    if (inClear(x, y) || roadDist(x, y) < r + 0.4 || wDist(x, y) < r * 0.6 + 0.3 || ruinSd(x, y) < r + 0.9 || cliff(x, y) < r * 0.7 || (ring && Math.hypot(x - ring[0], y - ring[1]) < ring[2] + r + 0.8) || (fire && Math.hypot(x - fire[0], y - fire[1]) < r + 3.2)
       || anchors.some(s => x > s.x - r - 0.8 && x < s.x + s.w + r + 0.8 && y > s.y - r - 0.8 && y < s.y + s.h + r + 0.8)
-      || trees.some(t => Math.hypot(t.x - x, t.y - y) < (t.r + r) * (forest ? 0.72 : 1.5))) continue;
+      || props.some(f => Math.hypot(f.x - x, f.y - y) < f.r + r * 0.9 + 0.3) || trees.some(t => Math.hypot(t.x - x, t.y - y) < (t.r + r) * (forest ? 0.72 : 1.5))) continue;
     trees.push({ x, y, r, s: rng.ri(1, 1e6) });
   }
+  // Lampi ja kivikehä: puita (aavikolla palmuja) veden partaalla (keep: aavikon harvennus ei koske näitä)
+  if (named === 'oasis' && stream) for (let k = 0, at = 0; k < 16 && at < 700; at++) {
+    const [px, py] = sr.pick(stream.pts), a = sr.f() * TAU, d = stream.hw + sr.rf(0.6, 3), x = px + Math.cos(a) * d, y = py + Math.sin(a) * d, r = sr.rf(0.8, 1.4);
+    if (x < 0.5 || y < 0.5 || x > C - 0.5 || y > R - 0.5 || wDist(x, y) < 0.45 || !clearOf(x, y, 0.4) || (ring && Math.hypot(x - ring[0], y - ring[1]) < ring[2] + 0.6) || trees.some(t => Math.hypot(t.x - x, t.y - y) < (t.keep ? 1.3 : 0.9))) continue;
+    trees.push({ x, y, r, s: sr.ri(1, 1e6), keep: true }); k++;
+  }
   m.trees = trees; m.fields = []; m.fences = []; m.fenceRects = [];
+  // Suojaa: siirtolohkareita (estävät liikkumisen) ja pensaita (estävät näkyvyyden läpi)
+  const bushes = m.bushes = [], openTo = (x, y, r) => clearOf(x, y, r) && !trees.some(t => Math.hypot(t.x - x, t.y - y) < r + t.r * 0.8) && !bushes.some(b => Math.hypot(b.x - x, b.y - y) < r + b.r);
+  if (opt.encCover) {
+    const area = C * R, at = (near, far) => { const a = sr.f() * TAU, d = sr.rf(near, far); return [cx + Math.cos(a) * d * C / S, cy + Math.sin(a) * d * R / S]; };
+    const put = (n, f, r0, r1, make) => { for (let k = 0, q = 0; k < n && q < n * 25; q++) { const [x, y] = f(), r = sr.rf(r0, r1); if (!openTo(x, y, r)) continue; make(x, y, r); k++; } };
+    const bush = (x, y, r) => bushes.push({ x, y, r, s: sr.ri(1, 1e6) }), rock = (x, y, r) => stone('boulder', x, y, r);
+    // Väijyjien suoja: tiheästi ylityspaikan molemmin puolin
+    if (cross) { put(6, () => at(3, 7), 0.6, 1, bush); put(4, () => at(3, 7), 0.55, 0.9, rock); }
+    if (spine) put(clamp(Math.round(area / 260), 4, 12), () => at(1, S * 0.9), 0.6, 1.2, rock);
+    put(clamp(Math.round(area / 230), 5, 18), () => at(clearR * 0.35, clearR * 1.35), 0.55, 1.05, bush);
+    put(clamp(Math.round(area / 330), 3, 12), () => at(clearR * 0.2, clearR * 1.2), 0.5, 1, rock);
+  }
   // Vesi Foundryyn vesialueena (silta pois)
-  if (stream) { m.wet = new Uint8Array(C * R); for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) if (wDist(i + 0.5, j + 0.5) < 0 && roadDist(i + 0.5, j + 0.5) > 0.2 && m.grid[j * C + i] === OUT) m.wet[j * C + i] = 1; }
+  if (stream) { m.wet = new Uint8Array(C * R); for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) if (wDist(i + 0.5, j + 0.5) < 0 && (m.ford || roadDist(i + 0.5, j + 0.5) > 0.2) && m.grid[j * C + i] === OUT) m.wet[j * C + i] = 1; }
 }
 function genCastle(m, rng, opt) {
   const C = m.cols, R = m.rows, BT = 0.3, anchors = opt.anchors || [];
@@ -4946,11 +5076,15 @@ const SIZES = { s: [40, 28], m: [56, 40], l: [76, 54] };
 // ================= Kunto: rapistunut ja raunio =================
 // Rapistunut: osa ovista rikki, kivikasoja ja halkeamia, kalusteita vähemmän.
 // Raunio: lisäksi sortuneita seinänkohtia (aukko kivikasoineen), väliseiniin aukkoja, ei valoja.
-const CONDITION_TYPES = ['dungeon', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'encounter'];
+// Piiritetty: murtumia piirittäjien puolella, palojälkiä, barrikadeja ja piirittäjien leiri muurien ulkopuolella; väki, valot ja useimmat ovet tallella.
+const CONDITION_TYPES = ['dungeon', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'encounter'];
+const CONDITION_LIST = ['intact', 'worn', 'siege', 'ruin'];
+// Satunnainen kunto arvotaan perussiemenestä, jotta kaikki kerrokset ovat samassa kunnossa.
+const conditionOf = (design, i = 0) => design.floors[i].type === 'encounter' && ['random', 'siege'].includes(design.condition) ? 'intact' : design.condition === 'random' ? makeRng(((design.floors.length > 1 ? design.stairSeed : design.floors[i].seed) ^ 0x5d2c7) >>> 0).pick(CONDITION_LIST) : design.condition;
 function applyCondition(m, opt) {
   const cond = opt.condition;
-  if ((cond !== 'worn' && cond !== 'ruin') || !CONDITION_TYPES.includes(opt.type)) return;
-  const ruin = cond === 'ruin', rng = makeRng((opt.seed ^ 0x7a11c0d) >>> 0), C = m.cols, R = m.rows, g = m.grid;
+  if (!['worn', 'ruin', 'siege'].includes(cond) || !CONDITION_TYPES.includes(opt.type)) return;
+  const ruin = cond === 'ruin', siege = cond === 'siege', rng = makeRng((opt.seed ^ 0x7a11c0d) >>> 0), C = m.cols, R = m.rows, g = m.grid;
   m.condition = cond;
   const prot = new Uint8Array(C * R), pm = (i, j) => { if (inb(m, i, j)) prot[j * C + i] = 1; };
   for (const s of m.stairs) for (let j = s.y - 1; j <= s.y + s.h; j++) for (let i = s.x - 1; i <= s.x + s.w; i++) pm(i, j);
@@ -4961,15 +5095,18 @@ function applyCondition(m, opt) {
   const pillar = new Set((m.pillars || []).map(([x, y]) => y * C + x));
   const nearOpening = (x, y, pad) => m.openings.some(o => Math.hypot(o.x - x, o.y - y) < o.hw + pad);
   const pile = (x, y, r) => m.rubble.push({ x, y, r, n: Math.round(r * 16) + rng.ri(2, 6), seed: rng.ri(1, 1e9) });
+  // Piirittäjien leiri ennen murtumia: muurit ovat vielä ehjät, joten ulkopuoli erottuu sisäpihasta
+  const foe = siege ? siegeCamp(m, opt) ?? [m.entrance?.[0] ?? C / 2, m.entrance?.[1] ?? 0] : null; m.falls = 0;
   // 1) Rikotut ovet (salaovet ja pääportit säilyvät)
-  const pBreak = ruin ? 0.5 : 0.25;
+  const pBreak = ruin ? 0.5 : siege ? 0.2 : 0.25;
   for (const d of m.doors) if (d.type === 'door' && !d.gate && rng.f() < pBreak) { d.type = 'open'; d.broken = true; }
   for (const o of m.openings) if (o.kind === 'door' && rng.f() < pBreak) o.broken = true;
   // 2) Sortuneet seinät
-  if (ruin) {
+  if (ruin || siege) {
+    const near = a => a.sort((p, q) => Math.hypot(p.x - foe[0], p.y - foe[1]) - Math.hypot(q.x - foe[0], q.y - foe[1]));
     const done = [], far = (x, y) => done.every(([a, b]) => Math.hypot(a - x, b - y) > (m.encounter ? 2.5 : 6));
     if (!m.classify) {
-      const want = clamp(Math.round(m.rooms.filter(r => !r.corridor).length / 4), 2, 9), cand = [];
+      const want = clamp(Math.round(m.rooms.filter(r => !r.corridor).length / (siege ? 8 : 4)), siege ? 1 : 2, siege ? 3 : 9), cand = [];
       for (let j = 2; j < R - 2; j++) for (let i = 2; i < C - 2; i++) for (const [dx, dy] of [[1, 0], [0, 1]]) for (const th of [1, 2]) {
         const cells = []; let ok = true;
         for (let s = 0; s < th; s++) { const x = i + dx * s, y = j + dy * s, k = y * C + x; if (!inb(m, x, y) || g[k] !== ROCK || prot[k] || doorNear[k]) { ok = false; break; } cells.push([x, y]); }
@@ -4987,8 +5124,8 @@ function applyCondition(m, opt) {
         done.push([c.x, c.y]); pile(c.x, c.y, rng.rf(0.7, 1.0));
       }
     } else {
-      const airOk = m.outside === 'air', isFloor = v => v === BUILT || v === OUT, cand = [];
-      const want = m.encounter ? rng.ri(3, 5) : m.fortress || m.houses ? rng.ri(2, 5) : rng.ri(1, 3);
+      const airOk = m.outside === 'air' || !!m.ship, isFloor = v => v === BUILT || v === OUT, cand = [];
+      const want = siege ? rng.ri(1, 2) + (m.city || m.castle ? 1 : 0) : m.encounter ? rng.ri(3, 5) : m.fortress || m.houses ? rng.ri(2, 5) : rng.ri(1, 3);
       for (let j = 2; j < R - 2; j++) for (let i = 2; i < C - 2; i++) {
         const k = j * C + i; if (g[k] !== WALL || prot[k]) continue;
         for (const [dx, dy] of [[1, 0], [0, 1]]) {
@@ -5002,11 +5139,18 @@ function applyCondition(m, opt) {
           cand.push({ x, y, air, v: air ? M_AIR : A[1] === BUILT && B[1] === BUILT ? 1 : M_GROUND, in: A[1] === AIR ? [dx, dy] : [-dx, -dy] });
         }
       }
+      // Ohuet seinät (temppeli, kartanon muuri): seinä kulkee ruutujen rajalla, joten ruudukossa ei ole seinäruutuja
+      if ((!cand.length && !m.houses) || m.mansion) for (let j = 2; j < R - 2; j++) for (let i = 2; i < C - 2; i++) for (const [dx, dy] of [[1, 0], [0, 1]]) {
+        const A = get(m, i, j), B = get(m, i + dx, j + dy); if (![BUILT, OUT].includes(A) || ![BUILT, OUT].includes(B) || (A === BUILT && B === BUILT)) continue;
+        const x = i + (dx ? 1 : 0.5), y = j + (dy ? 1 : 0.5); if (![-0.3, -0.15, 0, 0.15, 0.3].some(t => m.classify(x + dx * t, y + dy * t) === M_MASONRY)) continue;
+        if (nearOpening(x, y, 2) || m.stairs.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < 3.5) || m.labels.some(l => Math.hypot(l.x - x, l.y - y) < 1.5)) continue;
+        cand.push({ x, y, air: false, thin: true, v: M_GROUND });
+      }
       const br = [];
-      for (const c of shuffled(rng, cand)) { if (br.length >= want) break; if (!far(c.x, c.y)) continue; done.push([c.x, c.y]); br.push({ ...c, r: rng.rf(0.85, 1.2) }); }
+      for (const c of siege ? near(cand.filter(q => q.v !== 1)) : shuffled(rng, cand)) { if (br.length >= want) break; if (!far(c.x, c.y)) continue; done.push([c.x, c.y]); br.push({ ...c, r: siege ? rng.rf(1.15, 1.5) : rng.rf(0.85, 1.2) }); }
       if (br.length) {
         const base = m.classify;
-        m.classify = (u, v) => { const c = base(u, v); if (c !== M_MASONRY) return c; for (const b of br) if ((u - b.x) ** 2 + (v - b.y) ** 2 < b.r * b.r) return b.v; return c; };
+        m.classify = (u, v) => { const c = base(u, v); if (c !== M_MASONRY) return c; for (const b of br) if ((u - b.x) ** 2 + (v - b.y) ** 2 < b.r * b.r) return b.thin ? get(m, Math.floor(u), Math.floor(v)) === BUILT ? 1 : M_GROUND : b.v; return c; };
         for (const b of br) {
           for (let j = Math.floor(b.y - b.r - 1); j <= b.y + b.r + 1; j++) for (let i = Math.floor(b.x - b.r - 1); i <= b.x + b.r + 1; i++) {
             if (!inb(m, i, j) || g[j * C + i] !== WALL) continue;
@@ -5025,7 +5169,7 @@ function applyCondition(m, opt) {
     if (m.houses) {
       const hb = [];
       for (const h of m.houses) {
-        if (rng.f() > 0.45) continue;
+        if (rng.f() > (siege ? 0.15 : 0.45) && !(ruin && h.tavern && (m.mansion || m.castle))) continue;
         for (let at = 0; at < 12; at++) {
           let x, y, inside;
           if (h.round) {
@@ -5045,9 +5189,11 @@ function applyCondition(m, opt) {
         const base = m.classify;
         m.classify = (u, v) => { const c = base(u, v); if (c !== M_MASONRY) return c; for (const b of hb) if ((u - b.x) ** 2 + (v - b.y) ** 2 < b.r * b.r) return b.inside(u, v) ? 1 : M_GROUND; return c; };
         for (const b of hb) pile(b.x, b.y, b.r * 0.8);
+        m.falls += hb.length;
         m.breaches = (m.breaches || []).concat(hb.map(({ x, y, r }) => ({ x, y, r })));
       }
     }
+    m.falls += done.length;
     // Väliseiniin aukkoja
     if (m.edges.length) {
       const keep = [];
@@ -5056,7 +5202,7 @@ function applyCondition(m, opt) {
         const cellsAt = q => vert ? [[L - 1, q], [L, q]] : [[q, L - 1], [q, L]];
         const opts = [];
         for (let q = Math.ceil(A) + 1; q <= Math.floor(B) - 2; q++) if (cellsAt(q).every(([i, j]) => inb(m, i, j) && !prot[j * C + i] && !doorNear[j * C + i] && walkable(g[j * C + i]))) opts.push(q);
-        if (!opts.length || rng.f() > 0.35) { keep.push(e); continue; }
+        if (!opts.length || rng.f() > (siege ? 0.1 : 0.35)) { keep.push(e); continue; }
         const q = rng.pick(opts), [[ai, aj], [bi, bj]] = cellsAt(q), ka = aj * C + ai, kb = bj * C + bi;
         if (vert) keep.push([L, A, L, q], [L, q + 1, L, B]); else keep.push([A, L, q, L], [q + 1, L, B, L]);
         m.blocked.delete(ka + '|' + kb); m.blocked.delete(kb + '|' + ka);
@@ -5066,7 +5212,7 @@ function applyCondition(m, opt) {
     }
     // Kylä ja leiri: osasta rakennuksista puuttuu katto (ja sortuneista aina). Kattottoman rakennuksen seinät estävät näkyvyyden.
     if (m.houses) {
-      for (const h of m.houses) if (rng.f() < 0.25 || (m.breaches || []).some(b => b.x > h.x - 0.5 && b.x < h.x + h.w + 0.5 && b.y > h.y - 0.5 && b.y < h.y + h.h + 0.5)) h.noRoof = true;
+      for (const h of m.houses) if (rng.f() < (siege ? m.city ? 0.03 : 0.1 : 0.25) || (m.breaches || []).some(b => b.x > h.x - 0.5 && b.x < h.x + h.w + 0.5 && b.y > h.y - 0.5 && b.y < h.y + h.h + 0.5)) h.noRoof = true;
       const open = m.houses.filter(h => h.noRoof);
       if (open.length) { const prev = m.solidAt; m.solidAt = (x, y) => !!(prev && prev(x, y)) || open.some(h => x > h.x - 0.6 && x < h.x + h.w + 0.6 && y > h.y - 0.6 && y < h.y + h.h + 0.6); }
     }
@@ -5076,7 +5222,7 @@ function applyCondition(m, opt) {
   const cells = [];
   for (let j = 1; j < R - 1; j++) for (let i = 1; i < C - 1; i++) {
     const k = j * C + i;
-    if (!(g[k] === BUILT || (ruin && g[k] === OUT && m.fortress)) || prot[k] || doorNear[k] || pillar.has(k) || (m.wet && m.wet[k]) || nearOpening(i + 0.5, j + 0.5, 1.5)) continue;
+    if (!(g[k] === BUILT || (ruin && g[k] === OUT && (m.fortress || m.castle))) || prot[k] || doorNear[k] || pillar.has(k) || (m.wet && m.wet[k]) || nearOpening(i + 0.5, j + 0.5, 1.5)) continue;
     let wn = 0; for (let d = 0; d < 4; d++) if (!walkable(get(m, i + DX4[d], j + DY4[d]))) wn++;
     cells.push([i, j, wn]);
   }
@@ -5104,6 +5250,117 @@ function applyCondition(m, opt) {
   }
   // 5) Raunio on hylätty: ei valoja
   if (ruin) m.lights = [];
+  if (siege) siegeScars(m, opt, foe);
+}
+// Vapaa kohta käveltävällä pinnalla (ei seinää, vettä, portaita eikä numeroa)
+function siegeFree(m) {
+  const C = m.cols, R = m.rows, posts = new Set((m.pillars ?? []).map(([i, j]) => j * C + i));
+  return (x, y) => { const k = Math.floor(y) * C + Math.floor(x); if (x < 0.5 || y < 0.5 || x > C - 0.5 || y > R - 0.5 || !walkable(m.grid[k]) || posts.has(k) || m.wet?.[k] || (m.streamDist && m.streamDist(x, y) < 0.3) || m.isWater?.(x, y)) return false;
+    if (m.classify) { const c = m.classify(x, y); if (c === M_MASONRY || c === 0 || c === M_AIR) return false; } return true; };
+}
+const siegeProp = (m, q, kind, x, y, w, h, a) => { const f = { kind, prop: true, x, y, w, h, a, r: kind === 'pavilion' ? w / 2 : Math.hypot(w, h) / 2, s: q.ri(1, 1e9) }; m.features.push(f); return f; };
+// Pääseekö ruudun keskeltä naapuriruudun keskelle (ohuet seinät, väliseinät ja barrikadit huomioon)
+function siegeStep(m, ok) {
+  const C = m.cols;
+  return (i, j, a, b, bars) => {
+    if (m.blocked.has((j * C + i) + '|' + (b * C + a)) || m.blocked.has((b * C + a) + '|' + (j * C + i))) return false;
+    for (let t = 0; t <= 1.001; t += 0.1) { const x = i + 0.5 + (a - i) * t, y = j + 0.5 + (b - j) * t; if (!ok(x, y)) return false;
+      for (const f of bars) { const dx = x - f.x, dy = y - f.y, c = Math.cos(f.a), s = Math.sin(f.a); if (Math.abs(dx * c + dy * s) < f.w / 2 + 0.06 && Math.abs(dy * c - dx * s) < f.h / 2 + 0.06) return false; } }
+    return true;
+  };
+}
+// Piirittäjien leiri: nuotio, teltat, katapultti ja suojakilvet muurien ulkopuolella. Palauttaa leirin paikan tai null, jos tilaa ei ole.
+function siegeCamp(m, opt) {
+  if (m.outside !== 'ground' || (opt.floorLevel ?? 0) !== 0 || ['dungeon', 'mixed'].includes(opt.type)) return null;
+  const C = m.cols, R = m.rows, g = m.grid, q = makeRng((opt.seed ^ 0x51e6e) >>> 0), ok = siegeFree(m);
+  const gateNear = k => m.openings.some(o => o.kind !== 'window' && Math.hypot(o.x - k % C - 0.5, o.y - ((k / C) | 0) - 0.5) < o.hw + 1);
+  // Ulkopuoli: kartan reunasta maata pitkin, ei porttien läpi
+  const out = new Uint8Array(C * R), qu = []; const add = k => { if (!out[k] && g[k] === OUT && !gateNear(k)) { out[k] = 1; qu.push(k); } };
+  for (let i = 0; i < C; i++) { add(i); add((R - 1) * C + i); } for (let j = 0; j < R; j++) { add(j * C); add(j * C + C - 1); }
+  const thin = (x, y, a, b) => { if (m.classify) for (let t = 0; t <= 1.001; t += 0.1) if (m.classify(x + 0.5 + (a - x) * t, y + 0.5 + (b - y) * t) === M_MASONRY) return true; return false; };
+  while (qu.length) { const k = qu.pop(), x = k % C, y = (k / C) | 0; for (let d = 0; d < 4; d++) { const a = x + DX4[d], b = y + DY4[d]; if (a >= 0 && b >= 0 && a < C && b < R && !out[b * C + a] && !thin(x, y, a, b)) add(b * C + a); } }
+  const rects = [...(m.fields ?? []), ...(m.fenceRects ?? [])], free = new Uint8Array(C * R);
+  for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) {
+    const k = j * C + i, x = i + 0.5, y = j + 0.5; if (!out[k] || !ok(x, y) || (m.roadDist && m.roadDist(x, y) < 0.5)) continue;
+    if (m.road) { const dx = x - m.road.x, dy = y - m.road.y; if (dx * m.road.dx + dy * m.road.dy > -1 && Math.abs(dx * m.road.dy - dy * m.road.dx) < m.road.hw + 0.5) continue; }
+    if (rects.some(f => x > f.x - 0.4 && x < f.x + f.w + 0.4 && y > f.y - 0.4 && y < f.y + f.h + 0.4) || m.stairs.some(s => x > s.x - 1.5 && x < s.x + s.w + 1.5 && y > s.y - 1.5 && y < s.y + s.h + 1.5) || m.labels.some(l => Math.hypot(l.x - x, l.y - y) < 1.5)) continue;
+    let near = false; for (let b = -2; b <= 2 && !near; b++) for (let a = -2; a <= 2; a++) { const v = get(m, i + a, j + b); if (inb(m, i + a, j + b) && v !== OUT) { near = true; break; } }
+    for (let b = 0; b <= 5 && !near; b++) for (let a = 0; a <= 5; a++) if (!ok(clamp(i + a / 5, 0.5, C - 0.5), clamp(j + b / 5, 0.5, R - 0.5))) { near = true; break; }
+    if (!near) free[k] = 1;
+  }
+  const all = []; for (let k = 0; k < free.length; k++) if (free[k]) all.push(k); if (all.length < 20) return null;
+  const mine = [], fits = (x, y, r) => { if (x - r < 0.2 || y - r < 0.2 || x + r > C - 0.2 || y + r > R - 0.2) return false; for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) if (!free[j * C + i] && Math.hypot(clamp(x, i, i + 1) - x, clamp(y, j, j + 1) - y) < r) return false;
+    return mine.every(f => Math.hypot(f.x - x, f.y - y) > f.r + r + 0.3) && m.features.every(f => Math.hypot(f.x - x, f.y - y) > r + (f.r ?? 1)); };
+  const E = m.entrance ? [m.entrance[0] + 0.5, m.entrance[1] + 0.5] : [C / 2, R / 2]; let best = null, bs = -Infinity;
+  for (let n = 0; n < 260; n++) { const k = q.pick(all), x = k % C + 0.5, y = ((k / C) | 0) + 0.5; if (!fits(x, y, 1.2)) continue; let c = 0; for (let b = -5; b <= 5; b++) for (let a = -5; a <= 5; a++) if (Math.hypot(a, b) <= 5.5 && inb(m, Math.floor(x) + a, Math.floor(y) + b) && free[(Math.floor(y) + b) * C + Math.floor(x) + a]) c++;
+    const s = c - Math.hypot(x - E[0], y - E[1]) * 0.8; if (s > bs) { bs = s; best = [x, y, c]; } }
+  if (!best || best[2] < 18) return null;
+  const [fx, fy] = best, put = (kind, x, y, w, h, a) => { const r = kind === 'pavilion' ? w / 2 : Math.hypot(w, h) / 2; if (!fits(x, y, r)) return false; mine.push(siegeProp(m, q, kind, x, y, w, h, a)); return true; };
+  mine.push({ x: fx, y: fy, r: 1.5 }); m.features.push({ kind: 'campfire', x: fx, y: fy }); m.lights.push({ kind: 'bonfire', x: fx, y: fy });
+  const to = Math.atan2(R / 2 - fy, C / 2 - fx);
+  for (let n = 0; n < 200; n++) { const a = to + q.rf(-1, 1) * (0.5 + n / 100), d = q.rf(3, 9); if (put('catapult', fx + Math.cos(a) * d, fy + Math.sin(a) * d, 2.6, 1.5, Math.atan2(R / 2 - fy - Math.sin(a) * d, C / 2 - fx - Math.cos(a) * d))) break; }
+  const want = clamp(Math.round(all.length / 60), 3, 7); let n = 0;
+  for (let at = 0; at < 700 && n < want; at++) { const a = q.f() * TAU, d = q.rf(3, 4.5 + at / 90), pav = !n && at < 150, w = pav ? 3.4 : q.rf(2.2, 2.8), h = pav ? w : q.rf(1.8, 2.1); if (put(pav ? 'pavilion' : 'tent', fx + Math.cos(a) * d, fy + Math.sin(a) * d, w, h, a + Math.PI)) n++; }
+  if (!n) { m.features = m.features.filter(f => !mine.includes(f) && !(f.kind === 'campfire' && f.x === fx && f.y === fy)); m.lights = m.lights.filter(l => l.x !== fx || l.y !== fy); return [fx, fy]; }   // teltoille ei tilaa: ei leiriä
+  for (let at = 0, k = 0; at < 250 && k < 3; at++) { const a = to + q.rf(-1.3, 1.3), d = q.rf(3, 9); if (put('barricade', fx + Math.cos(a) * d, fy + Math.sin(a) * d, 0.6, 2.2, to)) k++; }
+  for (let at = 0, k = 0; at < 120 && k < 4; at++) { const a = q.f() * TAU, d = q.rf(2.4, 6), w = q.rf(0.55, 0.8); if (put('crate', fx + Math.cos(a) * d, fy + Math.sin(a) * d, w, w, q.f() * TAU)) k++; }
+  // Leirin tieltä kaadetut puut
+  if (m.trees) m.trees = m.trees.filter(t => mine.every(f => Math.hypot(f.x - t.x, f.y - t.y) > f.r + t.r * 0.8 + 0.2));
+  m.siegeCamp = { x: fx, y: fy };
+  return [fx, fy];
+}
+// Palojäljet ja puolustajien barrikadit: murtumien ja portin taakse sekä sinne tänne
+function siegeScars(m, opt, foe) {
+  const C = m.cols, R = m.rows, q = makeRng((opt.seed ^ 0x5ca25) >>> 0), ok = siegeFree(m), marks = m.scorch = [];
+  const burn = (x, y, r) => marks.push({ x, y, r, s: q.ri(1, 1e9) });
+  for (const b of m.breaches ?? []) burn(b.x + q.rf(-0.6, 0.6), b.y + q.rf(-0.6, 0.6), b.r + q.rf(0.6, 1.2));
+  for (const h of m.houses ?? []) if (h.noRoof) burn(h.x + h.w * q.rf(0.3, 0.7), h.y + h.h * q.rf(0.3, 0.7), Math.min(h.w, h.h) * 0.5);
+  const cells = []; for (let k = 0; k < m.grid.length; k++) { const x = k % C + 0.5, y = ((k / C) | 0) + 0.5; if (ok(x, y) && (m.grid[k] === BUILT || Math.hypot(x - C / 2, y - R / 2) < Math.min(C, R) * 0.45)) cells.push([x, y]); }
+  if (!cells.length) return;
+  const n = clamp(Math.round(m.rooms.length * 0.25) + 3, 3, 14); for (let k = 0; k < n; k++) { const [x, y] = q.pick(cells); burn(x, y, q.rf(0.6, 1.4)); }
+  // Barrikadi mahtuu vain, jos sen ohi pääsee ainakin toiselta puolelta
+  const step = siegeStep(m, ok);
+  // Lähiseudun ruudut, jotka olivat yhteydessä toisiinsa, ovat yhteydessä myös barrikadin jälkeen
+  const passable = bar => {
+    const x0 = Math.max(0, Math.floor(bar.x) - 4), x1 = Math.min(C - 1, x0 + 8), y0 = Math.max(0, Math.floor(bar.y) - 4), y1 = Math.min(R - 1, y0 + 8), old = m.features.filter(f => f.kind === 'barricade');
+    const zones = bars => { const id = new Map(); let n = 0; for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { if (id.has(j * C + i)) continue; const s = [[i, j]]; id.set(j * C + i, ++n);
+      while (s.length) { const [p, r] = s.pop(); for (let d = 0; d < 4; d++) { const a = p + DX4[d], b = r + DY4[d]; if (a < x0 || b < y0 || a > x1 || b > y1 || id.has(b * C + a) || !step(p, r, a, b, bars)) continue; id.set(b * C + a, n); s.push([a, b]); } } } return id; };
+    const A = zones(old), B = zones([...old, bar]), to = new Map(), under = (x, y) => Math.abs((x - bar.x) * Math.cos(bar.a) + (y - bar.y) * Math.sin(bar.a)) < 0.4 && Math.abs((y - bar.y) * Math.cos(bar.a) - (x - bar.x) * Math.sin(bar.a)) < 1.2;
+    for (const [k, z] of A) { if (under(k % C + 0.5, ((k / C) | 0) + 0.5)) continue; if (!to.has(z)) to.set(z, B.get(k)); else if (to.get(z) !== B.get(k)) return false; }
+    return true;
+  };
+  const wall = (x, y, a, tight) => {
+    const u = -Math.sin(a), v = Math.cos(a), L = 1.1;
+    for (let t = -1.1; t <= 1.11; t += 0.1) for (const d of [-0.4, -0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3, 0.4]) { const p = x + u * L * t + Math.cos(a) * d, r = y + v * L * t + Math.sin(a) * d; if (!ok(p, r) || m.edges.some(([ax, ay, bx, by]) => Math.hypot(clamp(p, Math.min(ax, bx), Math.max(ax, bx)) - p, clamp(r, Math.min(ay, by), Math.max(ay, by)) - r) < 0.12)) return false; }
+    for (const t of [-1, 1]) for (const d of [-0.45, 0.45]) if (!ok(x + u * L * t + Math.cos(a) * d, y + v * L * t + Math.sin(a) * d)) return false;
+    if (![-1, 1].some(s => [1.5, 2].every(e => [-0.4, 0.4].every(d => ok(x + u * s * e + Math.cos(a) * d, y + v * s * e + Math.sin(a) * d))))) return false;
+    if (m.features.some(f => Math.hypot(f.x - x, f.y - y) < (f.r ?? 0.8) + 1.3) || m.rubble.some(b => Math.hypot(b.x - x, b.y - y) < b.r + 0.6) || m.labels.some(l => Math.hypot(l.x - x, l.y - y) < 2.1) || m.stairs.some(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) < 2.8)) return false;
+    if (m.trees?.some(t => Math.hypot(t.x - x, t.y - y) < t.r + 0.9) || (tight && m.openings.some(o => Math.hypot(o.x - x, o.y - y) < o.hw + 1.5)) || m.doors.some(d => Math.hypot(d.rx + 0.5 - x, d.ry + 0.5 - y) < 2.2)) return false;
+    if (!passable({ x, y, w: 0.6, h: 2.2, a })) return false;
+    siegeProp(m, q, 'barricade', x, y, 0.6, 2.2, a); return true;
+  };
+  const guard = (x, y) => { const a0 = Math.atan2(R / 2 - y, C / 2 - x); for (let t = 0; t < 60; t++) { const a = a0 + q.rf(-1, 1) * (0.3 + t / 50), d = q.rf(1.9, 3.6); if (wall(x + Math.cos(a) * d, y + Math.sin(a) * d, a + Math.PI)) return; } };
+  for (const b of (m.breaches ?? []).slice(0, 5)) guard(b.x, b.y);
+  for (const o of m.openings) if (o.kind === 'gate') guard(o.x, o.y);
+  const more = clamp(Math.round(m.rooms.length / 6), 1, 5); for (let k = 0, t = 0; k < more && t < 200; t++) { const [x, y] = q.pick(cells); if (wall(x, y, Math.atan2(foe[1] - y, foe[0] - x), true)) k++; }
+}
+// Kasvillisuus: raunioon köynnöksiä, ruohoa ja sammalta, maan alle sieniä; rapistuneeseen vain seinustoille. Pelkkä koriste.
+function overgrow(m, opt) {
+  if (!['worn', 'ruin'].includes(m.condition) || m.ship) return;
+  const C = m.cols, R = m.rows, q = makeRng((opt.seed ^ 0x96a55) >>> 0), ruin = m.condition === 'ruin', deep = m.outside === 'rock' || ['dungeon', 'mixed'].includes(opt.type), ok = siegeFree(m), cells = [];
+  if (deep && !ruin) return;
+  const seats = new Set(); for (const f of m.furniture ?? []) for (let j = Math.floor(f.y); j < f.y + f.h; j++) for (let i = Math.floor(f.x); i < f.x + f.w; i++) seats.add(j * C + i);
+  for (let j = 1; j < R - 1; j++) for (let i = 1; i < C - 1; i++) {
+    const k = j * C + i, v = m.grid[k], x = i + 0.5, y = j + 0.5; if ((v !== BUILT && v !== OUT) || (v === BUILT && !ruin) || seats.has(k) || !ok(x, y)) continue;
+    let edge = false; for (let d = 0; d < 4; d++) { const o = m.grid[(j + DY4[d]) * C + i + DX4[d]]; if (o !== v && o !== AIR) edge = true; } if (!edge && v === OUT) continue;
+    if ((m.roadDist && m.roadDist(x, y) < 0.6) || m.openings.some(o => Math.hypot(o.x - x, o.y - y) < o.hw + 0.9) || m.doors.some(d => Math.hypot(d.rx + 0.5 - x, d.ry + 0.5 - y) < 1.6) || m.labels.some(l => Math.hypot(l.x - x, l.y - y) < 1.3) || m.stairs.some(s => x > s.x - 0.8 && x < s.x + s.w + 0.8 && y > s.y - 0.8 && y < s.y + s.h + 0.8) || m.features.some(f => Math.hypot(f.x - x, f.y - y) < (f.r ?? 0.7) + 0.6)) continue;
+    cells.push([x, y, edge]);
+  }
+  const G = m.growth = [], dry = m.land?.terrain === 'desert' ? 0.35 : 1, want = Math.min(160, Math.round(cells.length * (ruin ? deep ? 0.05 : 0.13 : 0.06) * dry));
+  for (let n = 0, t = 0; n < want && t < want * 8; t++) {
+    const [x, y, edge] = q.pick(cells), e = q.f(), kind = deep ? e < 0.5 ? 'moss' : 'mushroom' : e < 0.4 && edge ? 'ivy' : e < 0.75 ? 'tuft' : 'moss', r = kind === 'moss' ? q.rf(0.5, 1) : kind === 'ivy' ? q.rf(0.35, 0.7) : q.rf(0.25, 0.4), u = x + q.rf(-0.25, 0.25), v = y + q.rf(-0.25, 0.25);
+    if (G.some(o => Math.hypot(o.x - u, o.y - v) < (o.r + r) * 0.8)) continue; G.push({ kind, x: u, y: v, r, s: q.ri(1, 1e6) }); n++;
+  }
 }
 // Paaluvarustus: musta nauha, jonka poikki ohuet valkoiset saumat (paalut) ja ulkoreunaan terävät kärjet.
 function drawPalisade(ctx, m, P, mask, pix) {
@@ -5135,6 +5392,36 @@ function drawPalisade(ctx, m, P, mask, pix) {
     ctx.restore();
   }
   ctx.restore();
+}
+// Hylyn lautapirstaleet kivikasan sijaan
+function drawSplinters(ctx, rb, P, on) {
+  const q = makeRng(rb.seed); ctx.save(); ctx.fillStyle = '#fff'; ctx.strokeStyle = INK; ctx.lineWidth = Math.max(0.8, P * 0.03);
+  for (let n = 0; n < Math.min(rb.n, 14); n++) { const a = q.f() * TAU, d = Math.sqrt(q.f()) * rb.r, u = rb.x + Math.cos(a) * d, v = rb.y + Math.sin(a) * d, t = q.f() * TAU, l = q.rf(0.25, 0.6), w = q.rf(0.07, 0.13); if (!on(u, v)) continue;
+    ctx.save(); ctx.translate(u * P, v * P); ctx.rotate(t); ctx.beginPath(); ctx.moveTo(-l * P, -w * P); ctx.lineTo(l * 0.7 * P, -w * P); ctx.lineTo(l * P, 0); ctx.lineTo(l * 0.6 * P, w * P); ctx.lineTo(-l * 0.8 * P, w * P); ctx.closePath(); ctx.fill(); ctx.stroke(); ctx.restore(); }
+  ctx.restore();
+}
+// Palojälkien nokipisteet ja raunion kasvit
+function drawScars(ctx, m, P) {
+  const ok = siegeFree(m); ctx.save(); ctx.fillStyle = INK; ctx.strokeStyle = INK; ctx.lineCap = ctx.lineJoin = 'round';
+  for (const b of m.scorch ?? []) { const q = makeRng(b.s); for (let n = 0; n < b.r * b.r * 70; n++) { const a = q.f() * TAU, d = b.r * Math.pow(q.f(), 0.7), x = b.x + Math.cos(a) * d, y = b.y + Math.sin(a) * d; if (!ok(x, y)) continue; ctx.beginPath(); ctx.arc(x * P, y * P, Math.max(0.5, P * q.rf(0.015, 0.045)), 0, TAU); ctx.fill(); } }
+  const thin = Math.max(0.6, P * 0.028);
+  for (const f of m.growth ?? []) {
+    const q = makeRng(f.s ^ 0x91), x = f.x * P, y = f.y * P;
+    if (f.kind === 'ivy') { bushPath(ctx, f, P); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = Math.max(0.8, P * 0.035); ctx.stroke(); ctx.lineWidth = thin; ctx.beginPath(); for (let n = 0; n < 4; n++) { const a = q.f() * TAU, d = f.r * 0.45 * P, u = x + Math.cos(a) * d, v = y + Math.sin(a) * d, w = 0.08 * P; ctx.moveTo(u - w, v); ctx.quadraticCurveTo(u, v - w * 1.6, u + w, v); } ctx.stroke(); }
+    else if (f.kind === 'tuft') { ctx.lineWidth = thin; ctx.beginPath(); for (let n = 0; n < 7; n++) { const u = x + q.rf(-1, 1) * f.r * P, v = y + q.rf(-0.5, 0.5) * f.r * P, a = q.rf(-0.5, 0.5), l = P * q.rf(0.14, 0.28); ctx.moveTo(u, v); ctx.lineTo(u + Math.sin(a) * l, v - Math.cos(a) * l); } ctx.stroke(); }
+    else if (f.kind === 'mushroom') { ctx.lineWidth = thin; for (let n = 0; n < 4; n++) { const u = x + q.rf(-1, 1) * f.r * P, v = y + q.rf(-1, 1) * f.r * P, r = P * q.rf(0.06, 0.13); ctx.beginPath(); ctx.arc(u, v, r, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(u, v, r * 0.35, 0, TAU); ctx.fillStyle = INK; ctx.fill(); } }
+    else { ctx.fillStyle = INK; for (let n = 0; n < 9; n++) { const a = q.f() * TAU, d = f.r * q.f() * P; ctx.beginPath(); ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, Math.max(0.4, P * 0.016), 0, TAU); ctx.fill(); } }
+  }
+  ctx.restore();
+}
+function tintScars(x, m, Q) {
+  const snow = snowy(m), ok = siegeFree(m), blob = (f, col) => { const g = x.createRadialGradient(f.x * Q, f.y * Q, 0, f.x * Q, f.y * Q, f.r * Q); g.addColorStop(0, `rgba(${col},0.62)`); g.addColorStop(0.55, `rgba(${col},0.4)`); g.addColorStop(1, `rgba(${col},0)`); x.fillStyle = g; x.fillRect((f.x - f.r) * Q, (f.y - f.r) * Q, 2 * f.r * Q, 2 * f.r * Q); };
+  for (const b of m.scorch ?? []) blob(b, '52,44,40');
+  for (const f of m.growth ?? []) {
+    if (f.kind === 'ivy') { const [lt, dk] = snow ? [[236, 242, 244], [150, 172, 150]] : m.land?.terrain === 'desert' ? [[206, 200, 134], [150, 142, 84]] : treeTones({}, m.land, Math.abs(Math.sin(f.x * 57.3 + f.y * 31.1))); x.fillStyle = rgb(blend(lt, dk, 0.5)); bushPath(x, f, Q); x.fill(); }
+    else blob({ ...f, r: f.r * 1.3 }, f.kind === 'mushroom' ? '190,140,110' : snow ? '225,234,242' : '138,172,92');
+  }
+  if (!m.encounter && m.features.some(f => f.prop)) tintProps(x, m, Q, snow);
 }
 function drawCracks(ctx, m, P) {
   ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = Math.max(0.7, P * 0.028); ctx.lineJoin = 'miter'; ctx.beginPath();
@@ -5342,15 +5629,20 @@ const HOUSE = {
 const VILLAGERS = ['townsman', 'townswoman'], GUESTS = ['merchant', 'townsman', 'townswoman', 'ranger', 'townsman', 'dwarf', 'townswoman', 'halfling', 'merchant', 'elf'];
 function localRoles(m, opt) {
   const kinds = new Map(m.roomKinds.filter(it => it.l).map(it => [it.l, it.kind])), noble = ['castle', 'mansion'].includes(opt.type), sea = ['harbor', 'ship'].includes(opt.type);
+  // Kapakan keittiössä on kokki, kun sali on auki: yksi siirtyy salista, kokonaismäärä ei muutu
+  if (timeOf(opt) !== 'night') for (const h of m.houses ?? []) {
+    const here = k => m.labels.find(l => (l.kind ?? kinds.get(l)) === k && l.folk && l.x > h.x && l.x < h.x + h.w && l.y > h.y && l.y < h.y + h.h), bar = here('taproom'), kitchen = here('kitchen');
+    if (bar?.folk.n >= 3 && kitchen && !kitchen.folk.n) { bar.folk.n--; kitchen.folk.n = 1; kitchen.folk.state = 'work'; }
+  }
   [...m.labels, ...(m.bands ?? [])].forEach((l, i) => {
     const f = l.folk; if (!f?.n) return;
     const rng = makeRng((opt.seed ^ Math.imul(i + 1, 0x27d4eb2f) ^ Math.imul(opt.folkSeed ?? 0, 0x9e3779b1)) >>> 0), k = l.kind ?? kinds.get(l) ?? (l.band ? 'band' : opt.type === 'ship' ? 'moored' : 'cave');
     // [ensimmäinen, muut]
     const guests = sea ? ['sailor', 'sailor', ...GUESTS] : GUESTS, crowd = noble ? ['noble', 'soldier', 'noble', 'townswoman'] : VILLAGERS;
     const [first, rest] = {
-      taproom: ['innkeeper', guests], innkeeper: ['innkeeper', VILLAGERS], commons: [null, guests], guestroom: [null, guests], dormitory: [null, guests], cabin: [null, guests],
+      taproom: ['innkeeper', guests], kitchen: ['cook', VILLAGERS], innkeeper: ['innkeeper', VILLAGERS], commons: [null, guests], guestroom: [null, guests], dormitory: [null, guests], cabin: [null, guests],
       shop: ['merchant', VILLAGERS], office: ['merchant', ['sailor', 'merchant']], warehouse: ['merchant', VILLAGERS], loot: ['merchant', VILLAGERS],
-      netshed: [null, ['sailor']], moored: [null, ['sailor']], crew: [null, ['sailor']], captain: ['sailor', ['sailor']], hold: [null, ['sailor']], galley: [null, ['sailor']], seacave: [null, ['sailor']],
+      netshed: [null, ['sailor']], moored: [null, ['sailor']], crew: [null, ['sailor']], captain: ['sailor', ['sailor']], hold: [null, ['sailor']], galley: ['cook', ['sailor']], seacave: [null, ['sailor']],
       throne: ['noble', crowd], lord: ['noble', ['noble', 'townswoman']], hall: [noble ? 'noble' : null, crowd], dining: [noble ? 'noble' : null, crowd], bedroom: [null, noble ? ['noble', 'townswoman', 'townsman'] : VILLAGERS], study: [noble ? 'noble' : 'merchant', VILLAGERS],
       library: ['priest', VILLAGERS], chapel: ['priest', VILLAGERS], nave: ['priest', VILLAGERS], sanctum: ['priest', ['priest']], shrine: ['priest', VILLAGERS], vestry: ['priest', ['priest']], narthex: [null, ['priest', ...VILLAGERS]],
       guard: [null, ['soldier']], barracks: [null, ['soldier']], armory: [null, ['soldier']], roof: [null, ['soldier']], entry: [null, noble ? ['soldier'] : VILLAGERS], chief: ['noble', ['soldier', ...VILLAGERS]],
@@ -5359,6 +5651,7 @@ function localRoles(m, opt) {
     if (l.out) { const calm = VILLAGERS, [a, b] = f.state === 'watch' ? ['soldier', ['soldier']] : { market: ['merchant', ['merchant', ...calm, ...calm]], pier: ['sailor', ['sailor', 'sailor', 'townsman']], yard: [null, noble ? ['soldier', 'noble', ...calm] : calm], outside: [null, opt.type === 'temple' ? ['priest', ...calm] : calm], road: [null, [...calm, ...calm, 'merchant', 'ranger']], street: [null, [...calm, ...calm, ...calm, 'merchant', 'soldier', 'dwarf', 'halfling']] }[l.band] ?? [null, calm];
       f.roles = Array.from({ length: f.n }, (_, q) => q === 0 && a ? a : rng.pick(b)); return; }
     f.roles = Array.from({ length: f.n }, (_, q) => q === 0 && first ? first : rng.pick(rest));
+    if (k === 'taproom') for (let q = 1; q < f.n && q <= (f.n >= 12 ? 2 : 1) && f.n >= 4; q++) f.roles[q] = 'server';
   });
 }
 const FOLK = {
@@ -5591,7 +5884,7 @@ function conceal(m, opt) {
     if (m.classify) for (const a of [0.1, 0.5, 0.9]) for (const b of [0.1, 0.5, 0.9]) { const c = m.classify(i + a, j + b); if (c === M_MASONRY || c === 0 || c === M_AIR || (c === M_GROUND && !wild)) return false; }
     if (m.stairs.some(s => x > s.x - gap && x < s.x + s.w + gap && y > s.y - gap && y < s.y + s.h + gap)) return false;
     if (m.entrance && Math.hypot(m.entrance[0] + 0.5 - x, m.entrance[1] + 0.5 - y) < gap * 2) return false;
-    if (m.features.some(f => Math.hypot(f.x - x, f.y - y) < (loose ? 1 : 1.5)) || m.rubble.some(b => Math.hypot(b.x - x, b.y - y) < b.r + 0.6)) return false;
+    if (m.features.some(f => Math.hypot(f.x - x, f.y - y) < Math.max((f.r ?? 0) + 0.5, loose ? 1 : 1.5)) || m.rubble.some(b => Math.hypot(b.x - x, b.y - y) < b.r + 0.6)) return false;
     return m.labels.every(l => Math.hypot(l.x - x, l.y - y) > (loose ? 0.9 : 1.3) && !(!loose && l.folk?.n && m.grid[k] === CAVE && l.anchor && Math.hypot(l.anchor[0] + 0.5 - x, l.anchor[1] + 0.5 - y) < 4));
   };
   // Ahtaassa kerroksessa tingitään väljyydestä
@@ -5650,7 +5943,7 @@ function startSpots(m, opt) {
     if (!pass(k) || taken.has(k) || trees.has(k)) return false;
     const [x, y] = mid(k), e = loose ? 0.3 : 0.42;
     if (m.classify && m.grid[k] !== CAVE) for (const a of [-e, e]) for (const b of [-e, e]) if (solid(x + a, y + b)) return false;
-    return m.features.every(f => Math.hypot(f.x - x, f.y - y) > (loose === 2 ? 0.6 : loose ? 0.8 : 1.2)) && m.rubble.every(b => Math.hypot(b.x - x, b.y - y) > b.r + 0.3) && m.labels.every(l => Math.hypot(l.x - x, l.y - y) > (loose === 2 ? 0 : loose ? 0.7 : 1.3));
+    return m.features.every(f => Math.hypot(f.x - x, f.y - y) > (f.r ? f.r + 0.35 : loose === 2 ? 0.6 : loose ? 0.8 : 1.2)) && m.rubble.every(b => Math.hypot(b.x - x, b.y - y) > b.r + 0.3) && m.labels.every(l => Math.hypot(l.x - x, l.y - y) > (loose === 2 ? 0 : loose ? 0.7 : 1.3));
   };
   const spread = (from, ok, max = Infinity) => {   // ruudut lähimmästä alkaen, vain kuljettavaa reittiä
     const seen = new Set(from), q = from.map(k => [k, 0]), out = [];
@@ -5694,8 +5987,14 @@ function startSpots(m, opt) {
     const cells = l.band ? spread([a], l.out ? k => outdoorCell(m, k) : pass, l.out ? 9 : 5) : id >= 0 ? roomCells.get(id) : spread([a], k => m.grid[k] === CAVE && !m.wet?.[k], 6).filter(k => !m.labels.some(o => o !== l && o.anchor && dist(k, o.anchor[0] + 0.5, o.anchor[1] + 0.5) < dist(k, l.anchor[0] + 0.5, l.anchor[1] + 0.5)));
     const inRoom = new Set(cells), gates = (id >= 0 ? doors.filter(([x, y]) => cells.some(k => dist(k, x, y) < 1.2)) : ways), toGate = k => Math.min(99, ...gates.map(([x, y]) => dist(k, x, y)));
     const marks = [];
+    // Majatalon pitäjä seisoo tiskin takana: tiskin ja takahyllyn välissä, tynnyrien vieressä
+    const barSpot = () => {
+      const b = f.roles?.[0] === 'innkeeper' && f.state !== 'sleep' && (m.furniture ?? []).find(q => q.t === 'bar' && inRoom.has(Math.floor(q.y + q.h / 2) * C + Math.floor(q.x + q.w / 2))); if (!b) return -1;
+      const wx = DX4[b.d], wy = DY4[b.d], L = wx ? b.h : b.w, D = wx ? b.w : b.h, s = 1.5 - L / 2;
+      return Math.floor(b.y + b.h / 2 + wx * s + wy * (D / 2 - 0.5)) * C + Math.floor(b.x + b.w / 2 - wy * s + wx * (D / 2 - 0.5));
+    };
     const place = (kind, n, score) => {
-      const got = [];
+      const got = [], at = kind === 'folk' ? barSpot() : -1; if (at >= 0 && inRoom.has(at)) { got.push(at); marks.push(mid(at)); }
       for (const loose of [0, 1, 2]) {   // ahtaassa huoneessa tingitään väljyydestä
         const list = cells.filter(k => free(k, loose)).map(k => [k, score(k)]).sort((p, q) => p[1] - q[1]);
         // Ryhmän ensimmäinen ruutu irti huoneen muista merkeistä
@@ -5748,6 +6047,7 @@ function furnish(m, opt) {
   for (const l of m.labels) for (const dx of [-0.7, 0, 0.7]) for (const dy of [-0.35, 0.35]) mark(l.x + dx, l.y + dy);
   for (const [x, y] of m.pillars || []) mark(x, y);
   for (const f of m.features) for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) mark(f.x + dx * 0.7, f.y + dy * 0.7);
+  for (const f of m.features) if (f.prop) for (let y = f.y - f.r; y <= f.y + f.r + 0.5; y++) for (let x = f.x - f.r; x <= f.x + f.r + 0.5; x++) mark(x, y);
   for (const rb of m.rubble) for (let j = Math.floor(rb.y - rb.r); j <= rb.y + rb.r; j++) for (let i = Math.floor(rb.x - rb.r); i <= rb.x + rb.r; i++) mark(i, j);
   if (m.entrance) { for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) mark(m.entrance[0] + dx, m.entrance[1] + dy); doorPts.push([m.entrance[0] + 0.5, m.entrance[1] + 0.5]); }
   if (m.wet) for (let k = 0; k < m.wet.length; k++) if (m.wet[k]) busy[k] = 1;
@@ -6203,15 +6503,149 @@ function buildMapLocal(opt) {
   if (opt.furniture !== false) furnish(m, opt);
   if (opt.furniture !== false && (opt.type === 'cave' || opt.type === 'mixed')) caveDecor(m, opt);
   if (m.condition && m.furniture?.length) {
-    const fr = makeRng((opt.seed ^ 0x51ab) >>> 0), keep = m.condition === 'ruin' ? 0.4 : 0.75;
+    const fr = makeRng((opt.seed ^ 0x51ab) >>> 0), keep = m.condition === 'ruin' ? 0.4 : m.condition === 'siege' ? 0.88 : 0.75;
     m.furniture = m.furniture.filter(f => fr.f() < (f.t === 'rug' ? keep * 0.6 : keep));
   }
   if (m.inhabitants === 'abandoned' && m.furniture?.length) { const ar = makeRng((opt.seed ^ 0x1ab3) >>> 0); m.furniture = m.furniture.filter(() => ar.f() < 0.45); }
+  dressLand(m, opt);
+  overgrow(m, opt);
   conceal(m, opt);
   regroup?.();
   if (m.inhabitants === 'locals') localRoles(m, opt);
   if (startsOf(opt) !== 'none' || opt.tokens) startSpots(m, opt);
+  nightLights(m, opt);
   return m;
+}
+
+// ================= Yön valot =================
+// m.outLit = ulkona olevat lyhdyt ja soihdut (indeksit m.lights:iin), jotka sammutetaan päiväksi. m.glow = illan ja yön lisävalot:
+// ikkunoista lankeava valo, kynttilät pöydillä ja lisälyhdyt ovilla ja kaduilla. Oma satunnaisuus: muu kartta ei muutu.
+const GLOW_MAX = [32, 4];   // pääkerros, muut kerrokset
+function nightLights(m, opt) {
+  const C = m.cols, R = m.rows, at = (x, y) => Math.floor(y) * C + Math.floor(x), inMap = (x, y) => x > 0.5 && y > 0.5 && x < C - 0.5 && y < R - 0.5;
+  if (opt.outside === 'ground' && !underground({ floors: [opt] })) m.outLit = (m.lights ?? []).flatMap((l, k) => {
+    if (!['lantern', 'torch'].includes(l.kind) || m.room[at(l.x, l.y)] >= 0 || (m.houses ?? []).some(h => l.x > h.x && l.x < h.x + h.w && l.y > h.y && l.y < h.y + h.h)) return [];
+    return [k];
+  });
+  const time = timeOf(opt), who = m.inhabitants;
+  if (time === 'day' || ['abandoned', 'undead', 'beasts'].includes(who) || m.condition === 'ruin' || m.encounter) return;
+  const rng = makeRng((opt.seed ^ 0x6109) >>> 0), night = time === 'night', main = (opt.floorLevel ?? 0) === 0, glow = [], max = GLOW_MAX[main ? 0 : 1];
+  const near = (x, y, r) => [...(m.lights ?? []), ...glow].some(l => ['lantern', 'torch', 'bonfire'].includes(l.kind) && Math.hypot(l.x - x, l.y - y) < r);
+  const houses = m.houses?.length ? m.houses : [{ x: 0, y: 0, w: C, h: R, all: true }];
+  const inside = (h, x, y, r = 0.8) => x > h.x - r && x < h.x + h.w + r && y > h.y - r && y < h.y + h.h + r;
+  const out = (x, y) => inMap(x, y) && outdoorCell(m, at(x, y));
+  if (main && opt.outside === 'ground' && !underground({ floors: [opt] })) {
+    // Kapakan ovella on aina lyhty
+    for (const h of houses) if (h.tavern) for (const o of m.openings) if (o.kind === 'door' && inside(h, o.x, o.y)) {
+      const s = out(o.x + o.nx * 1.2, o.y + o.ny * 1.2) ? 1 : out(o.x - o.nx * 1.2, o.y - o.ny * 1.2) ? -1 : 0; if (!s) continue;
+      const x = o.x + o.nx * s * (o.hd + 0.25) - o.ny * 0.85, y = o.y + o.ny * s * (o.hd + 0.25) + o.nx * 0.85;
+      if (inMap(x, y) && !near(x, y, 4)) { glow.push({ kind: 'lantern', x, y }); break; }
+    }
+    // Katulyhdyt
+    if (['city', 'harbor'].includes(opt.type)) for (const q of m.roads ?? []) {
+      let run = 6, side = 1;
+      for (let i = 0; i + 1 < q.pts.length; i++) { const [ax, ay] = q.pts[i], [bx, by] = q.pts[i + 1], L = Math.hypot(bx - ax, by - ay); if (!L) continue;
+        for (let d = 0; d < L; d += 0.5) { run += 0.5; if (run < 13) continue;
+          const ux = (bx - ax) / L, uy = (by - ay) / L, r = Math.max(0.4, q.hw - 0.35), x = ax + ux * d - uy * r * side, y = ay + uy * d + ux * r * side;
+          if (glow.length < max / 3 && out(x, y) && !near(x, y, 9)) { glow.push({ kind: 'lantern', x, y }); run = 0; side = -side; } } }
+    }
+    // Ikkunat: yksi taloa kohti, kapakassa ja suurissa rakennuksissa useampi
+    const wins = m.openings.filter(o => o.kind === 'window').map(o => { const s = out(o.x + o.nx * 1.1, o.y + o.ny * 1.1) ? 1 : out(o.x - o.nx * 1.1, o.y - o.ny * 1.1) ? -1 : 0; return s && { x: o.x + o.nx * s * (o.hd + 0.12), y: o.y + o.ny * s * (o.hd + 0.12), nx: o.nx * s, ny: o.ny * s }; }).filter(Boolean);
+    const order = houses.map(h => ({ h, r: h.tavern ? -1 : rng.f(), lit: rng.f() })).sort((a, b) => a.r - b.r);
+    for (const { h, lit } of order) {
+      if (!h.tavern && !h.all && lit > (night ? (m.houses.length < 5 ? 0.6 : 0.2) : 0.85)) continue;
+      const list = shuffled(rng, wins.filter(w => h.all || inside(h, w.x, w.y))), got = [];
+      const want = h.tavern || h.all || h.w * h.h > 150 ? (night && !h.tavern ? 2 : 4) : 1;
+      for (const w of list) { if (got.length >= want || glow.length >= max) break; if (got.some(q => Math.hypot(q.x - w.x, q.y - w.y) < 4)) continue; got.push(w); glow.push({ kind: 'window', ...w }); }
+    }
+  }
+  // Kynttilät pöydillä huoneissa, joissa ei ole muuta valoa
+  const TABLES = ['table', 'tableb', 'smalltable', 'roundtable', 'desk'], done = new Set();
+  if (!underground({ floors: [opt] })) for (const f of m.furniture ?? []) {
+    if (glow.length >= max) break;
+    const x = f.x + f.w / 2, y = f.y + f.h / 2, id = m.room[at(x, y)]; if (!TABLES.includes(f.t) || id < 0 || done.has(id)) continue;
+    done.add(id); if ((m.lights ?? []).some(l => m.room[at(l.x, l.y)] === id) || rng.f() > (night ? 0.3 : 0.8)) continue;
+    glow.push({ kind: 'candle', x, y });
+  }
+  if (glow.length) m.glow = glow;
+}
+// Kaikki valot: off = sammutettu päiväksi
+const allLights = (m, opt) => [...(m.lights ?? []).map((l, k) => ({ ...l, off: timeOf(opt) === 'day' && !!m.outLit?.includes(k) })), ...(m.glow ?? [])];
+
+// ================= Vuodenaika ja maasto =================
+// m.land = { season, terrain } vain, kun poiketaan kesästä ja vihreästä maasta: silloin puut saavat muodon (t.look) ja maahan tulee
+// kiviä, lammikoita, kaislaa tai kaktuksia (m.scatter). Koristeita vain: eivät estä liikkumista. Rakennukset ja tiet eivät muutu.
+const SEASONS = ['spring', 'summer', 'autumn', 'winter'], TERRAINS = ['green', 'marsh', 'mountain', 'desert'];
+// Satunnainen maasto ja vuodenaika arvotaan perussiemenestä (yksikerroksisessa kerroksen siemenestä), jotta kaikki kerrokset saavat saman.
+const seasonChoice = d => d.season === 'random' ? 'random' : landOf(d).season;
+const terrainChoice = d => d.terrain === 'random' ? 'random' : landOf(d).terrain;
+const landOf = opt => ({ season: opt.season === 'random' ? makeRng(((opt.zoneSeed ?? opt.stairSeed ?? opt.seed) ^ 0x3b9d1) >>> 0).pick(SEASONS) : SEASONS.includes(opt.season) ? opt.season : 'summer', terrain: opt.terrain === 'random' ? makeRng(((opt.zoneSeed ?? opt.stairSeed ?? opt.seed) ^ 0x7e44a) >>> 0).pick(TERRAINS) : TERRAINS.includes(opt.terrain) ? opt.terrain : 'green' });
+function dressLand(m, opt) {
+  const L = landOf(opt); if (L.season === 'summer' && L.terrain === 'green') return;
+  let open = 0; for (let k = 0; k < m.grid.length; k++) if (m.grid[k] === OUT) open++;
+  if (!open || m.ship || m.outside === 'water') return;
+  m.land = L;
+  const C = m.cols, R = m.rows, rng = makeRng((opt.seed ^ 0x1a2d5) >>> 0), winter = L.season === 'winter' && L.terrain !== 'desert';
+  const h = t => { const v = Math.sin(t.x * 127.1 + t.y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  // Aavikolla, vuorilla ja suolla on harvempi puusto
+  const keep = { green: 1, marsh: 0.75, mountain: 0.7, desert: 0.22 }[L.terrain];
+  if (keep < 1 && m.trees) m.trees = m.trees.filter(t => t.fruit || t.keep || h(t) < keep);
+  for (const t of m.trees ?? []) { const v = h({ x: t.y, y: t.x }); t.look = L.terrain === 'desert' ? 'palm' : L.terrain === 'mountain' && !t.fruit ? 'fir' : winter || (L.terrain === 'marsh' && v < 0.35 && !t.fruit) ? 'bare' : 'broad'; }
+  if (L.terrain === 'green' || m.outside !== 'ground') return;
+  const S = m.scatter = [], roads = m.roads ?? [];
+  const free = (x, y, r) => {
+    for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
+      const u = x + a * (r + 0.25), v = y + b * (r + 0.25), k = Math.floor(v) * C + Math.floor(u);
+      if (u < 0 || v < 0 || u >= C || v >= R || m.grid[k] !== OUT || m.wet?.[k] || (m.classify && m.classify(u, v) !== M_GROUND)) return false;
+    }
+    if (roads.some(q => polyDist(q.pts, x, y) < q.hw + r + 0.3) || (m.stream && polyDist(m.stream.pts, x, y) < m.stream.hw + r + 0.3)) return false;
+    if (m.road) { const dx = x - m.road.x, dy = y - m.road.y, a = dx * m.road.dx + dy * m.road.dy; if (a > -1 && Math.abs(dx * m.road.dy - dy * m.road.dx) < m.road.hw + r + 0.3) return false; }
+    if ((m.fields ?? []).some(f => x > f.x - r && x < f.x + f.w + r && y > f.y - r && y < f.y + f.h + r) || m.features.some(f => Math.hypot(f.x - x, f.y - y) < r + (f.r ? f.r + 0.4 : 1.2 + (f.w ?? 0) / 2))) return false;
+    if (m.rubble.some(b => Math.hypot(b.x - x, b.y - y) < r + b.r + 0.3)) return false;
+    return !(m.trees ?? []).some(t => Math.hypot(t.x - x, t.y - y) < r + t.r * 0.8) && !S.some(q => Math.hypot(q.x - x, q.y - y) < r + q.r + 0.3) && !m.stairs.some(q => x > q.x - r - 0.3 && x < q.x + q.w + r + 0.3 && y > q.y - r - 0.3 && y < q.y + q.h + r + 0.3);
+  };
+  const sow = (kind, per, r0, r1) => { const want = Math.round(open / per); for (let n = 0, t = 0; n < want && t < want * 8; t++) { const x = rng.rf(0.5, C - 0.5), y = rng.rf(0.5, R - 0.5), r = rng.rf(r0, r1); if (free(x, y, r)) { S.push({ kind, x, y, r, s: rng.ri(1, 1e9) }); n++; } } };
+  if (L.terrain === 'marsh') { sow('pool', 45, 0.7, 1.7); sow('reed', 16, 0.2, 0.35); }
+  else if (L.terrain === 'mountain') { sow('rock', 60, 0.55, 1.1); sow('rock', 35, 0.2, 0.45); }
+  else { sow('dune', 90, 0.9, 1.6); sow('rock', 110, 0.25, 0.6); sow('cactus', 90, 0.25, 0.4); }
+}
+const scatterShape = (q, n = 9) => { const r = makeRng(q.s), ph = r.f() * TAU, pts = []; for (let k = 0; k < n; k++) { const a = ph + k / n * TAU, d = q.r * r.rf(0.74, 1); pts.push([q.x + Math.cos(a) * d, q.y + Math.sin(a) * d * (q.kind === 'pool' ? 0.75 : 0.9)]); } return pts; };
+function scatterPath(ctx, q, P) {
+  const p = scatterShape(q, q.kind === 'pool' ? 9 : 7); ctx.beginPath();
+  if (q.kind === 'pool') { const mid = (a, b) => [(a[0] + b[0]) / 2 * P, (a[1] + b[1]) / 2 * P]; ctx.moveTo(...mid(p[p.length - 1], p[0])); p.forEach((a, k) => ctx.quadraticCurveTo(a[0] * P, a[1] * P, ...mid(a, p[(k + 1) % p.length]))); }
+  else p.forEach(([x, y], k) => k ? ctx.lineTo(x * P, y * P) : ctx.moveTo(x * P, y * P));
+  ctx.closePath();
+}
+function drawScatter(ctx, m, P) {
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineCap = ctx.lineJoin = 'round';
+  for (const q of m.scatter) {
+    const x = q.x * P, y = q.y * P, r = q.r * P, rg = makeRng(q.s ^ 0x55);
+    ctx.lineWidth = Math.max(0.9, P * 0.04);
+    if (q.kind === 'pool') { scatterPath(ctx, q, P); ctx.stroke(); ctx.lineWidth = Math.max(0.6, P * 0.022); ctx.beginPath(); for (let k = 0; k < 2; k++) { const a = x + rg.rf(-0.35, 0.1) * r, b = y + rg.rf(-0.3, 0.3) * r; ctx.moveTo(a, b); ctx.lineTo(a + r * 0.35, b); } ctx.stroke(); }
+    else if (q.kind === 'rock') { scatterPath(ctx, q, P); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); const p = scatterShape(q, 7); ctx.lineWidth = Math.max(0.6, P * 0.025); ctx.beginPath(); ctx.moveTo(p[1][0] * P, p[1][1] * P); ctx.lineTo(x, y); ctx.lineTo(p[4][0] * P, p[4][1] * P); ctx.moveTo(x, y); ctx.lineTo(p[6][0] * P, p[6][1] * P); ctx.stroke(); }
+    else if (q.kind === 'reed') { ctx.lineWidth = Math.max(0.7, P * 0.03); ctx.beginPath(); for (let k = -2; k <= 2; k++) { ctx.moveTo(x + k * r * 0.25, y + r * 0.6); ctx.quadraticCurveTo(x + k * r * 0.3, y, x + k * r * 0.6, y - r * (1.1 - Math.abs(k) * 0.2)); } ctx.stroke(); }
+    else if (q.kind === 'cactus') { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); ctx.lineWidth = Math.max(0.6, P * 0.025); ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = k / 8 * TAU; ctx.moveTo(x + Math.cos(a) * r * 0.25, y + Math.sin(a) * r * 0.25); ctx.lineTo(x + Math.cos(a) * r * 1.25, y + Math.sin(a) * r * 1.25); } ctx.stroke(); }
+    else { ctx.lineWidth = Math.max(0.6, P * 0.025); ctx.beginPath(); for (let k = 0; k < 3; k++) { const b = y + (k - 1) * r * 0.32, w = r * (1 - k * 0.2); ctx.moveTo(x - w, b); ctx.bezierCurveTo(x - w * 0.4, b - r * 0.28, x + w * 0.3, b + r * 0.12, x + w, b - r * 0.08); } ctx.stroke(); }
+  }
+  ctx.restore();
+}
+// Puun ääriviiva: kuusi piikikäs, palmu lehdistä, lehdetön vain oksat (ei täyttöä)
+function firPath(ctx, t, P, f = 1) { const r = makeRng(t.s), n = 11, ph = r.f() * TAU; ctx.beginPath(); for (let k = 0; k < n * 2; k++) { const a = ph + k / (n * 2) * TAU, d = t.r * f * (k & 1 ? 0.68 : 1) * P; k ? ctx.lineTo(t.x * P + Math.cos(a) * d, t.y * P + Math.sin(a) * d) : ctx.moveTo(t.x * P + Math.cos(a) * d, t.y * P + Math.sin(a) * d); } ctx.closePath(); }
+function palmPath(ctx, t, P) {
+  const r = makeRng(t.s), n = 7, ph = r.f() * TAU; ctx.beginPath();
+  for (let k = 0; k < n; k++) { const a = ph + k / n * TAU, L = t.r * r.rf(0.85, 1) * P, w = 0.34, x = t.x * P, y = t.y * P; ctx.moveTo(x, y); ctx.quadraticCurveTo(x + Math.cos(a - w) * L * 0.6, y + Math.sin(a - w) * L * 0.6, x + Math.cos(a) * L, y + Math.sin(a) * L); ctx.quadraticCurveTo(x + Math.cos(a + w) * L * 0.6, y + Math.sin(a + w) * L * 0.6, x, y); }
+}
+function drawTreeLook(ctx, t, P) {
+  const x = t.x * P, y = t.y * P, r = makeRng(t.s); ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1, P * 0.045); ctx.fillStyle = '#fff';
+  if (t.look === 'fir') { firPath(ctx, t, P); ctx.fill(); ctx.stroke(); ctx.lineWidth = Math.max(0.7, P * 0.028); firPath(ctx, t, P, 0.55); ctx.stroke(); }
+  else if (t.look === 'palm') { palmPath(ctx, t, P); ctx.fill('nonzero'); ctx.stroke(); }
+  else { // lehdetön
+    const n = r.ri(5, 7), ph = r.f() * TAU;
+    for (let k = 0; k < n; k++) { const a = ph + k / n * TAU + r.rf(-0.2, 0.2), L = t.r * r.rf(0.75, 1) * P, bx = x + Math.cos(a) * L * 0.5, by = y + Math.sin(a) * L * 0.5;
+      ctx.lineWidth = Math.max(1.1, P * 0.07); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(bx, by); ctx.stroke();
+      ctx.lineWidth = Math.max(0.7, P * 0.032); ctx.beginPath(); for (const s of [-0.5, 0, 0.45]) { const e = a + s + r.rf(-0.12, 0.12), l = L * (s ? 0.42 : 0.5); ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(e) * l, by + Math.sin(e) * l); } ctx.stroke(); }
+  }
+  ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(x, y, trunkR(t) * 0.75 * P, 0, TAU); ctx.fill();
 }
 
 // ================= Renderöijä (mustetyyli) =================
@@ -6403,6 +6837,8 @@ function drawStream(ctx, m, P, onGround) {
     flow.moveTo(a[0] * P, a[1] * P); flow.lineTo(b[0] * P, b[1] * P);
   }
   ctx.stroke(flow);
+  // Kahlaamo: matalaa vettä, astinkiviä ja väreitä
+  if (m.ford && m.crossing) { drawFord(ctx, m, P); ctx.restore(); return; }
   // Sillat: tien ja puron risteyksiin lankkukansi ja kaiteet tien reunoilla
   for (const r of m.roads) {
     const T = [];
@@ -6425,6 +6861,110 @@ function drawStream(ctx, m, P, onGround) {
       ctx.stroke();
       i = j + 1;
     }
+  }
+  ctx.restore();
+}
+function drawFord(ctx, m, P) {
+  const r = m.roads[0], T = []; for (let i = 0; i + 1 < r.pts.length; i++) { const [a, b] = [r.pts[i], r.pts[i + 1]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1)); for (let k = 0; k < n; k++) T.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
+  const q = makeRng(Math.round(m.crossing[0] * 991 + m.crossing[1] * 137) >>> 0), wet = T.filter(([x, y]) => m.streamDist(x, y) < 0.1); if (wet.length < 2) return;
+  const tx = wet.at(-1)[0] - wet[0][0], ty = wet.at(-1)[1] - wet[0][1], L = Math.hypot(tx, ty) || 1, nx = -ty / L, ny = tx / L;
+  ctx.lineWidth = Math.max(0.7, P * 0.028); ctx.fillStyle = '#fff';
+  for (const s of [-1, 1]) for (let d = 0.2; d < L; d += q.rf(0.5, 0.75)) { const p = wet[Math.min(wet.length - 1, Math.round(d / L * (wet.length - 1)))], o = s * r.hw * q.rf(0.75, 1.05), a = q.f() * TAU; ctx.beginPath(); ctx.ellipse((p[0] + nx * o) * P, (p[1] + ny * o) * P, q.rf(0.16, 0.26) * P, q.rf(0.12, 0.19) * P, a, 0, TAU); ctx.fill(); ctx.stroke(); }
+  ctx.beginPath(); for (let k = 0; k < 9; k++) { const p = q.pick(wet), o = q.rf(-0.6, 0.6) * r.hw, x = (p[0] + nx * o) * P, y = (p[1] + ny * o) * P, w = 0.18 * P; ctx.moveTo(x - nx * w, y - ny * w); ctx.quadraticCurveTo(x + tx / L * w * 0.6, y + ty / L * w * 0.6, x + nx * w, y + ny * w); } ctx.stroke();
+}
+// Pystykivi, alttarikivi ja siirtolohkare: kulmikas ääriviiva ja särmät. Sama muoto Foundryn seinille.
+function stoneShape(f, k = 1) {
+  const q = makeRng(f.s), n = f.kind === 'boulder' ? 8 : f.kind === 'slab' ? 6 : 5, pts = [], ca = Math.cos(f.a), sa = Math.sin(f.a), [w, h] = f.kind === 'menhir' ? [0.62, 1] : f.kind === 'slab' ? [1, 0.62] : [1, 0.86];
+  for (let i = 0; i < n; i++) { const a = i / n * TAU, d = f.r * k * q.rf(0.84, 1), x = Math.cos(a) * d * w, y = Math.sin(a) * d * h; pts.push([f.x + x * ca - y * sa, f.y + x * sa + y * ca]); }
+  return pts;
+}
+const STONES = ['menhir', 'slab', 'boulder'];
+const polyPath = (ctx, p, P) => { ctx.beginPath(); p.forEach(([x, y], k) => k ? ctx.lineTo(x * P, y * P) : ctx.moveTo(x * P, y * P)); ctx.closePath(); };
+// Solan kallioseinän reuna: ääriviiva ja rinneviivat kallion puolelle
+function drawCliffs(ctx, m, P) {
+  const h = 0.25, W = Math.ceil(m.cols / h) + 1, H = Math.ceil(m.rows / h) + 1, v = new Float32Array(W * H), q = makeRng(0x51c1f), edge = new Path2D(), ticks = new Path2D();
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) v[j * W + i] = m.cliff(i * h, j * h);
+  for (let j = 0; j + 1 < H; j++) for (let i = 0; i + 1 < W; i++) {
+    const a = v[j * W + i], b = v[j * W + i + 1], c = v[(j + 1) * W + i + 1], d = v[(j + 1) * W + i], pts = [];
+    if (a * b < 0) pts.push([i + a / (a - b), j]); if (b * c < 0) pts.push([i + 1, j + b / (b - c)]); if (c * d < 0) pts.push([i + d / (d - c), j + 1]); if (d * a < 0) pts.push([i, j + a / (a - d)]);
+    if (pts.length < 2) continue;
+    edge.moveTo(pts[0][0] * h * P, pts[0][1] * h * P); edge.lineTo(pts[1][0] * h * P, pts[1][1] * h * P);
+    const gx = b + c - a - d, gy = c + d - a - b, gl = Math.hypot(gx, gy) || 1, x = (pts[0][0] + pts[1][0]) / 2 * h, y = (pts[0][1] + pts[1][1]) / 2 * h, L = q.rf(0.25, 0.85);
+    ticks.moveTo((x - gx / gl * 0.08) * P, (y - gy / gl * 0.08) * P); ticks.lineTo((x - gx / gl * L) * P, (y - gy / gl * L) * P);
+  }
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineCap = 'round'; ctx.lineWidth = Math.max(1.5, P * 0.09); ctx.stroke(edge); ctx.lineWidth = Math.max(0.7, P * 0.032); ctx.stroke(ticks); ctx.restore();
+}
+function drawStones(ctx, m, P) {
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineJoin = ctx.lineCap = 'round';
+  for (const f of m.features) if (STONES.includes(f.kind)) {
+    const p = stoneShape(f), c = [f.x - f.r * 0.12, f.y - f.r * 0.12]; ctx.fillStyle = '#fff'; polyPath(ctx, p, P); ctx.fill(); ctx.lineWidth = Math.max(1.2, P * (f.kind === 'menhir' ? 0.075 : 0.055)); ctx.stroke();
+    ctx.lineWidth = Math.max(0.6, P * 0.025);
+    if (f.kind === 'slab') { polyPath(ctx, stoneShape(f, 0.72), P); ctx.stroke(); continue; }
+    ctx.beginPath(); for (const k of f.kind === 'menhir' ? [1, 3] : [1, 4, 6]) { ctx.moveTo(p[k][0] * P, p[k][1] * P); ctx.lineTo(c[0] * P, c[1] * P); } ctx.stroke();
+  }
+  ctx.restore();
+}
+// Teltat, vaunut, laatikot, kummut: paikallinen koordinaatisto (etupuoli +x) ja ääriviiva, sama Foundryn seinille
+const propPoint = (f, x, y) => { const c = Math.cos(f.a), s = Math.sin(f.a); return [f.x + x * c - y * s, f.y + x * s + y * c]; };
+function propShape(f) {
+  if (f.kind === 'pavilion') return Array.from({ length: 12 }, (_, k) => { const a = (k + 0.5) / 12 * TAU; return propPoint(f, Math.cos(a) * f.r, Math.sin(a) * f.r); });
+  if (f.kind === 'mound') { const q = makeRng(f.s); return Array.from({ length: 16 }, (_, k) => { const a = (k + 0.5) / 16 * TAU, d = f.r * q.rf(0.92, 1); return propPoint(f, Math.cos(a) * d, Math.sin(a) * d); }); }
+  const w = f.w / 2, h = f.h / 2; return [[w, h], [-w, h], [-w, -h], [w, -h]].map(([x, y]) => propPoint(f, x, y));
+}
+function drawProps(ctx, m, P) {
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineJoin = ctx.lineCap = 'round';
+  const thin = Math.max(0.6, P * 0.028), bold = Math.max(1.2, P * 0.06);
+  for (const f of m.features) if (f.prop) {
+    const at = (x, y) => propPoint(f, x, y).map(v => v * P), line = (...l) => { for (const [a, b, c, d] of l) { ctx.moveTo(...at(a, b)); ctx.lineTo(...at(c, d)); } }, w = f.w / 2, h = f.h / 2, q = makeRng(f.s ^ 0x3d);
+    ctx.fillStyle = '#fff';
+    if (f.kind === 'signpost') {
+      ctx.lineWidth = bold; ctx.beginPath(); for (const a of [0, 1.7, 3.6]) line([0, 0, Math.cos(a) * 0.85, Math.sin(a) * 0.85]); ctx.stroke();
+      ctx.beginPath(); ctx.arc(f.x * P, f.y * P, 0.15 * P, 0, TAU); ctx.fill(); ctx.stroke(); continue;
+    }
+    if (f.kind === 'wagon') { ctx.lineWidth = Math.max(1.4, P * 0.1); ctx.beginPath(); for (const s of f.wreck ? [1] : [-1, 1]) line([w * 0.38, s * (h + 0.12), w * 0.86, s * (h + 0.12)], [-w * 0.86, s * (h + 0.12), -w * 0.38, s * (h + 0.12)]); ctx.stroke(); ctx.lineWidth = bold; ctx.beginPath(); line([w, 0.18, w + 0.7, 0.1], [w, -0.18, w + 0.7, -0.1]); ctx.stroke(); }
+    if (f.kind === 'tent') { ctx.lineWidth = thin; ctx.beginPath(); line([w, h, w + 0.3, h + 0.3], [-w, h, -w - 0.3, h + 0.3], [-w, -h, -w - 0.3, -h - 0.3], [w, -h, w + 0.3, -h - 0.3]); ctx.stroke(); }
+    if (f.kind === 'barricade') {   // ristikkäiset seipäät ja lankku
+      ctx.lineWidth = Math.max(1, P * 0.075); ctx.beginPath(); for (let y = -h + 0.15; y < h; y += 0.42) line([-w - 0.1, y - 0.14, w + 0.22, y + 0.14], [-w - 0.1, y + 0.14, w + 0.22, y - 0.14]); ctx.stroke();
+      polyPath(ctx, [[0.13, h], [-0.13, h], [-0.13, -h], [0.13, -h]].map(([x, y]) => propPoint(f, x, y)), P); ctx.fill(); ctx.lineWidth = thin * 1.4; ctx.stroke(); continue;
+    }
+    if (f.kind === 'catapult') { ctx.lineWidth = Math.max(1.4, P * 0.1); ctx.beginPath(); line([w * 0.45, h + 0.1, w * 0.95, h + 0.1], [w * 0.45, -h - 0.1, w * 0.95, -h - 0.1], [-w * 0.95, h + 0.1, -w * 0.45, h + 0.1], [-w * 0.95, -h - 0.1, -w * 0.45, -h - 0.1]); ctx.stroke(); }
+    polyPath(ctx, propShape(f), P); ctx.fill(); ctx.lineWidth = bold; ctx.stroke(); ctx.lineWidth = thin; ctx.beginPath();
+    if (f.kind === 'tent') { line([-w, 0, w, 0]); for (let k = 1; k < 5; k++) { const x = -w + f.w * k / 5; line([x, h * 0.12, x, h * 0.55], [x, -h * 0.12, x, -h * 0.55]); } line([w, 0, w * 0.72, h * 0.6], [w, 0, w * 0.72, -h * 0.6]); }
+    else if (f.kind === 'pavilion') { for (let k = 0; k < 12; k++) { const a = (k + 0.5) / 12 * TAU; line([0, 0, Math.cos(a) * f.r, Math.sin(a) * f.r]); } }
+    else if (f.kind === 'crate') line([-w, -h, w, h], [-w, h, w, -h]);
+    else if (f.kind === 'catapult') { line([-w, -h * 0.62, w, -h * 0.62], [-w, h * 0.62, w, h * 0.62], [w * 0.3, -h, w * 0.3, h], [w * 0.42, -h, w * 0.42, h]); ctx.stroke(); ctx.lineWidth = bold * 1.6; ctx.beginPath(); line([w * 0.36, 0, -w - 0.25, 0]); ctx.stroke(); ctx.beginPath(); ctx.arc(...at(-w - 0.35, 0), P * 0.24, 0, TAU); ctx.fill(); }
+    else if (f.kind === 'wagon') { if (f.wreck) for (let k = 1; k < 6; k++) line([-w, -h + f.h * k / 6, w, -h + f.h * k / 6]); else for (let k = 1; k < 5; k++) line([-w + f.w * k / 5, -h, -w + f.w * k / 5, h]); }
+    else { for (let k = 0; k < 46; k++) { const a = 0.35 + k / 45 * (TAU - 0.7), l = q.rf(0.12, 0.3); line([Math.cos(a) * f.r * 0.94, Math.sin(a) * f.r * 0.94, Math.cos(a) * f.r * (0.94 - l), Math.sin(a) * f.r * (0.94 - l)]); } }
+    ctx.stroke();
+    if (f.kind === 'pavilion' || f.kind === 'tent') { ctx.fillStyle = INK; polyPath(ctx, (f.kind === 'tent' ? [[w, -0.3], [w, 0.3], [w - 0.5, 0]] : [[w, -0.4], [w, 0.4], [w - 0.7, 0]]).map(([x, y]) => propPoint(f, x, y)), P); ctx.fill(); }
+    if (f.kind === 'mound') { ctx.fillStyle = INK; polyPath(ctx, [[w + 0.05, -0.38], [w + 0.05, 0.38], [w - 0.75, 0.32], [w - 0.75, -0.32]].map(([x, y]) => propPoint(f, x, y)), P); ctx.fill(); ctx.fillStyle = '#fff'; ctx.lineWidth = bold; for (const s of [-1, 1]) { polyPath(ctx, [[w + 0.2, s * 0.38], [w + 0.2, s * 0.75], [w - 0.7, s * 0.68], [w - 0.7, s * 0.34]].map(([x, y]) => propPoint(f, x, y)), P); ctx.fill(); ctx.stroke(); } }
+  }
+  ctx.restore();
+}
+const CANVAS = [[226, 210, 172], [204, 132, 106], [160, 178, 132], [150, 168, 194], [232, 222, 198]];
+function tintProps(x, m, Q, snow) {
+  const sn = c => rgb(snow ? blend(c, [240, 244, 250], 0.5) : c);
+  for (const f of m.features) if (f.prop) {
+    const p = propShape(f); x.fillStyle = 'rgba(40,45,40,0.3)'; polyPath(x, p.map(([a, b]) => [a + 0.18, b + 0.22]), Q); x.fill();
+    if (f.kind === 'mound') { const g = x.createRadialGradient((f.x - f.r * 0.3) * Q, (f.y - f.r * 0.3) * Q, 0, f.x * Q, f.y * Q, f.r * Q); g.addColorStop(0, 'rgba(255,255,235,0.5)'); g.addColorStop(0.65, 'rgba(255,255,235,0.12)'); g.addColorStop(1, 'rgba(30,40,20,0.22)'); x.fillStyle = g; polyPath(x, p, Q); x.fill(); continue; }
+    const cloth = f.kind === 'tent' || f.kind === 'pavilion', c = cloth ? CANVAS[f.s % CANVAS.length] : f.kind === 'wagon' && !f.wreck ? CANVAS[4] : [204, 164, 112];
+    x.fillStyle = sn(c); polyPath(x, p, Q); x.fill();
+    if (f.kind === 'tent') { x.fillStyle = 'rgba(40,30,20,0.16)'; const w = f.w / 2, h = f.h / 2; polyPath(x, [[-w, 0], [w, 0], [w, h], [-w, h]].map(([a, b]) => propPoint(f, a, b)), Q); x.fill(); }
+    if (f.kind === 'pavilion') { x.fillStyle = 'rgba(255,255,255,0.45)'; for (let k = 0; k < 12; k += 2) { polyPath(x, [[f.x, f.y], p[k], p[(k + 1) % 12]], Q); x.fill(); } }
+  }
+}
+// Pensas: matala, tiheä ryteikkö ilman runkoa
+function bushPath(ctx, b, P) {
+  const q = makeRng(b.s), n = 9, ph = q.f() * TAU, pts = []; for (let k = 0; k < n; k++) { const a = ph + k / n * TAU, d = b.r * q.rf(0.72, 0.92); pts.push([(b.x + Math.cos(a) * d) * P, (b.y + Math.sin(a) * d) * P]); }
+  ctx.beginPath(); ctx.moveTo(...pts[0]);
+  for (let k = 0; k < n; k++) { const a = pts[k], c = pts[(k + 1) % n], mx = (a[0] + c[0]) / 2 - b.x * P, my = (a[1] + c[1]) / 2 - b.y * P; ctx.quadraticCurveTo(b.x * P + mx * 1.38, b.y * P + my * 1.38, ...c); }
+  ctx.closePath();
+}
+function drawBushes(ctx, m, P) {
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineCap = ctx.lineJoin = 'round';
+  for (const b of m.bushes) {
+    const q = makeRng(b.s ^ 0x77); bushPath(ctx, b, P); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = Math.max(0.9, P * 0.04); ctx.stroke(); ctx.lineWidth = Math.max(0.6, P * 0.025);
+    ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = q.f() * TAU, d = b.r * q.rf(0.1, 0.6) * P, x = b.x * P + Math.cos(a) * d, y = b.y * P + Math.sin(a) * d, w = 0.11 * P; ctx.moveTo(x - w, y + w * 0.5); ctx.quadraticCurveTo(x - w * 0.5, y - w, x, y + w * 0.2); ctx.quadraticCurveTo(x + w * 0.5, y - w, x + w, y + w * 0.5); } ctx.stroke();
   }
   ctx.restore();
 }
@@ -6473,7 +7013,10 @@ function drawVillageOutdoors(ctx, m, P, mask, rng, pix) {
   ctx.lineWidth = Math.max(1, P * 0.05); ctx.stroke(edges); ctx.fill(gravel);
   if (m.stream) drawStream(ctx, m, P, onGround);
   // Puut: aaltoreunainen latvus, muutama sisäviiva ja runko
+  if (m.cliff) drawCliffs(ctx, m, P);
+  if (m.encounter) { drawStones(ctx, m, P); drawProps(ctx, m, P); if (m.bushes?.length) drawBushes(ctx, m, P); }
   for (const t of m.trees || []) {
+    if (t.look && t.look !== 'broad') { drawTreeLook(ctx, t, P); continue; }
     const tr = makeRng(t.s), nb = tr.ri(7, 10), ph = tr.f() * TAU;
     ctx.beginPath();
     for (let k = 0; k <= 60; k++) {
@@ -6507,7 +7050,7 @@ function drawVillageOutdoors(ctx, m, P, mask, rng, pix) {
 // Talon katto (aumakatto) Foundryn kattotiileksi: olkikattomainen viivoitus, harja ja taitteet.
 // Katto peittää talon seinineen; Foundry häivyttää sen, kun hahmo menee sen alle.
 const ROOF_OV = 0.42;
-function advRoof(cv, b, P, seed, mat) {
+function advRoof(cv, b, P, seed, mat, snow = false) {
   const W = cv.width, H = cv.height, r = roofRect(b), N = makeNoise((seed ^ 0x70f1) >>> 0);
   const hsh = (a, c, k) => { let h = (Math.imul(a, 374761393) + Math.imul(c, 668265263) + Math.imul(k, 1274126177) + seed) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
   const base = mat === 'tile' ? [198, 108, 78] : [214, 180, 116], moss = [150, 160, 96];
@@ -6541,6 +7084,7 @@ function advRoof(cv, b, P, seed, mat) {
       const t = 0.88 + 0.16 * N.v(along * 7, row * 0.7) + 0.06 * (N.fbm(along * 0.4, row * 0.4) - 0.5), mz = Math.max(0, N.fbm(along * 0.35 + 9, row * 0.35 + 3) - 0.58) * 2.2;
       c = [(base[0] + (moss[0] - base[0]) * mz) * t, (base[1] + (moss[1] - base[1]) * mz) * t, (base[2] + (moss[2] - base[2]) * mz) * t];
     }
+    if (snow) { const cover = clamp(0.96 - Math.max(0, N.fbm(gx * 0.9 + 4, gy * 0.9 + 8) - 0.6) * 3 - (row < 0.12 ? 0.35 : 0), 0.45, 0.96); c = blend(c, [242, 246, 252], cover); lit = 0.45 + 0.55 * lit; }
     d[o] = clamp(d[o] * c[0] * lit / 255, 0, 255); d[o + 1] = clamp(d[o + 1] * c[1] * lit / 255, 0, 255); d[o + 2] = clamp(d[o + 2] * c[2] * lit / 255, 0, 255);
   }
   x.putImageData(img, 0, 0); return cv;
@@ -6578,9 +7122,10 @@ function renderRoundRoof(b, P, seed, openings) {
   return cv;
 }
 // adv: 'tile' tai 'thatch' = edistynyt väritys (materiaalin tekstuuri ja lappeiden valo ja varjo)
-function renderRoof(b, P, seed, openings = [], tint = null, adv = null) {
-  if (adv) return advRoof(renderRoof(b, P, seed, openings), b, P, seed, adv);
-  if (tint) return tintCanvas(renderRoof(b, P, seed, openings), tint);
+// snow: talvella lumi peittää katon
+function renderRoof(b, P, seed, openings = [], tint = null, adv = null, snow = false) {
+  if (adv) return advRoof(renderRoof(b, P, seed, openings), b, P, seed, adv, snow);
+  if (tint) return tintCanvas(renderRoof(b, P, seed, openings), snow ? '#e9eef5' : tint);
   if (b.round) return renderRoundRoof(b, P, seed, openings);
   const r = roofRect(b), cv = document.createElement('canvas');
   cv.width = Math.round(r.w * P); cv.height = Math.round(r.h * P);
@@ -6751,6 +7296,7 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
       ctx.fillStyle = INK; ctx.beginPath(); ctx.rect(Math.min(rx0, rx1) * P, (S.cy - 0.17) * P, Math.abs(rx1 - rx0) * P, P * 0.34); ctx.fill();
     }
   }
+  if (m.scatter?.length) drawScatter(ctx, m, P);
   if (m.roads) drawVillageOutdoors(ctx, m, P, mask, rng, pix);
   // Tie: kaksi hieman mutkittelevaa reunaviivaa ja harvaa sorapisteitystä
   if (rd) {
@@ -6825,7 +7371,7 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
     ctx.restore();
   }
   // Tulisijat, soihdut, kaivot
-  for (const f of m.features) {
+  for (const f of [...m.features, ...(m.glow || []).filter(l => l.kind === 'lantern')]) {
     if (f.kind === 'hearth') {
       ctx.save(); ctx.translate(f.x * P, f.y * P); ctx.rotate(Math.atan2(f.nx, -f.ny));
       const L = P * 0.9, D = P * 0.5;
@@ -7075,7 +7621,10 @@ function renderLayers(m, opt, P, cv, ctx, noise, rng, mask, dB, dC, pix, dnAt) {
   if (m.attic) drawAtticSlopes(ctx, m, P);
   if (m.furniture?.length) drawFurniture(ctx, m, P, colorMode(opt) === 'advanced');
   ctx.lineJoin = 'round';
+  if (m.scorch?.length || m.growth?.length) drawScars(ctx, m, P);
+  if (!m.encounter && m.features.some(f => f.prop)) drawProps(ctx, m, P);
   for (const rb of m.rubble) {
+    if (m.ship) { drawSplinters(ctx, rb, P, (u, v) => maskWalkable(mask[pix(u, v)])); continue; }
     const rr = makeRng(rb.seed);
     for (let n = 0; n < rb.n; n++) {
       const ang = rr.f() * TAU, dist = Math.sqrt(rr.f()) * rb.r, sz = rr.rf(0.1, 0.24), verts = rr.ri(5, 7), rot = rr.f() * TAU;
@@ -7158,7 +7707,55 @@ const PAL = {
 };
 const TINT_OF = { plank: 'plank', brick: 'brick', flag: 'stone', diamond: 'tile' };
 const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+// Maan sävyt vuodenajan ja maaston mukaan; kesä ja vihreä maa = perusvärit
+const blend = (a, b, t) => a.map((v, k) => v + (b[k] - v) * t);
+const LAND_TONES = {
+  marsh: { grass: [152, 172, 116], dry: [172, 162, 110], dirt: [182, 160, 120], dirtEdge: [150, 134, 98], stream: [128, 158, 148], crop: [150, 172, 98] },
+  mountain: { grass: [184, 190, 154], dry: [202, 194, 176], dirt: [204, 192, 170], dirtEdge: [176, 164, 142], stream: [128, 184, 208] },
+  desert: { rock: [232, 176, 118], grass: [236, 212, 158], dry: [244, 226, 180], dirt: [220, 190, 140], dirtEdge: [206, 176, 124], cobble: [214, 198, 168], stream: [112, 184, 196], plowed: [204, 168, 118] },
+};
+function landTones(base, land) {
+  if (!land) return base;
+  const A = { ...base, ...(LAND_TONES[land.terrain] ?? {}) }, to = (key, col, t) => { A[key] = blend(A[key], col, t); };
+  if (land.terrain !== 'desert') {
+    if (land.season === 'autumn') { to('grass', [206, 190, 104], 0.7); to('dry', [220, 178, 104], 0.7); to('crop', A.plowed, 0.7); to('wheat', [214, 190, 130], 0.6); }
+    if (land.season === 'spring') { to('grass', [166, 212, 122], 0.7); to('dry', [200, 220, 142], 0.7); to('wheat', [170, 204, 110], 0.7); to('plowed', [158, 122, 88], 0.4); }
+    if (land.season === 'winter') { const s = land.terrain === 'mountain' ? 0.82 : land.terrain === 'marsh' ? 0.75 : 0.92;
+      to('grass', [244, 248, 253], s); to('dry', [228, 236, 246], s); for (const k of ['wheat', 'crop', 'plowed']) to(k, [236, 240, 246], 0.82); to('dirt', [226, 224, 222], 0.7); to('dirtEdge', [216, 220, 228], 0.8); to('cobble', [222, 224, 230], 0.6); to('stream', [186, 214, 232], 0.6); }
+  }
+  return A;
+}
+// Puun latvuksen vaalea ja tumma sävy
+function treeTones(t, land, h) {
+  if (!land) return h < 0.5 ? [[200, 226, 150], [98, 140, 82]] : [[214, 222, 140], [118, 138, 72]];
+  const snow = land.season === 'winter' && land.terrain !== 'desert';
+  if (t.look === 'fir') return snow ? [[250, 252, 255], [122, 154, 146]] : [[152, 188, 142], [62, 104, 84]];
+  if (t.look === 'palm') return [[190, 214, 130], [96, 142, 78]];
+  if (land.season === 'autumn') return [[[246, 206, 108], [202, 132, 52]], [[240, 164, 96], [182, 84, 48]], [[232, 214, 120], [170, 140, 58]], [[222, 122, 92], [150, 58, 44]]][Math.floor(h * 4) % 4];
+  if (land.season === 'spring') return h < 0.3 ? [[232, 240, 160], [158, 184, 88]] : [[218, 240, 158], [124, 172, 92]];
+  return land.terrain === 'marsh' ? [[180, 200, 138], [90, 116, 74]] : h < 0.5 ? [[200, 226, 150], [98, 140, 82]] : [[214, 222, 140], [118, 138, 72]];
+}
+const SCATTER_TONE = { rock: [206, 202, 194], reed: [178, 180, 116], cactus: [156, 192, 122], dune: [228, 198, 142] };
+function tintScatter(x, m, Q, water, snow) {
+  if (m.encounter) tintProps(x, m, Q, snow);
+  for (const f of m.features) if (STONES.includes(f.kind)) { x.fillStyle = 'rgba(40,45,55,0.3)'; x.beginPath(); x.ellipse((f.x + f.r * 0.3) * Q, (f.y + f.r * 0.35) * Q, f.r * Q, f.r * 0.9 * Q, 0, 0, TAU); x.fill(); x.fillStyle = rgb(snow ? [226, 231, 238] : f.kind === 'boulder' ? [200, 196, 188] : [186, 188, 190]); polyPath(x, stoneShape(f), Q); x.fill(); }
+  for (const b of m.bushes ?? []) { const [lt, dk] = snow ? [[240, 244, 248], [186, 198, 196]] : m.land?.terrain === 'desert' ? [[206, 200, 134], [150, 142, 84]] : treeTones({}, m.land, Math.abs(Math.sin(b.x * 57.3 + b.y * 31.1))); x.fillStyle = 'rgba(30,50,25,0.25)'; x.beginPath(); x.ellipse((b.x + b.r * 0.2) * Q, (b.y + b.r * 0.25) * Q, b.r * Q, b.r * 0.9 * Q, 0, 0, TAU); x.fill(); x.fillStyle = rgb(blend(lt, dk, 0.55)); bushPath(x, b, Q); x.fill(); }
+  for (const q of m.scatter ?? []) {
+    if (q.kind === 'dune') continue;
+    x.fillStyle = rgb(q.kind === 'pool' ? water : snow && q.kind === 'rock' ? [232, 236, 242] : SCATTER_TONE[q.kind]);
+    if (q.kind === 'pool' || q.kind === 'rock') scatterPath(x, q, Q); else { x.beginPath(); x.arc(q.x * Q, q.y * Q, q.r * Q, 0, TAU); }
+    x.fill();
+  }
+}
+const snowy = m => m.land?.season === 'winter' && m.land.terrain !== 'desert';
+const PAL_BASE = PAL;
+function landPal(land) {
+  if (!land) return PAL_BASE;
+  const T = landTones({ grass: PAL_BASE.ground, dry: PAL_BASE.ground, dirt: PAL_BASE.road, dirtEdge: PAL_BASE.road, cobble: PAL_BASE.road, wheat: PAL_BASE.field, crop: PAL_BASE.field, plowed: PAL_BASE.field, stream: PAL_BASE.water }, land);
+  return { ...PAL_BASE, ground: blend(T.grass, [255, 255, 255], 0.2), airGround: blend(T.grass, [255, 255, 255], 0.6), road: blend(T.dirt, [255, 255, 255], 0.15), field: T.wheat, stream: T.stream, ...(land.terrain === 'desert' ? { rock: [236, 196, 146] } : {}) };
+}
 function colorize(ctx, m, opt, P, mask, pix) {
+  const PAL = landPal(m.land);
   const C = m.cols, R = m.rows, W = C * P, H = R * P;
   const tc = document.createElement('canvas'); tc.width = W; tc.height = H;
   const tx = tc.getContext('2d'), img = tx.createImageData(W, H), d = img.data;
@@ -7193,18 +7790,23 @@ function colorize(ctx, m, opt, P, mask, pix) {
   // Maan päällä: tiet ja tori, pellot, puro, puut, kauppakojujen katokset (vain maan kohdalle)
   const ground = document.createElement('canvas'); ground.width = W; ground.height = H;
   const gx = ground.getContext('2d'); gx.lineCap = 'round'; gx.lineJoin = 'round';
-  if (m.stream) { gx.strokeStyle = rgb(PAL.water); gx.lineWidth = m.stream.hw * 2 * P; gx.beginPath(); m.stream.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
+  if (m.stream) { gx.strokeStyle = rgb(PAL.stream ?? PAL.water); gx.lineWidth = m.stream.hw * 2 * P; gx.beginPath(); m.stream.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
   for (const r of m.roads || []) { gx.strokeStyle = rgb(PAL.road); gx.lineWidth = r.hw * 2 * P; gx.beginPath(); r.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
+  if (m.ford) { gx.strokeStyle = rgb(blend(PAL.stream ?? PAL.water, PAL.road, 0.3)); gx.lineWidth = m.stream.hw * 2 * P; gx.beginPath(); m.stream.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
   if (m.road) { const rd = m.road, L = Math.hypot(C, R) * 2; gx.strokeStyle = rgb(PAL.road); gx.lineWidth = rd.hw * 2 * P; gx.lineCap = 'butt'; gx.beginPath(); gx.moveTo(rd.x * P, rd.y * P); gx.lineTo((rd.x + rd.dx * L) * P, (rd.y + rd.dy * L) * P); gx.stroke(); gx.lineCap = 'round'; }
   gx.fillStyle = rgb(PAL.field); for (const f of m.fields || []) if (!f.orchard) gx.fillRect(f.x * P, f.y * P, f.w * P, f.h * P);
-  gx.fillStyle = rgb(PAL.tree); for (const t of m.trees || []) { gx.beginPath(); gx.arc(t.x * P, t.y * P, t.r * 0.95 * P, 0, TAU); gx.fill(); }
+  tintScatter(gx, m, P, PAL.water, snowy(m));
+  gx.fillStyle = rgb(PAL.tree); for (const t of m.trees || []) {
+    if (t.look === 'bare') continue;
+    if (m.land) { const [a, b] = treeTones(t, m.land, Math.abs(Math.sin(t.x * 91.7 + t.y * 47.3))); gx.fillStyle = rgb(blend(a, b, 0.3)); }
+    if (t.look === 'fir') firPath(gx, t, P); else if (t.look === 'palm') palmPath(gx, t, P); else { gx.beginPath(); gx.arc(t.x * P, t.y * P, t.r * 0.95 * P, 0, TAU); } gx.fill(); }
   let k = 0; for (const f of m.features) if (f.kind === 'stall') { gx.fillStyle = PAL.awning[k++ % 3]; gx.fillRect((f.x - f.w / 2) * P, (f.y - f.h / 2) * P, f.w * P, f.h * P); }
   // Rajataan maahan: kerrotaan maski (maan kohdalla läpinäkymätön)
   const gm = gx.getImageData(0, 0, W, H), gd = gm.data;
   for (let q = 0; q < W * H; q++) if (mask[q] !== M_GROUND) gd[q * 4 + 3] = 0;
   gx.putImageData(gm, 0, 0);
   tx.drawImage(ground, 0, 0);
-  tintBridges(tx, m, P);
+  tintBridges(tx, m, P); tintScars(tx, m, P);
   ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(tc, 0, 0); ctx.restore();
 }
 // Katon sävytys (olki tai tiili)
@@ -7237,7 +7839,9 @@ const ADV = {
   dirt: [214, 190, 146], dirtEdge: [186, 160, 118], cobble: [200, 192, 176], shallow: [150, 208, 210], deep: [62, 112, 166], foam: [236, 246, 246],
   wheat: [230, 204, 112], crop: [164, 192, 98], plowed: [178, 142, 104], stream: [118, 178, 204],
 };
+const ADV_BASE = ADV;
 function colorizeAdv(ctx, m, opt, P, maskP) {
+  const ADV = landTones(ADV_BASE, m.land);
   const C = m.cols, R = m.rows, Q = Math.min(P, 28), W = C * Q, H = R * Q, NP = W * H;
   const mask = Q === P ? maskP : buildMask(m, opt, Q);
   const N = makeNoise((opt.seed ^ 0xc0107) >>> 0), sd = opt.seed | 0;
@@ -7287,8 +7891,8 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   const blockAt = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return false; const c = cls[y * W + x]; return c === 6 || (c === 1); };
   // Valot: leviävät käveltäviä ruutuja pitkin (eivät seinien läpi)
   const light = new Float32Array(NP), g = m.grid;
-  const RAD = { lantern: 3.6, torch: 3.2, hearth: 5, firepit: 5, campfire: 5.5, bonfire: 6, beacon: 6, brazier: 4 };
-  for (const L of m.lights || []) {
+  const RAD = { window: 2.2, candle: 2.2, lantern: 3.6, torch: 3.2, hearth: 5, firepit: 5, campfire: 5.5, bonfire: 6, beacon: 6, brazier: 4 };
+  for (const L of [...(m.lights || []), ...(m.glow || [])]) {
     const r = RAD[L.kind] || 3.5, i0 = clamp(Math.floor(L.x), 0, C - 1), j0 = clamp(Math.floor(L.y), 0, R - 1);
     const reach = new Map(); const qu = [[i0, j0, 0]]; reach.set(j0 * C + i0, 0);
     while (qu.length) { const [i, j, s] = qu.shift(); if (s >= r + 1) continue;
@@ -7301,7 +7905,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
       const w = 1 - d / r; light[py * W + px] += w * w;
     }
   }
-  const lit = (m.lights || []).length > 0, dark = (opt.darkness ?? 0) >= 1;
+  const lit = (m.lights || []).length + (m.glow || []).length > 0, dark = (opt.darkness ?? 0) >= 1;
   const AMB = dark ? [0.86, 0.87, 0.93] : opt.darkness ? [0.93, 0.9, 0.93] : [0.95, 0.95, 0.98], WARM = [1.07, 0.98, 0.8];
   const tc = document.createElement('canvas'); tc.width = W; tc.height = H;
   const tx = tc.getContext('2d'), img = tx.createImageData(W, H), d = img.data;
@@ -7375,13 +7979,17 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   // Puut ja kauppakojujen katokset maan päälle
   const ov = document.createElement('canvas'); ov.width = W; ov.height = H;
   const ox = ov.getContext('2d');
-  for (const t of m.trees || []) { ox.fillStyle = 'rgba(30,50,25,0.32)'; ox.beginPath(); ox.ellipse((t.x + t.r * 0.35) * Q, (t.y + t.r * 0.4) * Q, t.r * 1.0 * Q, t.r * 0.9 * Q, 0, 0, TAU); ox.fill(); }
+  tintScatter(ox, m, Q, m.land?.terrain === 'marsh' ? landTones(ADV_BASE, m.land).stream : ADV.stream, snowy(m));
+  // Syksyllä lehtiä puiden alla
+  if (m.land?.season === 'autumn' && m.land.terrain !== 'desert') for (const t of m.trees || []) { if (t.look === 'fir') continue; for (let q = 0; q < 14; q++) { const a = hsh(q, Math.round(t.x * 10), 51) * TAU, dd = t.r * (0.95 + 0.75 * hsh(q, Math.round(t.y * 10), 52)); ox.fillStyle = ['#d98c3a', '#c4573a', '#d9b24a'][q % 3]; ox.beginPath(); ox.arc((t.x + Math.cos(a) * dd) * Q, (t.y + Math.sin(a) * dd) * Q, Math.max(0.7, Q * 0.055), 0, TAU); ox.fill(); } }
+  for (const t of m.trees || []) { if (t.look === 'bare') continue; ox.fillStyle = m.land?.season === 'winter' ? 'rgba(70,90,120,0.28)' : 'rgba(30,50,25,0.32)'; ox.beginPath(); ox.ellipse((t.x + t.r * 0.35) * Q, (t.y + t.r * 0.4) * Q, t.r * 1.0 * Q, t.r * 0.9 * Q, 0, 0, TAU); ox.fill(); }
   for (const t of m.trees || []) {
     const h = hsh(Math.round(t.x * 10), Math.round(t.y * 10), 41), x = t.x * Q, y = t.y * Q, rr = t.r * 0.97 * Q;
     const gr = ox.createRadialGradient(x - rr * 0.35, y - rr * 0.35, rr * 0.1, x, y, rr);
-    const lt = h < 0.5 ? [200, 226, 150] : [214, 222, 140], dk = h < 0.5 ? [98, 140, 82] : [118, 138, 72];
-    gr.addColorStop(0, rgb(lt)); gr.addColorStop(1, rgb(dk)); ox.fillStyle = gr; ox.beginPath(); ox.arc(x, y, rr, 0, TAU); ox.fill();
-    if (t.fruit) { ox.fillStyle = h < 0.5 ? '#c8483a' : '#e0a030'; for (let q = 0; q < 5; q++) { const a = hsh(q, Math.round(t.x * 10), 43) * TAU, dd = rr * (0.25 + 0.5 * hsh(q, Math.round(t.y * 10), 44)); ox.beginPath(); ox.arc(x + Math.cos(a) * dd, y + Math.sin(a) * dd, Math.max(1, rr * 0.1), 0, TAU); ox.fill(); } }
+    if (t.look === 'bare') continue;
+    const [lt, dk] = treeTones(t, m.land, h);
+    gr.addColorStop(0, rgb(lt)); gr.addColorStop(1, rgb(dk)); ox.fillStyle = gr; if (t.look === 'fir') firPath(ox, t, Q); else if (t.look === 'palm') palmPath(ox, t, Q); else { ox.beginPath(); ox.arc(x, y, rr, 0, TAU); } ox.fill();
+    if (t.fruit && t.look !== 'palm' && m.land?.season !== 'spring') { ox.fillStyle = h < 0.5 ? '#c8483a' : '#e0a030'; for (let q = 0; q < 5; q++) { const a = hsh(q, Math.round(t.x * 10), 43) * TAU, dd = rr * (0.25 + 0.5 * hsh(q, Math.round(t.y * 10), 44)); ox.beginPath(); ox.arc(x + Math.cos(a) * dd, y + Math.sin(a) * dd, Math.max(1, rr * 0.1), 0, TAU); ox.fill(); } }
   }
   let k = 0;
   for (const f of m.features) if (f.kind === 'stall') {
@@ -7394,7 +8002,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   for (let q = 0; q < NP; q++) if (cls[q] !== 4) od[q * 4 + 3] = 0;
   ox.putImageData(om, 0, 0);
   tx.drawImage(ov, 0, 0);
-  tintBridges(tx, m, Q);
+  tintBridges(tx, m, Q); tintScars(tx, m, Q);
   ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(tc, 0, 0, C * P, R * P); ctx.restore();
 }
@@ -7634,6 +8242,8 @@ const WALL_TYPES = {
   window: { move: 20, sight: SENSE.PROXIMITY, light: SENSE.PROXIMITY, sound: SENSE.NORMAL, door: DOOR.NONE },
   // Laivan kaide: estää liikkumisen, ei näkyvyyttä, valoa eikä ääntä
   rail:   { move: 20, sight: SENSE.NONE, light: SENSE.NONE, sound: SENSE.NONE, door: DOOR.NONE },
+  // Pensas: läpi voi kulkea ja sisältä näkee ulos, mutta sen toiselle puolelle ei näe
+  bush:   { move: 0, sight: SENSE.LIMITED, light: SENSE.NONE, sound: SENSE.NONE, door: DOOR.NONE },
 };
 
 function dpSimplify(pts, tol) {
@@ -7717,6 +8327,16 @@ function foundryGeometryLocal(m, opt, P) {
     const r = trunkR(t);
     for (let k = 0; k < 6; k++) { const a0 = (k + 0.5) / 6 * TAU, a1 = (k + 1.5) / 6 * TAU; push('wall', (t.x + Math.cos(a0) * r) * P, (t.y + Math.sin(a0) * r) * P, (t.x + Math.cos(a1) * r) * P, (t.y + Math.sin(a1) * r) * P, true); }
   }
+  // Kivet: pystykivi peittää myös näkyvyyden, lohkareen ja alttarikiven yli näkee
+  const ringOf = (type, p) => p.forEach(([x, y], k) => { const [a, b] = p[(k + 1) % p.length]; push(type, x * P, y * P, a * P, b * P, true); });
+  for (const f of m.features) if (STONES.includes(f.kind)) ringOf(f.kind === 'menhir' ? 'wall' : 'rail', stoneShape(f));
+  // Teltan suu on auki; vaunut peittävät näkyvyyden, laatikoiden yli näkee; kummun yli voi kulkea, mutta sen taakse ei näe
+  for (const f of m.features) if (f.prop && f.kind !== 'signpost') {
+    const p = propShape(f), n = p.length;
+    if (f.kind === 'tent' || f.kind === 'pavilion') p.forEach(([x, y], k) => { if (k === n - 1) return; const [a, b] = p[k + 1]; push('wall', x * P, y * P, a * P, b * P, true); });
+    else ringOf(f.kind === 'mound' ? 'bush' : ['crate', 'barricade', 'catapult'].includes(f.kind) ? 'rail' : 'wall', p);
+  }
+  if (opt.treeWalls !== false) for (const b of m.bushes || []) ringOf('bush', Array.from({ length: 6 }, (_, k) => [b.x + Math.cos(k / 6 * TAU) * b.r * 0.85, b.y + Math.sin(k / 6 * TAU) * b.r * 0.85]));
   for (const o of m.openings) {
     if (o.kind === 'door' && o.broken) continue;
     const tx = -o.ny, ty = o.nx, hw = o.hw + 0.06;
@@ -7775,9 +8395,10 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
       behaviors: [{ name: N.waterBehavior, type: 'modifyMovementCost', system: { difficulties: { walk: 2 } } }], flags: GEN });
   });
   // Valot (linnoitus jne.): luodaan vain, jos asetus on päällä; "päällä oletuksena" = ei sammutettu (hidden).
-  const lights = design.lights === false ? [] : floors.flatMap((f, i) => (f.m.lights || []).map(l => ({
+  const lights = design.lights === false ? [] : floors.flatMap((f, i) => allLights(f.m, f.opt).map(l => ({
     x: Math.round(l.x * P), y: Math.round(l.y * P), elevation: levels[i].elevation.bottom, levels: [ids[i]],
-    walls: true, hidden: design.lightsOn === false, config: lightConfig(l.kind, dist), flags: GEN,
+    walls: true, hidden: design.lightsOn === false || !!l.off, config: lightConfig(l.kind, units), flags: GEN,
+    ...(l.kind === 'window' ? { rotation: (Math.round(Math.atan2(l.ny, l.nx) * 180 / Math.PI) + 270) % 360 } : {}),   // 0 = etelään
   })));
   const tiles = floors.flatMap((f, i) => roofed(f) ? (f.roofs || []).filter(r => !r.none).map(r => ({
     texture: { src: r.src, anchorX: 0.5, anchorY: 0.5, fit: 'fill', alphaThreshold: 0.75 },
@@ -7798,21 +8419,24 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
   };
 }
 
-// Valojen asetukset; säteet ruutuina, muunnetaan scenen mittayksikköön.
-function lightConfig(kind, dist) {
+// Valojen asetukset; säteet jalkoina (kirkas / himmeä), metreissä 5 jalkaa = 1,5 m.
+function lightConfig(kind, units) {
   const L = {
-    torch:  { bright: 2, dim: 6, color: '#ffa04a', alpha: 0.35, animation: { type: 'torch', speed: 3, intensity: 3 } },
-    lantern: { bright: 2, dim: 6, color: '#ffc46a', alpha: 0.3, animation: { type: 'torch', speed: 2, intensity: 1 } },
-    hearth: { bright: 3.5, dim: 9, color: '#ff8a30', alpha: 0.4, animation: { type: 'flame', speed: 2, intensity: 3 } },
-    bonfire: { bright: 4.5, dim: 13, color: '#ff8a30', alpha: 0.45, animation: { type: 'flame', speed: 3, intensity: 4 } },
-  }[kind] ?? { bright: 2.5, dim: 6, color: '#ffb060', alpha: 0.35, animation: { type: null } };
-  return { ...L, attenuation: 1, bright: L.bright * dist, dim: L.dim * dist };
+    candle: { bright: 5, dim: 10, color: '#ffb45e', alpha: 0.3, animation: { type: null } },
+    window: { bright: 5, dim: 10, angle: 110, color: '#ffbe6a', alpha: 0.35, animation: { type: null } },
+    torch:  { bright: 20, dim: 40, color: '#ffa04a', alpha: 0.35, animation: { type: 'torch', speed: 3, intensity: 3 } },
+    lantern: { bright: 25, dim: 50, color: '#ffc46a', alpha: 0.3, animation: { type: 'torch', speed: 2, intensity: 1 } },
+    hearth: { bright: 20, dim: 45, color: '#ff8a30', alpha: 0.4, animation: { type: 'flame', speed: 2, intensity: 3 } },
+    bonfire: { bright: 30, dim: 65, color: '#ff8a30', alpha: 0.45, animation: { type: 'flame', speed: 3, intensity: 4 } },
+  }[kind] ?? { bright: 20, dim: 40, color: '#ffb060', alpha: 0.35, animation: { type: null } };
+  const u = units === 'm' ? 0.3 : 1, r = v => Math.round(v * u * 10) / 10;
+  return { ...L, attenuation: 1, bright: r(L.bright), dim: r(L.dim) };
 }
 
 // Esikatselun päälle: punainen = seinä, sininen = ovi, violetti = salaovi, turkoosi = ikkuna, keltainen = valo.
 function drawFoundryOverlay(ctx, m, opt, P) {
   const walls = foundryGeometry(m, opt, P);
-  const col = { wall: '#e0262b', door: '#1f6fe0', secret: '#9b30d9', window: '#13a89e', rail: '#e08a26' };
+  const col = { wall: '#e0262b', door: '#1f6fe0', secret: '#9b30d9', window: '#13a89e', rail: '#e08a26', bush: '#5a9e2f' };
   ctx.save(); ctx.lineCap = 'round';
   for (const w of walls) {
     ctx.strokeStyle = col[w.type]; ctx.lineWidth = w.type === 'wall' || w.type === 'rail' ? Math.max(1.5, P * 0.07) : Math.max(3, P * 0.16);
@@ -7820,14 +8444,16 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   }
   ctx.fillStyle = '#e0262b';
   for (const w of walls) if (w.type === 'wall' || w.type === 'rail') { ctx.fillRect(w.c[0] - 1.5, w.c[1] - 1.5, 3, 3); }
-  if (opt.lights !== false) for (const l of m.lights || []) {
-    const c = lightConfig(l.kind, 1);
-    ctx.fillStyle = 'rgba(255,190,40,0.18)'; ctx.beginPath(); ctx.arc(l.x * P, l.y * P, c.dim * P, 0, TAU); ctx.fill();
+  const [sq, un] = SCALES[opt.scale] ?? SCALES['5ft'];
+  if (opt.lights !== false) for (const l of allLights(m, opt)) {
+    if (l.off) continue;
+    const r = lightConfig(l.kind, un).bright / sq * P, a = l.kind === 'window' ? Math.atan2(l.ny, l.nx) : 0, w = l.kind === 'window' ? 55 * Math.PI / 180 : Math.PI;
+    ctx.fillStyle = 'rgba(255,190,40,0.18)'; ctx.beginPath(); if (l.kind === 'window') ctx.moveTo(l.x * P, l.y * P); ctx.arc(l.x * P, l.y * P, r, a - w, a + w); ctx.fill();
     ctx.fillStyle = '#f0a000'; ctx.beginPath(); ctx.arc(l.x * P, l.y * P, Math.max(3, P * 0.18), 0, TAU); ctx.fill();
   }
   ctx.restore();
   return walls;
 }
 
-export { TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };
