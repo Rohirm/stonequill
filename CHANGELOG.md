@@ -26,7 +26,7 @@ Right-click a scene and choose **Event…** to change a map in the middle of the
 ### Fixes
 
 - **Secret doors inside buildings**, for example in towers, showed as gaps in the map picture, so players could see them.
-- The line under the preview showed an error on almost every map type.
+- The line under the preview showed the error "allLights is not defined" on almost every map type. Maps were drawn correctly.
 
 ### When you update a scene made with an earlier version
 
