@@ -71,4 +71,5 @@
 .stonequill .sq-pad button { flex: 0 0 auto; width: auto; min-width: 26px; height: 26px; min-height: 0; padding: 0 8px; color: inherit; font-size: inherit; }
 .stonequill .sq-pad button.active { outline: 2px solid var(--color-warm-2, #ee9b3a); font-weight: bold; }
 .stonequill .sq-pad select { flex: 0 0 auto; width: auto; height: 26px; padding: 0 4px; font-size: inherit; }
+.stonequill .sq-pad [hidden] { display: none; }
 .stonequill .sq-pad-hint { flex: 1 1 100%; opacity: .85; }

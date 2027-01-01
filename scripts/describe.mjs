@@ -50,7 +50,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
   // Kaikki kulkuaukot kahden paikan välillä: { a, b (ruudut), dx, dy, kind }
   const links = [];
   for (const d of C0.doors) links.push({ a: [d.rx + 0.5, d.ry + 0.5], b: [d.rx + d.dx + 0.5, d.ry + d.dy + 0.5], dx: d.dx, dy: d.dy, kind: d.grate && d.type === 'door' ? 'grate' : d.type, locked: d.locked });
-  for (const o of C0.openings ?? []) { const q = o.hd + 0.55; links.push({ a: [o.x - o.nx * q, o.y - o.ny * q], b: [o.x + o.nx * q, o.y + o.ny * q], dx: o.nx, dy: o.ny, kind: o.kind === 'door' && o.broken ? 'broken' : o.grate ? (o.kind === 'gate' ? 'portcullis' : 'grate') : o.kind }); }
+  for (const o of C0.openings ?? []) { const q = o.hd + 0.55; links.push({ a: [o.x - o.nx * q, o.y - o.ny * q], b: [o.x + o.nx * q, o.y + o.ny * q], dx: o.nx, dy: o.ny, kind: o.kind === 'door' && o.broken ? 'broken' : o.gone ? 'open' : o.secret ? 'secret' : o.grate ? (o.kind === 'gate' ? 'portcullis' : 'grate') : o.kind, locked: o.locked }); }
   const stairName = s => { const lv = levelOf(design, index) + (s.goes === 'up' ? 1 : -1), to = s.goes ? design.floors.findIndex((_, j) => levelOf(design, j) === lv) : -1;
     return to >= 0 ? D(s.goes === 'up' ? 'stairsUp' : 'stairsDown', { floor: esc(levelName(to)) }) : D(!s.goes ? 'stairs' : s.goes === 'down' ? 'stairsNoDown' : ['dungeon', 'cave', 'mixed', 'sewer', 'mine'].includes(opt.type) ? 'stairsOut' : 'stairsNoUp'); };
   const stairRooms = s => { const ids = new Set(); for (let j = Math.floor(s.y); j < s.y + s.h; j++) for (let i = Math.floor(s.x); i < s.x + s.w; i++) { const id = roomAt(i, j); if (id >= 0) ids.add(id); } return ids; };
@@ -219,10 +219,10 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     if (C0.stairs.length) rows.push(row('stairsHead', [...new Set(C0.stairs.map(stairName))].map(n => `${n} (${[...new Set(C0.stairs.filter(s => stairName(s) === n).map(at))].join(', ')})`).join('; ')));
     const sec = links.filter(q => q.kind === 'secret').map(q => `${placeName(...q.a)} ↔ ${placeName(...q.b)}`);
     if (sec.length) rows.push(row('secret', [...new Set(sec)].map(e => { const k = sec.filter(q => q === e).length; return k > 1 ? `${e} (×${k})` : e; }).join('; ')));
+    // Numeroitu huone riittää; huoneen omalla sivulla näkyy, mikä ovista on lukossa
+    const shut = [...new Set(links.filter(q => q.locked).map(q => { const nr = [q.a, q.b].filter(p => labelOf.has(roomAt(...p))); return nr.length === 1 ? placeName(...nr[0]) : `${placeName(...q.a)} ↔ ${placeName(...q.b)}`; }))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (shut.length) rows.push(row('locks', shut.join(', ')));
     if (hid) {
-      // Numeroitu huone riittää; huoneen omalla sivulla näkyy, mikä ovista on lukossa
-      const shut = [...new Set(links.filter(q => q.locked).map(q => { const nr = [q.a, q.b].filter(p => labelOf.has(roomAt(...p))); return nr.length === 1 ? placeName(...nr[0]) : `${placeName(...q.a)} ↔ ${placeName(...q.b)}`; }))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-      if (shut.length) rows.push(row('locks', shut.join(', ')));
       if (shut.length && hid.keys >= 0) rows.push(row('keys', labelNo(hid.keys)));
       if (hid.treasure.length) rows.push(row('treasure', hid.treasure.map((t, n) => [t.near, `${t.near < 0 ? cap(inWild(t)) : labelNo(t.near)}: ${loot[n].charAt(0).toLowerCase() + loot[n].slice(1)}`]).sort((a, b) => a[0] - b[0]).map(a => a[1]).join('; ')));
       hid.traps.forEach((t, n) => {

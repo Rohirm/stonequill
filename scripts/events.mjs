@@ -1,11 +1,11 @@
-// Tapahtumat: tulipalo, tulva tai sortuma valmiin scenen päälle kesken pelin.
+// Tapahtumat: tulipalo, savu, tulva, sortuma, seinän murtuminen tai lattian pettäminen valmiin scenen päälle kesken pelin.
 // Tapahtuma on oma läpinäkyvä kuvansa (tiili) kerroksen päällä, omine alueineen, valoineen ja seinineen. Kartan kuvaan, tokeneihin,
 // oviin ja muistiinpanoihin ei kosketa, joten tapahtuman voi pahentaa, laannuttaa tai perua milloin vain.
 import { eventGround, makeRng, makeNoise, buildMap, render, floorOptions, lightConfig, SCALES, mainIndex } from './generator.mjs';
 const ID = 'stonequill', INK = '#1a1816', TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export const EVENTS = ['fire', 'flood', 'collapse'];
+export const EVENTS = ['fire', 'smoke', 'flood', 'collapse', 'breach', 'fall'], FADES = ['fire', 'smoke', 'flood'];   // FADES: tapahtuma voi laantua, ja jäljet jäävät
 const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]], D8 = [...D4, [1, 1], [1, -1], [-1, 1], [-1, -1]];
-const RADIUS = { fire: [2.6, 5.5, 10], collapse: [2.2, 3.8, 6] }, BURNT = [0, 0.42, 0.58], CORE = [1.1, 2.1, 3.6], FLOOD = [0.18, 0.5, 1];
+const RADIUS = { fire: [2.6, 5.5, 10], collapse: [2.2, 3.8, 6], smoke: [3.2, 6.5, 11], fall: [1.7, 2.3, 3.5] }, HOLE = [0, 1.25, 2.4], GAP = [0.14, 0.6, 1.55], BURNT = [0, 0.42, 0.58], CORE = [1.1, 2.1, 3.6], FLOOD = [0.18, 0.5, 1];
 
 /** Lähin lattiaruutu pisteelle (ruutuina) tai null, jos lähellä ei ole lattiaa. */
 export function nearestOpen(g, x, y, reach = 3, no = null) {
@@ -28,9 +28,70 @@ function components(g, pass) {
   return comp;
 }
 
-/** Mihin tapahtuma ulottuu. q = { kind, stage 1–3, over, x, y, seed }; keep = ruudut, joiden päälle ei saa sortua mitään (tokenit). */
-export function eventPlan(g, q, keep = new Set()) {
-  const { C, R, open } = g, kind = q.kind, st = clamp(q.stage || 1, 1, 3) - 1, start = kind === 'flood' ? nearestOpen(g, q.x + 0.5, q.y + 0.5, 30, g.afloat) : nearestOpen(g, q.x + 0.5, q.y + 0.5); if (!start) return null;
+// Viereisten ruutujen väliset reunat, joissa edge(k, n) on tosi, yhdistettynä pitkiksi janoiksi
+function edgeLines(g, edge) {
+  const H = new Map(), V = new Map(), out = [], put = (M, l, v) => { if (!M.has(l)) M.set(l, []); M.get(l).push(v); };
+  for (let k = 0; k < g.C * g.R; k++) { if (!g.open[k]) continue; const x = k % g.C, y = (k / g.C) | 0; if (g.step(k, 1, 0) && edge(k, k + 1)) put(V, x + 1, y); if (g.step(k, 0, 1) && edge(k, k + g.C)) put(H, y + 1, x); }
+  for (const [M, hor] of [[H, true], [V, false]]) for (const [l, list] of M) { list.sort((a, b) => a - b); for (let a = 0; a < list.length;) { let b = a; while (list[b + 1] === list[b] + 1) b++; out.push(hor ? [list[a], l, list[b] + 1, l] : [l, list[a], l, list[b] + 1]); a = b + 1; } }
+  return out;
+}
+
+// ---------- Seinän murtuminen ----------
+const isFloor = (g, u, v) => u >= 0 && v >= 0 && u < g.C && v < g.R && !!g.mask[Math.floor(v * g.Q) * g.C * g.Q + Math.floor(u * g.Q)];
+// Seinät suoran (x, y) + t·n matkalla: paikat t, joissa seinän tai kallion kummallakin puolella on lattiaa. null = reitillä on ovi.
+function spansOn(g, x, y, nx, ny, far) {
+  const hits = []; for (const { type, c } of g.walls) { const ex = c[2] - c[0], ey = c[3] - c[1], den = nx * ey - ny * ex; if (Math.abs(den) < 1e-9) continue; const wx = c[0] - x, wy = c[1] - y, t = (wx * ey - wy * ex) / den, s = (wx * ny - wy * nx) / den; if (s < -1e-6 || s > 1 + 1e-6 || Math.abs(t) > far || type === 'bush') continue; hits.push([t, type]); }
+  hits.sort((a, b) => a[0] - b[0]); const at = t => isFloor(g, x + nx * t, y + ny * t), out = [];
+  for (let a = 0; a < hits.length; a++) { if (!at(hits[a][0] - 0.12)) continue; let b = a; while (b + 1 < hits.length && (hits[b + 1][0] - hits[b][0] < 0.02 || !at((hits[b][0] + hits[b + 1][0]) / 2))) b++;
+    if (at(hits[b][0] + 0.12)) out.push({ a: hits[a][0], b: hits[b][0], bad: hits.slice(a, b + 1).some(h => ['door', 'grate', 'secret', 'rail'].includes(h[1])) }); a = b; }
+  return out;
+}
+/** Aukko lähimpään seinään: { x, y (seinän keskikohta), nx, ny (seinän läpi), a, b (paksuus), hw (puolikas leveys) } tai null. */
+export function findGap(g, px, py, stage = 2) {
+  const fit = (x, y, nx, ny, mid, hw) => { let a = Infinity, b = -Infinity, A = -Infinity, B = Infinity; for (const o of [-1, -0.5, 0, 0.5, 1]) { const list = spansOn(g, x - ny * o * hw, y + nx * o * hw, nx, ny, 7); const s = list.filter(q => q.b - q.a <= 4 && Math.abs((q.a + q.b) / 2 - mid) < 0.25 + hw * 0.8)[0]; if (!s || s.bad) return null; a = Math.min(a, s.a); b = Math.max(b, s.b); A = Math.max(A, s.a); B = Math.min(B, s.b); } return A - a > hw * 1.1 || b - B > hw * 1.1 ? null : { a, b }; };   // vinosti tai nurkan yli ei murreta
+  // Aukon eteen ei saa jäädä ovea, kaidetta eikä toista seinää
+  const clear = (q, r, hw) => { const m = (r.a + r.b) / 2, G = { x: q.x + q.nx * m, y: q.y + q.ny * m, nx: q.nx, ny: q.ny, a: r.a - m, b: r.b - m, hw }, wide = { ...G, a: G.a - 0.5, b: G.b + 0.5 }, slim = { ...wide, hw: hw - 0.08 };
+    if ([-1, 1].every(s => isFloor(g, G.x - G.ny * s * (hw + 0.5), G.y + G.nx * s * (hw + 0.5)))) return false;   // pelkkä pilari
+    return g.walls.every(({ type, c }) => type === 'bush' || (['door', 'grate', 'secret', 'rail'].includes(type) ? !clipWall(wide, c, 0).cut : !clipWall(slim, c, 0).cut || (clipWall(G, c).cut && clipWall(G, c).out.every(o => !clipWall(slim, o, 0).cut)))); };
+  const list = [], i = Math.floor(px), j = Math.floor(py), D = Math.SQRT1_2;
+  const look = (x, y, nx, ny, cost) => { for (const s of spansOn(g, x, y, nx, ny, 5)) { const t = (s.a + s.b) / 2, d = Math.hypot(x + nx * t - px, y + ny * t - py) - (s.b - s.a) / 2 + cost; if (s.bad || s.b - s.a > 4 || d > 3) continue; list.push({ x, y, nx, ny, t, d }); } };
+  for (let o = -2; o <= 2; o++) { look(px, j + 0.5 + o, 1, 0, 0); look(i + 0.5 + o, py, 0, 1, 0); look(px - D * o / 2, py + D * o / 2, D, D, 0.35); look(px + D * o / 2, py + D * o / 2, D, -D, 0.35); }
+  for (const q of list.sort((a, b) => a.d - b.d)) { const ok = fit(q.x, q.y, q.nx, q.ny, q.t, GAP[1]); if (!ok || !clear(q, ok, GAP[1])) continue;
+    const ends = [ok.a - 0.5, ok.b + 0.5].map(t => Math.floor(q.y + q.ny * t) * g.C + Math.floor(q.x + q.nx * t)); if (ends.some(k => !g.open[k] || g.stairs[k] || g.afloat[k])) continue;
+    let hw = stage === 1 ? GAP[0] : GAP[1], got = ok; if (stage === 3) for (const h of [GAP[2], 1.1]) { const w = fit(q.x, q.y, q.nx, q.ny, q.t, h); if (w && clear(q, w, h)) { hw = h; got = w; break; } }
+    const mid = (got.a + got.b) / 2; return { x: q.x + q.nx * mid, y: q.y + q.ny * mid, nx: q.nx, ny: q.ny, a: got.a - mid, b: got.b - mid, hw }; }
+  return null;
+}
+/** Leikkaa aukon seinäjanoista: cut = koskeeko aukko janaan, out = ulos jäävät palat, mid = aukon kohdalla oleva pala. */
+export function clipWall(gap, c, pad = 0.1) {
+  const L = (x, y) => [(x - gap.x) * gap.nx + (y - gap.y) * gap.ny, -(x - gap.x) * gap.ny + (y - gap.y) * gap.nx], [u0, v0] = L(c[0], c[1]), [u1, v1] = L(c[2], c[3]); let t0 = 0, t1 = 1;
+  for (const [p, d, lo, hi] of [[u0, u1 - u0, gap.a - pad, gap.b + pad], [v0, v1 - v0, -gap.hw, gap.hw]]) { if (Math.abs(d) < 1e-9) { if (p < lo || p > hi) return { cut: false }; continue; } const a = (lo - p) / d, b = (hi - p) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); }
+  if (t1 - t0 < 1e-6) return { cut: false }; const at = t => [c[0] + (c[2] - c[0]) * t, c[1] + (c[3] - c[1]) * t], len = Math.hypot(c[2] - c[0], c[3] - c[1]);
+  return { cut: true, mid: [...at(t0), ...at(t1)], out: [[0, t0], [t1, 1]].filter(([a, b]) => (b - a) * len > 0.01).map(([a, b]) => [...at(a), ...at(b)]) };
+}
+/** Aukon sivuseinät paksussa muurissa: leikattujen seinien väli aukon kummallakin reunalla. */
+export function gapSides(gap, walls) {
+  const out = []; for (const v of [-gap.hw, gap.hw]) { const us = []; for (const c of walls) { const q = clipWall(gap, c); if (!q.cut) continue; for (const [x, y] of [[q.mid[0], q.mid[1]], [q.mid[2], q.mid[3]]]) if (Math.abs(-(x - gap.x) * gap.ny + (y - gap.y) * gap.nx - v) < 1e-4) us.push((x - gap.x) * gap.nx + (y - gap.y) * gap.ny); }
+    const a = Math.min(...us), b = Math.max(...us); if (b - a > 0.02) out.push([a, b].flatMap(u => [gap.x + gap.nx * u - gap.ny * v, gap.y + gap.ny * u + gap.nx * v])); }
+  return out;
+}
+function breachPlan(g, q) {
+  const { C, R } = g, stage = clamp(q.stage || 1, 1, 3), gap = findGap(g, q.x + 0.5, q.y + 0.5, stage); if (!gap) return null;
+  const zone = new Uint8Array(C * R), reach = Math.max(-gap.a, gap.b) + gap.hw + 2, x0 = Math.max(0, Math.floor(gap.x - reach)), y0 = Math.max(0, Math.floor(gap.y - reach)), x1 = Math.min(C, Math.ceil(gap.x + reach)), y1 = Math.min(R, Math.ceil(gap.y + reach));
+  if (stage > 1) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const dx = x + 0.5 - gap.x, dy = y + 0.5 - gap.y, u = dx * gap.nx + dy * gap.ny, v = Math.abs(-dx * gap.ny + dy * gap.nx), inner = u > gap.a && u < gap.b; if (v <= gap.hw + (inner ? 0 : 0.3) && u > gap.a - 1 && u < gap.b + 1 && (inner || g.open[y * C + x])) zone[y * C + x] = 1; }
+  return { ...g, kind: 'breach', stage, over: false, seed: q.seed, rad: 0, gap, zone, noise: makeNoise((q.seed ^ 0x3e7) >>> 0), at: () => Infinity, box: [x0, y0, x1, y1], walls: [], veil: [], lights: [], cut: [], buried: [] };
+}
+/** Satunnainen seinänkohta, johon aukko mahtuu. */
+export function randomWall(g, seed) {
+  const rng = makeRng((seed ^ 0x8d21) >>> 0), list = g.walls.filter(w => w.type === 'wall' && Math.hypot(w.c[2] - w.c[0], w.c[3] - w.c[1]) > 0.8); if (!list.length) return null;
+  for (let n = 0; n < 60; n++) { const c = rng.pick(list).c, t = rng.f(), x = c[0] + (c[2] - c[0]) * t, y = c[1] + (c[3] - c[1]) * t, s = findGap(g, x, y); if (s) return [s.x - 0.5, s.y - 0.5]; }
+  return null;
+}
+
+/** Mihin tapahtuma ulottuu. q = { kind, stage 1–3, over, x, y, seed }; keep = ruudut, joiden päälle ei saa sortua mitään (tokenit); below = alemman kerroksen maasto (lattian pettäminen). */
+export function eventPlan(g, q, keep = new Set(), below = null) {
+  if (q.kind === 'breach') return breachPlan(g, q);
+  const { C, R, open } = g, kind = q.kind, st = clamp(q.stage || 1, 1, 3) - 1, start = kind === 'flood' ? nearestOpen(g, q.x + 0.5, q.y + 0.5, 30, g.afloat) : kind === 'fall' ? nearestOpen(g, q.x + 0.5, q.y + 0.5, 6, g.open.map((o, k) => g.stairs[k] || g.wet[k] || (below && !below.open[k]) ? 1 : 0)) : nearestOpen(g, q.x + 0.5, q.y + 0.5); if (!start) return null;
   const noise = makeNoise((q.seed ^ 0x3e7) >>> 0), rng = makeRng((q.seed ^ 0x91b7) >>> 0), dist = new Float64Array(C * R).fill(Infinity), s0 = start[1] * C + start[0];
   const blocked = k => (kind === 'fire' && g.wet[k]) || (kind === 'flood' && g.afloat[k]);   // satamassa kelluvat laivat nousevat veden mukana
   // Leviäminen lattiaa pitkin: ovista läpi, seinien ja salaovien ohi ei
@@ -54,10 +115,11 @@ export function eventPlan(g, q, keep = new Set()) {
     const fx = u - i - 0.5, fy = v - j - 0.5, sx = Math.sign(fx) || 1, sy = Math.sign(fy) || 1, ax = Math.abs(fx), ay = Math.abs(fy), a = dist[k], b = near(k, sx, 0), c = near(k, 0, sy), d = Math.max(b, c, (b + c) / 2);
     return a * (1 - ax) * (1 - ay) + b * ax * (1 - ay) + c * (1 - ax) * ay + d * ax * ay + wob(u, v);
   };
-  const zone = new Uint8Array(C * R), burnt = kind === 'fire' ? (q.over ? rad + 99 : rad * BURNT[st]) : 0, coreR = kind === 'collapse' ? CORE[st] : 0;   // 1 = alue, 2 = palanut tai umpeen sortunut
+  const zone = new Uint8Array(C * R), burnt = kind === 'fire' ? (q.over ? rad + 99 : rad * BURNT[st]) : 0, coreR = kind === 'collapse' ? CORE[st] : kind === 'fall' ? HOLE[st] : 0;   // 1 = alue, 2 = palanut tai umpeen sortunut
   for (let k = 0; k < C * R; k++) { if (!open[k] || dist[k] === Infinity) continue; const v = k === s0 ? 0 : at(k % C + 0.5, ((k / C) | 0) + 0.5); if (v > rad) continue;
-    zone[k] = kind === 'collapse' ? (v <= coreR && !g.stairs[k] && !keep.has(k) ? 2 : 1) : kind === 'fire' && (v < burnt || q.over) ? 2 : 1; }
-  const p = { ...g, kind, stage: st + 1, over: !!q.over && kind !== 'collapse', seed: q.seed, rad, burnt, coreR, dist, at, zone, noise, walls: [], lights: [], cut: [], buried: [] };
+    zone[k] = kind === 'collapse' ? (v <= coreR && !g.stairs[k] && !keep.has(k) ? 2 : 1) : kind === 'fall' ? (v < coreR && !g.stairs[k] && (!below || below.open[k]) ? 2 : 1) : kind === 'fire' && (v < burnt || q.over) ? 2 : 1; }
+  const p = { ...g, from: [start[0] + 0.5, start[1] + 0.5], kind, stage: st + 1, over: !!q.over && FADES.includes(kind), seed: q.seed, rad, burnt, coreR, dist, at, zone, noise, walls: [], veil: [], lights: [], cut: [], buried: [] };
+  if (kind === 'fall') p.firm = g.open.map((o, k) => g.stairs[k] || (below && !below.open[k]) ? 1 : 0);
   let x0 = C, y0 = R, x1 = 0, y1 = 0; zone.forEach((z, k) => { if (!z) return; const x = k % C, y = (k / C) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); });
   p.box = [Math.max(0, x0 - 1), Math.max(0, y0 - 1), Math.min(C, x1 + 1), Math.min(R, y1 + 1)];
   if (kind === 'fire' && !p.over) {
@@ -65,12 +127,16 @@ export function eventPlan(g, q, keep = new Set()) {
     for (let n = list.length - 1; n > 0; n--) { const r = rng.ri(0, n); [list[n], list[r]] = [list[r], list[n]]; }
     for (const k of [s0, ...list]) { if (zone[k] !== 1 || p.lights.length >= 12) continue; const x = k % C + 0.5, y = ((k / C) | 0) + 0.5; if (p.lights.every(l => Math.hypot(l.x - x, l.y - y) >= gap)) p.lights.push({ x, y }); }
   }
-  if (kind === 'collapse') {
-    p.walls = rubbleWalls(p);
+  if (kind === 'smoke' && !p.over) {   // rajoitetun näkyvyyden kehät: yhden läpi näkee, kahden ei
+    const band = Int8Array.from(zone, (z, k) => { const v = z ? at(k % C + 0.5, ((k / C) | 0) + 0.5) : Infinity; return v <= rad - 0.7 ? 1 + Math.floor((rad - 0.7 - Math.max(0, v)) / 3) : 0; });
+    p.veil = edgeLines(g, (a, b) => band[a] !== band[b]);
+  }
+  if (kind === 'collapse' || (kind === 'fall' && coreR)) {
+    if (kind === 'collapse') p.walls = rubbleWalls(p);
     const before = components(g, () => true), after = components(g, k => zone[k] !== 2), L = g.labels.filter(l => l.text && g.open[l.k]);
     const most = (comp, list) => { const n = {}; for (const l of list) { const c = comp[l.k]; if (c >= 0) n[c] = (n[c] ?? 0) + 1; } return Number(Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1); };
     const main = most(before, L), mine = L.filter(l => before[l.k] === main), now = most(after, mine);
-    for (const l of mine) if (zone[l.k] === 2) p.buried.push(l.text); else if (after[l.k] !== now) p.cut.push(l.text);
+    for (const l of mine) if (zone[l.k] === 2) { if (kind === 'collapse') p.buried.push(l.text); } else if (after[l.k] !== now) p.cut.push(l.text);
   }
   return p;
 }
@@ -101,13 +167,23 @@ export function drawEvent(p, Q, colour = true) {
   // Rantaviiva: onko kuivaa lattiaa aivan vieressä (1 = viiva, 2 = vaahto)
   const dry = (u, v, r) => [[r, 0], [-r, 0], [0, r], [0, -r], [r * 0.7, r * 0.7], [-r * 0.7, r * 0.7], [r * 0.7, -r * 0.7], [-r * 0.7, -r * 0.7]].some(([a, b]) => on(u + a, v + b) && p.at(u + a, v + b) > p.rad && p.at(u + a, v + b) < Infinity);
   const shore = (u, v) => dry(u, v, 0.05) ? 1 : dry(u, v, 0.14) ? 2 : 0;
-  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+  // Etäisyys lähimpään ruutuun, jossa lattia kestää: portaat tai alakerran seinä
+  const firm = (u, v) => { let d = 9; const i = Math.floor(u), j = Math.floor(v); for (let b = j - 1; b <= j + 1; b++) for (let a = i - 1; a <= i + 1; a++) { const k = b * p.C + a; if (a < 0 || b < 0 || a >= p.C || b >= p.R || !p.open[k] || !p.firm?.[k]) continue; d = Math.min(d, Math.hypot(Math.max(a - u, 0, u - a - 1), Math.max(b - v, 0, v - b - 1))); } return d; };
+  const low = p.lowPic ? { S: p.lowPic.S, w: p.lowPic.pic.width, h: p.lowPic.pic.height, d: p.lowPic.pic.getContext('2d').getImageData(0, 0, p.lowPic.pic.width, p.lowPic.pic.height).data } : null;
+  if (p.kind === 'breach') drawGap(d, p, W, H, Q, on);
+  else for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
     const u = bx + (px + 0.5) / Q, v = by + (py + 0.5) / Q; if (!on(u, v)) continue; const w = p.at(u, v); if (!(w <= p.rad)) continue;
     const e = p.rad - w, n = nz.fbm(u * 1.7 + 50, v * 1.7 + 9, 2), o = (py * W + px) * 4; let r, g, b, a;
     if (p.kind === 'fire') {
       const hot = p.over ? 0 : smooth(p.burnt - 0.5, p.burnt + 0.3, w);
       const cA = (0.5 + n * 0.45) * smooth(0, p.over ? 1.4 : 0.5, e), heat = clamp(n * 1.25 + (hot ? 0.1 : 0), 0, 1), fl = [236 + 19 * heat, 92 + 130 * heat, 24 + 50 * heat];
       r = 34 + (fl[0] - 34) * hot; g = 27 + (fl[1] - 27) * hot; b = 23 + (fl[2] - 23) * hot; a = cA * (1 - hot) + (0.5 + 0.25 * heat) * smooth(0, 0.45, e) * hot;
+    } else if (p.kind === 'smoke') {
+      const n2 = nz.fbm(u * 0.7 + 7, v * 0.7 + 31, 3), c = 92 + 120 * clamp(n * 0.5 + n2 * 0.55, 0, 1); r = c; g = c * 0.985; b = c * 0.96; a = (p.over ? 0.1 + n2 * 0.22 : 0.52 + n2 * 0.5) * smooth(0, p.over ? 2.2 : 1.1, e + (n - 0.5));
+    } else if (p.kind === 'fall') {
+      const c = p.coreR ? Math.min(p.coreR - w, firm(u, v) - 0.12) + (n - 0.5) * 0.3 : 0;
+      if (c > 0 && p.zone[Math.floor(v) * p.C + Math.floor(u)]) { const i = low ? (Math.min(low.h - 1, Math.floor(v * low.S)) * low.w + Math.min(low.w - 1, Math.floor(u * low.S))) * 4 : -1, L = i < 0 ? [70, 60, 52] : [low.d[i], low.d[i + 1], low.d[i + 2]], f = c < 0.07 ? 0.05 : 0.16 + 0.32 * smooth(0.1, 1, c); r = L[0] * f; g = L[1] * f; b = L[2] * f * 1.06; a = 1; }
+      else { r = 58; g = 48; b = 40; a = (0.12 + n * 0.3) * smooth(0, 0.9, e); }
     } else if (p.kind === 'flood') {
       if (p.over) { const pool = n > 0.6; [r, g, b] = pool ? [84, 116, 138] : [112, 88, 58]; a = pool ? 0.5 : (0.16 + n * 0.4) * smooth(0, 1, e); }
       else { const t = smooth(0, 3, e), m = 0.85 + n * 0.3; r = (118 - 62 * t) * m; g = (164 - 58 * t) * m; b = (186 - 34 * t) * m; a = deep * (0.72 + 0.28 * t) ; const s = e < 2 ? shore(u, v) : 0; if (s === 1) { r = 46; g = 72; b = 90; a = 0.85; } else if (s === 2) { r = g = b = 242; a = 0.55; } }
@@ -124,7 +200,15 @@ export function drawEvent(p, Q, colour = true) {
   } else if (p.kind === 'flood' && !p.over) {
     ctx.lineWidth = 0.035; ctx.globalAlpha = 0.55;
     for (const [x, y] of cells) if (rng.chance(0.3)) { const u = x + rng.rf(0.2, 0.6), v = y + rng.rf(0.2, 0.8), l = rng.rf(0.25, 0.5); if (!on(u - 0.1, v) || !on(u + l + 0.1, v) || p.at(u, v) > p.rad - 0.5 || p.at(u + l, v) > p.rad - 0.5) continue; ctx.beginPath(); ctx.moveTo(u, v); ctx.quadraticCurveTo(u + l * 0.25, v - 0.09, u + l * 0.5, v); ctx.quadraticCurveTo(u + l * 0.75, v + 0.09, u + l, v); ctx.stroke(); }
-  } else if (p.kind === 'collapse') {
+  } else if (p.kind === 'fall') {   // halkeamat reiästä (tai alkukohdasta) ulospäin
+    const c0 = p.coreR, [sx, sy] = p.from;
+    for (let n = 7 + p.stage * 3, k = 0; k < n; k++) { let a = (k + rng.rf(0.1, 0.9)) / n * TAU, u = sx + Math.cos(a) * Math.max(0, c0 - 0.5), v = sy + Math.sin(a) * Math.max(0, c0 - 0.5); ctx.lineWidth = rng.rf(0.03, 0.07); ctx.beginPath(); let pen = false;
+      for (let q = 0; q < 14; q++) { a += rng.rf(-0.55, 0.55); u += Math.cos(a) * 0.24; v += Math.sin(a) * 0.24; const w = on(u, v) ? p.at(u, v) : Infinity; if (w > p.rad) break; if (w < c0 - 0.05) continue; if (pen) ctx.lineTo(u, v); else ctx.moveTo(u, v); pen = true; } ctx.stroke(); }
+    for (const [x, y, z] of cells) if (z === 1 && p.stage > 1 && rng.chance(0.6)) { const u = x + rng.f(), v = y + rng.f(); if (on(u, v) && p.at(u, v) > c0 + 0.15) boulder(ctx, rng, u, v, rng.rf(0.06, 0.13)); }
+  } else if (p.kind === 'breach') {
+    const G = p.gap, L = (u, v) => [G.x + G.nx * u - G.ny * v, G.y + G.ny * u + G.nx * v];
+    for (let n = [7, 22, 46][p.stage - 1]; n > 0; n--) { const side = rng.chance(0.5) ? 1 : -1, inner = p.stage > 1 && rng.chance(0.25), u = inner ? rng.rf(G.a, G.b) : side > 0 ? G.b + rng.f() * rng.f() * 1.5 + 0.1 : G.a - rng.f() * rng.f() * 1.5 - 0.1, v = (inner ? 0.9 : 1.25) * G.hw * rng.rf(-1, 1) + (p.stage === 1 ? rng.rf(-0.3, 0.3) : 0), [x, y] = L(u, v); if (inner || on(x, y)) boulder(ctx, rng, x, y, p.stage === 1 ? rng.rf(0.04, 0.08) : rng.rf(0.07, 0.2)); }
+  } else if (p.kind === 'collapse' || p.kind === 'debris') {
     const st = []; for (const [x, y, z] of cells) { const n = z === 2 ? 9 : 2; for (let a = 0; a < n; a++) { const u = z === 2 ? x + ((a % 3) + rng.rf(0.1, 0.9)) / 3 : x + rng.f(), v = z === 2 ? y + (Math.floor(a / 3) + rng.rf(0.1, 0.9)) / 3 : y + rng.f(); if (on(u, v) && (z === 2 || rng.chance(0.75))) st.push([u, v, z === 2 ? rng.rf(0.19, 0.36) : rng.rf(0.06, 0.17)]); } }
     st.sort((a, b) => a[2] - b[2]); for (const [u, v, r] of st) boulder(ctx, rng, u, v, r);
   }
@@ -132,6 +216,17 @@ export function drawEvent(p, Q, colour = true) {
   if (!colour) { const im = ctx.getImageData(0, 0, W, H), q = im.data; for (let o = 0; o < q.length; o += 4) q[o] = q[o + 1] = q[o + 2] = q[o] * 0.3 + q[o + 1] * 0.59 + q[o + 2] * 0.11; ctx.putImageData(im, 0, 0); }
   return cv;
 }
+// Aukko muuriin: repaleinen reuna, kivimurskan värinen pohja. Halkeama on kapea ja mutkainen.
+function drawGap(d, p, W, H, Q, on) {
+  const G = p.gap, nz = p.noise, [bx, by] = p.box, thin = G.b - G.a < 0.3, pad = thin ? 0.16 : 0.06, crack = p.stage === 1;
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const x = bx + (px + 0.5) / Q, y = by + (py + 0.5) / Q, dx = x - G.x, dy = y - G.y, u = dx * G.nx + dy * G.ny, v = -dx * G.ny + dy * G.nx; if (u < G.a - pad || u > G.b + pad || Math.abs(v) > G.hw + 0.35 || (!thin && on(x, y))) continue;
+    const s = v < 0 ? 40 : 0, edge = crack ? 0.05 + 0.09 * nz.fbm(u * 3 + 5, 2, 2) : G.hw + 0.32 * (nz.fbm(u * 2.6 + s, 3 + s, 2) - 0.35), w = Math.abs(crack ? v - (nz.fbm(u * 2.2 + 9, 8, 2) - 0.5) * 0.35 : v); if (w > edge) continue;
+    const o = (py * W + px) * 4, n = 0.84 + 0.3 * nz.fbm(x * 3, y * 3, 2), ink = !crack && edge - w < 0.06; d[o] = ink ? 26 : 178 * n; d[o + 1] = ink ? 24 : 168 * n; d[o + 2] = ink ? 22 : 152 * n; d[o + 3] = 255;
+  }
+}
+/** Pudonneet kivet alemmassa kerroksessa reiän kohdalla. */
+export function debrisPlan(p, low) { const zone = p.zone.map((z, k) => z === 2 && low.open[k] ? 1 : 0); return { ...low, kind: 'debris', stage: p.stage, seed: p.seed ^ 0x51, rad: p.coreR + 0.8, at: (u, v) => Math.max(Math.hypot(u - p.from[0], v - p.from[1]) + (p.noise.fbm(u * 0.9, v * 0.9, 2) - 0.5), p.coreR + 0.8 - Math.min(u - p.box[0], v - p.box[1], p.box[2] - u, p.box[3] - v)), noise: p.noise, zone, box: p.box }; }
 function flame(ctx, x, y, s, lean) {
   const path = (k, dy) => { const w = s * 0.42 * k, h = s * 1.25 * k; ctx.beginPath(); ctx.moveTo(x + lean * k, y - h + dy); ctx.bezierCurveTo(x + w * 0.5, y - h * 0.6 + dy, x + w * 1.5, y - h * 0.35 + dy, x, y + dy); ctx.bezierCurveTo(x - w * 1.5, y - h * 0.3 + dy, x - w * 0.9, y - h * 0.55 + dy, x + lean * k, y - h + dy); };
   ctx.fillStyle = '#ef6a1f'; path(1, 0); ctx.fill(); ctx.lineWidth = 0.035; ctx.stroke(); ctx.fillStyle = '#ffcf4a'; path(0.55, -0.02); ctx.fill();
@@ -143,13 +238,29 @@ function boulder(ctx, rng, x, y, r) {
 }
 
 // ---------- Foundryn osat ----------
+const newId = () => Array.from({ length: 16 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[Math.floor(Math.random() * 62)]).join('');
+const SIDES = ['move', 'sight', 'light', 'sound'];
+/** Murtuva seinä: off = kartan seinät, jotka lakkaavat estämästä, was = niiden ennallistus, add = jäljelle jäävät palat ja aukon reunat. */
+export function breachWalls(p, scene, P, level) {
+  const flags = { [ID]: { event: 'breach' } }, was = [], add = [], hit = [];
+  for (const w of scene.walls) { const lv = [...(w.levels ?? [])]; if (!w.flags?.[ID]?.gen || w.door || (lv.length && !lv.includes(level))) continue; const c = [...w.c].map(v => v / P), q = clipWall(p.gap, c); if (!q.cut) continue;
+    const base = { ...Object.fromEntries(SIDES.map(k => [k, w[k]])), door: 0, ds: 0, dir: w.dir ?? 0, levels: lv, flags, ...(w.threshold ? { threshold: structuredClone(w.threshold.toObject?.() ?? w.threshold) } : {}) };
+    hit.push(c); was.push({ _id: w.id, ...Object.fromEntries(SIDES.map(k => [k, w[k]])) }); for (const o of q.out) add.push({ ...base, c: o.map(v => Math.round(v * P)) });
+    if (p.stage === 1) add.push({ ...base, sight: 0, light: 0, sound: 0, c: q.mid.map(v => Math.round(v * P)) }); }   // halkeamasta näkee läpi, mutta ei mahdu
+  for (const c of gapSides(p.gap, hit)) add.push({ c: c.map(v => Math.round(v * P)), move: 20, sight: 20, light: 20, sound: 20, door: 0, ds: 0, dir: 0, levels: [level], flags });
+  return { was, off: was.map(w => ({ _id: w._id, move: 0, sight: 0, light: 0, sound: 0 })), add: add.filter(w => w.c[0] !== w.c[2] || w.c[1] !== w.c[3]) };
+}
+const restoreWalls = async (scene, st) => { const have = new Set(scene.walls.map(w => w.id)), list = (st?.walls ?? []).filter(w => have.has(w._id)); if (list.length) await scene.updateEmbeddedDocuments('Wall', list); };
 /** Alueet, seinät ja valot dokumenttien tietoina. */
-export function eventDocs(p, { P, units, level, elevation = 0, name }) {
+export function eventDocs(p, { P, units, level, elevation = 0, name, below = null, scene = '' }) {
   const flags = { [ID]: { event: p.kind } }, levels = [level], docs = { Region: [], Wall: [], AmbientLight: [] };
-  const want = p.over ? null : p.kind === 'fire' ? 1 : p.kind === 'collapse' ? 1 : 1, shapes = [];
-  if (want) for (let y = 0; y < p.R; y++) for (let x = 0, s = -1; x <= p.C; x++) { const k = y * p.C + x, on = x < p.C && p.zone[k] === want && !p.wet[k]; if (on && s < 0) s = x; else if (!on && s >= 0) { shapes.push({ type: 'rectangle', x: s * P, y: y * P, width: (x - s) * P, height: P, rotation: 0, hole: false }); s = -1; } }
-  if (shapes.length) docs.Region.push({ name, color: { fire: '#e2601c', flood: '#3a7bd5', collapse: '#8a6a3a' }[p.kind], shapes, levels, flags, behaviors: [{ name, type: 'modifyMovementCost', system: { difficulties: { walk: p.kind === 'flood' && p.stage === 3 ? 3 : 2 } } }] });
+  const want = p.over || p.kind === 'smoke' ? null : 1, rects = want => { const shapes = []; for (let y = 0; y < p.R; y++) for (let x = 0, s = -1; x <= p.C; x++) { const k = y * p.C + x, on = x < p.C && p.zone[k] === want && !p.wet[k]; if (on && s < 0) s = x; else if (!on && s >= 0) { shapes.push({ type: 'rectangle', x: s * P, y: y * P, width: (x - s) * P, height: P, rotation: 0, hole: false }); s = -1; } } return shapes; }, shapes = want ? rects(want) : [];
+  if (shapes.length) docs.Region.push({ name, color: { fire: '#e2601c', flood: '#3a7bd5', collapse: '#8a6a3a', breach: '#8a6a3a', fall: '#8a6a3a' }[p.kind], shapes, levels, flags, behaviors: [{ name, type: 'modifyMovementCost', system: { difficulties: { walk: p.kind === 'flood' && p.stage === 3 ? 3 : 2 } } }] });
+  const hole = p.kind === 'fall' ? rects(2) : [];
+  if (hole.length) { const to = newId(); if (below) docs.Region.push({ _id: to, name, color: '#8a6a3a', shapes: structuredClone(hole), levels: [below.level], flags, behaviors: [] });
+    docs.Region.push({ _id: newId(), name, color: '#222222', shapes: hole, levels, flags, behaviors: [below ? { name, type: 'teleportToken', system: { destinations: [`${scene}.Region.${to}`], placement: 'relative', snap: true, choice: false } } : { name, type: 'modifyMovementCost', system: { difficulties: { walk: 3 } } }] }); }
   docs.Wall = p.walls.map(c => ({ c: c.map(v => Math.round(v * P)), move: 20, sight: 20, light: 20, sound: 20, door: 0, ds: 0, dir: 0, levels, flags }));
+  docs.Wall.push(...p.veil.map(c => ({ c: c.map(v => Math.round(v * P)), move: 0, sight: 10, light: 0, sound: 0, door: 0, ds: 0, dir: 0, levels, flags })));
   docs.AmbientLight = p.lights.map(l => ({ x: Math.round(l.x * P), y: Math.round(l.y * P), elevation, levels, walls: true, hidden: false, config: lightConfig(p.stage > 1 ? 'bonfire' : 'hearth', units), flags }));
   return docs;
 }
@@ -157,7 +268,7 @@ export function eventDocs(p, { P, units, level, elevation = 0, name }) {
 export function eventEffects(p, scene, P, level) {
   const on = doc => { const l = [...(doc.levels ?? [])]; return !l.length || l.includes(level); }, cell = (x, y) => { const i = Math.floor(x / P), j = Math.floor(y / P); return i < 0 || j < 0 || i >= p.C || j >= p.R ? 0 : p.zone[j * p.C + i]; };
   const lights = scene.lights.filter(l => l.flags?.[ID]?.gen && on(l) && (p.kind === 'flood' ? p.stage > 1 && cell(l.x, l.y) : cell(l.x, l.y) === 2)).map(l => l.id);
-  const roofs = p.kind === 'flood' ? [] : scene.tiles.filter(q => { if (!q.flags?.[ID]?.roof || !on(q)) return false; let all = 0, hit = 0;
+  const roofs = !['fire', 'collapse'].includes(p.kind) ? [] : scene.tiles.filter(q => { if (!q.flags?.[ID]?.roof || !on(q)) return false; let all = 0, hit = 0;
     for (let y = q.y - q.height / 2 + P / 2; y < q.y + q.height / 2; y += P) for (let x = q.x - q.width / 2 + P / 2; x < q.x + q.width / 2; x += P) { const i = Math.floor(x / P), j = Math.floor(y / P); if (i < 0 || j < 0 || i >= p.C || j >= p.R || !p.open[j * p.C + i]) continue; all++; if (p.zone[j * p.C + i] === 2) hit++; }
     return all && hit / all >= (p.kind === 'fire' ? 0.4 : 0.2); }).map(q => q.id);
   return { lights, roofs };
@@ -170,21 +281,24 @@ async function swapHidden(scene, type, key, was, now) {
   if (upd.length) await scene.updateEmbeddedDocuments(type, upd);
 }
 /** Käynnistää tapahtuman tai vie sen uuteen vaiheeseen. file = kuvan polku. */
-export async function applyEvent(scene, p, q, src, { P, units, level, elevation, name }) {
-  const old = mine(scene, q.kind), st = stateOf(scene, q.kind), docs = eventDocs(p, { P, units, level, elevation, name }), fx = eventEffects(p, scene, P, level), [x0, y0, x1, y1] = p.box;
+export async function applyEvent(scene, p, q, src, { P, units, level, elevation, name, below = null }) {
+  const old = mine(scene, q.kind), st = stateOf(scene, q.kind), docs = eventDocs(p, { P, units, level, elevation, name, below, scene: scene.uuid ?? '' }), fx = eventEffects(p, scene, P, level), [x0, y0, x1, y1] = p.box;
   // Jo valmiiksi sammutettu valo ei syty, kun tapahtuma päättyy
   const own = (key, list, was) => list.filter(id => was.includes(id) || !scene[key].get(id).hidden), lights = own('lights', fx.lights, st?.lights ?? []), roofs = own('tiles', fx.roofs, st?.roofs ?? []);
-  docs.Tile = [{ texture: { src, anchorX: 0.5, anchorY: 0.5, fit: 'fill' }, x: Math.round((x0 + x1) / 2 * P), y: Math.round((y0 + y1) / 2 * P), width: (x1 - x0) * P, height: (y1 - y0) * P, elevation, levels: [level], sort: EVENTS.indexOf(q.kind) + 1, locked: true, flags: { [ID]: { event: q.kind } } }];
-  for (const [type, list] of Object.entries(docs)) if (list.length) await scene.createEmbeddedDocuments(type, list);
+  docs.Tile = [{ texture: { src, anchorX: 0.5, anchorY: 0.5, fit: 'fill' }, x: Math.round((x0 + x1) / 2 * P), y: Math.round((y0 + y1) / 2 * P), width: (x1 - x0) * P, height: (y1 - y0) * P, elevation: elevation + (q.kind === 'smoke' ? 0.5 : 0), levels: [level], sort: EVENTS.indexOf(q.kind) + 1, locked: true, flags: { [ID]: { event: q.kind } } }];
+  if (below?.src) docs.Tile.push({ ...structuredClone(docs.Tile[0]), texture: { ...docs.Tile[0].texture, src: below.src }, elevation: below.elevation, levels: [below.level] });
+  let walls = null; if (p.gap) { await restoreWalls(scene, st); const b = breachWalls(p, scene, P, level); walls = b.was; docs.Wall = b.add; }
+  for (const [type, list] of Object.entries(docs)) if (list.length) await scene.createEmbeddedDocuments(type, list, { keepId: true });
+  if (walls?.length) await scene.updateEmbeddedDocuments('Wall', walls.map(w => ({ _id: w._id, move: 0, sight: 0, light: 0, sound: 0 })));
   for (const [type, ids] of old) if (ids.length) await scene.deleteEmbeddedDocuments(type, ids);
   await swapHidden(scene, 'AmbientLight', 'lights', st?.lights ?? [], lights); await swapHidden(scene, 'Tile', 'tiles', st?.roofs ?? [], roofs);
-  await scene.setFlag(ID, 'events', { [q.kind]: { ...q, level, lights, roofs } });
+  await scene.setFlag(ID, 'events', { [q.kind]: { ...q, level, lights, roofs, ...(walls ? { walls } : {}) } });
 }
 /** Peruu tapahtuman: scene palaa ennalleen. */
 export async function endEvent(scene, kind) {
   const st = stateOf(scene, kind), docs = mine(scene, kind); if (!st && !docs.some(([, l]) => l.length)) return false;
   for (const [type, ids] of docs) if (ids.length) await scene.deleteEmbeddedDocuments(type, ids);
-  await swapHidden(scene, 'AmbientLight', 'lights', st?.lights ?? [], []); await swapHidden(scene, 'Tile', 'tiles', st?.roofs ?? [], []);
+  await restoreWalls(scene, st); await swapHidden(scene, 'AmbientLight', 'lights', st?.lights ?? [], []); await swapHidden(scene, 'Tile', 'tiles', st?.roofs ?? [], []);
   if (st) await scene.setFlag(ID, 'events', { [kind]: null }); return true;
 }
 export const activeEvents = scene => EVENTS.filter(k => stateOf(scene, k));
@@ -195,8 +309,13 @@ export const endEvents = async scene => { for (const k of EVENTS) await endEvent
 export async function eventDialog(scene, { t, design: d, save }) {
   const esc = foundry.utils.escapeHTML, P = scene.flags[ID].gridPx ?? scene.grid.size, levels = scene.levels.contents.sort((a, b) => a.sort - b.sort).slice(0, d.floors.length), maps = new Map();
   const ground = i => { if (!maps.has(i)) { const o = floorOptions({ ...d, numbers: true }, i), m = buildMap(o), S = clamp(Math.floor(900 / Math.max(m.cols, m.rows)), 6, 30); maps.set(i, { g: eventGround(m, o, 20), pic: render(m, o, S), S, m }); } return maps.get(i); };
+  const under = i => { let b = -1; levels.forEach((l, j) => { const e = l.elevation?.bottom ?? 0; if (e < (levels[i].elevation?.bottom ?? 0) && (b < 0 || e > levels[b].elevation.bottom)) b = j; }); return b; };   // seuraava kerros alapuolella
+  const lowPic = i => { const q = ground(i); if (!q.bare) { const o = { ...floorOptions({ ...d, numbers: false, frame: false }, i), numbers: false, frame: false }, S = clamp(Math.floor(1800 / Math.max(q.m.cols, q.m.rows)), 10, 40); q.bare = { pic: render(buildMap(o), o, S), S }; } return q.bare; };
+  const makePlan = () => { const i = q.kind === 'fall' ? under(q.floor) : -1, p = eventPlan(ground(q.floor).g, q, q.kind === 'collapse' ? keepOf(q.floor) : undefined, i >= 0 ? ground(i).g : null); if (p && i >= 0 && p.coreR) { p.lowPic = lowPic(i); p.lowFloor = i; } return p; };
+  const words = p => [p.buried.length ? t('Event.Buried', { rooms: p.buried.join(', ') }) : '', p.cut.length ? t('Event.Cut', { rooms: p.cut.join(', ') }) : '', p.kind === 'fall' && p.coreR ? (p.lowFloor >= 0 ? t('Event.Falls', { floor: levels[p.lowFloor].name }) : t('Event.Pit')) : '', p.kind === 'fall' && p.coreR && [...keepOf(q.floor)].some(k => p.zone[k] === 2) ? t('Event.OnHole') : ''].filter(Boolean).join(' ');
+  const anySpot = (kind, floor, seed) => kind === 'breach' ? randomWall(ground(floor).g, seed) : randomSpot(ground(floor).g, seed);
   const seen = canvas.scene?.id === scene.id ? levels.findIndex(l => l.id === canvas.level?.id) : -1, first = activeEvents(scene)[0] ?? 'fire', picked = canvas.scene?.id === scene.id ? canvas.tokens?.controlled[0]?.document : null;
-  const fresh = (kind, floor) => { const seed = Math.floor(Math.random() * 1e6), tk = picked && levels[floor]?.id === picked.level ? [Math.floor((picked.x + picked.width * P / 2) / P), Math.floor((picked.y + picked.height * P / 2) / P)] : null; const s = tk ?? randomSpot(ground(floor).g, seed) ?? [0, 0]; return { kind, floor, stage: 1, over: false, x: s[0], y: s[1], seed }; };
+  const fresh = (kind, floor) => { const seed = Math.floor(Math.random() * 1e6), tk = picked && levels[floor]?.id === picked.level ? [Math.floor((picked.x + picked.width * P / 2) / P), Math.floor((picked.y + picked.height * P / 2) / P)] : null; const s = (kind === 'breach' && tk && !findGap(ground(floor).g, tk[0] + 0.5, tk[1] + 0.5) ? null : tk) ?? anySpot(kind, floor, seed) ?? [0, 0]; return { kind, floor, stage: 1, over: false, x: s[0], y: s[1], seed }; };
   const load = kind => { const s = stateOf(scene, kind), i = s ? levels.findIndex(l => l.id === s.level) : -1; return i >= 0 ? { kind, floor: i, stage: s.stage, over: !!s.over, x: s.x, y: s.y, seed: s.seed } : fresh(kind, seen >= 0 ? seen : mainIndex(d)); };
   let q = load(first), plan = null;
   const sel = (name, list, v) => `<select name="${name}">${list.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
@@ -210,15 +329,15 @@ export async function eventDialog(scene, { t, design: d, save }) {
     render: (event, dialog) => {
       const el = dialog.element, form = el.querySelector('form') ?? el, $ = s => el.querySelector(s), cv = document.createElement('canvas'); cv.style.cursor = 'crosshair'; $('.sq-player-view').replaceChildren(cv);
       const sync = () => { form.querySelector('[name="stage"]').innerHTML = [1, 2, 3].map(n => `<option value="${n}" ${n === q.stage ? 'selected' : ''}>${esc(t(`EventStage.${q.kind}${n}`))}</option>`).join('');
-        const f = form.querySelector('[name="floor"]'); if (f) f.value = q.floor; const o = $('.sq-event-over'); o.hidden = q.kind === 'collapse'; o.style.display = o.hidden ? 'none' : ''; o.querySelector('input').checked = q.over; if (!o.hidden) o.querySelector('span').textContent = t(`Event.Over_${q.kind}`);
+        const f = form.querySelector('[name="floor"]'); if (f) f.value = q.floor; const o = $('.sq-event-over'); o.hidden = !FADES.includes(q.kind); o.style.display = o.hidden ? 'none' : ''; o.querySelector('input').checked = q.over; if (!o.hidden) o.querySelector('span').textContent = t(`Event.Over_${q.kind}`);
         const end = el.querySelector('button[data-action="end"]'); if (end) end.disabled = !stateOf(scene, q.kind); };
-      const draw = () => { const { g, pic, S } = ground(q.floor); plan = eventPlan(g, q, q.kind === 'collapse' ? keepOf(q.floor) : undefined); cv.width = pic.width; cv.height = pic.height; const x = cv.getContext('2d'); x.drawImage(pic, 0, 0);
-        const ok = el.querySelector('button[data-action="ok"]'); if (ok) ok.disabled = !plan; const info = $('.sq-event-info'); if (!plan) { info.textContent = t('Event.NoFloor'); return; }
+      const draw = () => { const { g, pic, S } = ground(q.floor); plan = makePlan(); cv.width = pic.width; cv.height = pic.height; const x = cv.getContext('2d'); x.drawImage(pic, 0, 0);
+        const ok = el.querySelector('button[data-action="ok"]'); if (ok) ok.disabled = !plan; const info = $('.sq-event-info'); if (!plan) { info.textContent = t(q.kind === 'breach' ? 'Event.NoWall' : 'Event.NoFloor'); return; }
         x.drawImage(drawEvent(plan, S, d.colors !== 'off' && d.colors !== false), plan.box[0] * S, plan.box[1] * S);
-        info.textContent = [plan.buried.length ? t('Event.Buried', { rooms: plan.buried.join(', ') }) : '', plan.cut.length ? t('Event.Cut', { rooms: plan.cut.join(', ') }) : ''].filter(Boolean).join(' '); };
+        info.textContent = words(plan); };
       form.addEventListener('input', ev => { const n = ev.target.name, v = ev.target.value; if (n === 'kind') q = load(v); else if (n === 'floor') q = { ...fresh(q.kind, Number(v)), stage: q.stage, over: q.over }; else if (n === 'stage') q.stage = Number(v); else if (n === 'over') q.over = ev.target.checked; else return; sync(); draw(); });
-      cv.addEventListener('click', ev => { const r = cv.getBoundingClientRect(), { g } = ground(q.floor), s = nearestOpen(g, (ev.clientX - r.left) / r.width * g.C, (ev.clientY - r.top) / r.height * g.R); if (!s) return; [q.x, q.y] = s; draw(); });
-      $('.sq-event-dice').addEventListener('click', () => { q.seed = Math.floor(Math.random() * 1e6); const s = randomSpot(ground(q.floor).g, q.seed); if (s) [q.x, q.y] = s; draw(); });
+      cv.addEventListener('click', ev => { const r = cv.getBoundingClientRect(), { g } = ground(q.floor), x = (ev.clientX - r.left) / r.width * g.C, y = (ev.clientY - r.top) / r.height * g.R, s = q.kind === 'breach' ? [x - 0.5, y - 0.5] : nearestOpen(g, x, y); if (!s) return; [q.x, q.y] = s; draw(); });
+      $('.sq-event-dice').addEventListener('click', () => { q.seed = Math.floor(Math.random() * 1e6); const s = anySpot(q.kind, q.floor, q.seed); if (s) [q.x, q.y] = s; draw(); });
       sync(); draw();
     },
     buttons: [{ action: 'ok', label: t('Event.Apply'), icon: 'fa-solid fa-bolt', default: true, callback: () => 'ok' }, { action: 'end', label: t('Event.End'), icon: 'fa-solid fa-rotate-left', callback: () => 'end' }, { action: 'cancel', label: t('Cancel'), icon: 'fa-solid fa-xmark', callback: () => null }],
@@ -227,11 +346,11 @@ export async function eventDialog(scene, { t, design: d, save }) {
     if (act === 'end') { await endEvent(scene, q.kind); ui.notifications.info(t('Event.Ended')); return; }
     if (act !== 'ok' || !plan) return;
     const [x0, y0, x1, y1] = plan.box, Q = Math.max(12, Math.min(P, 60, Math.floor(Math.sqrt(7e6 / ((x1 - x0) * (y1 - y0))))));
-    plan = eventPlan(ground(q.floor).g, q, q.kind === 'collapse' ? keepOf(q.floor) : undefined);   // tokenit ovat voineet liikkua ikkunan ollessa auki
-    const cv = drawEvent(plan, Q, d.colors !== 'off' && d.colors !== false), blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 0.92));
-    const src = await save(blob), L = levels[q.floor], { floor, ...rest } = q;
-    await applyEvent(scene, plan, rest, src, { P, units: (SCALES[d.scale] ?? [5, 'ft'])[1], level: L.id, elevation: L.elevation?.bottom ?? 0, name: t(`EventKind.${q.kind}`) });
-    const warn = [plan.buried.length ? t('Event.Buried', { rooms: plan.buried.join(', ') }) : '', plan.cut.length ? t('Event.Cut', { rooms: plan.cut.join(', ') }) : ''].filter(Boolean).join(' ');
+    plan = makePlan();   // tokenit ovat voineet liikkua ikkunan ollessa auki
+    const paint = d.colors !== 'off' && d.colors !== false, put = async p => { const cv = drawEvent(p, Q, paint); return save(await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 0.92))); };
+    const src = await put(plan), lo = plan.lowFloor >= 0 ? levels[plan.lowFloor] : null, below = lo ? { level: lo.id, elevation: lo.elevation?.bottom ?? 0, src: await put(debrisPlan(plan, ground(plan.lowFloor).g)) } : null, L = levels[q.floor], { floor, ...rest } = q;
+    await applyEvent(scene, plan, rest, src, { P, units: (SCALES[d.scale] ?? [5, 'ft'])[1], level: L.id, elevation: L.elevation?.bottom ?? 0, name: t(`EventKind.${q.kind}`), below });
+    const warn = words(plan);
     ui.notifications.info([t('Event.Done', { kind: t(`EventKind.${q.kind}`) }), warn].filter(Boolean).join(' '));
   } catch (err) { console.error(err); ui.notifications.error(`Stonequill: ${err.message}`); }
 }

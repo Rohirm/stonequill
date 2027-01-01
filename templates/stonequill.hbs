@@ -150,6 +150,9 @@
       {{#if canMove}}
       <button type="button" class="sq-sketch {{#if movesOn}}active{{/if}}" data-action="itemPad" aria-pressed="{{#if movesOn}}true{{else}}false{{/if}}" data-tooltip="{{localize 'STONEQUILL.ItemPadTip'}}"><i class="fa-solid fa-chair" inert></i> {{#if movesOn}}{{localize "STONEQUILL.SketchDone"}}{{else}}{{localize "STONEQUILL.ItemPad"}}{{/if}}</button>
       {{/if}}
+      {{#if canDoors}}
+      <button type="button" class="sq-sketch {{#if doorsOn}}active{{/if}}" data-action="doorPad" aria-pressed="{{#if doorsOn}}true{{else}}false{{/if}}" data-tooltip="{{localize 'STONEQUILL.DoorPadTip'}}"><i class="fa-solid fa-door-open" inert></i> {{#if doorsOn}}{{localize "STONEQUILL.SketchDone"}}{{else}}{{localize "STONEQUILL.DoorPad"}}{{/if}}</button>
+      {{/if}}
       {{#if showVariant}}
       <div class="form-group stacked"{{#if isMixed}} data-tooltip="{{localize 'STONEQUILL.MixVariantTip'}}"{{/if}}>
         <label>{{localize "STONEQUILL.DungeonLayout"}}</label>
@@ -431,6 +434,7 @@
       <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.TreasureTip'}}"><input type="checkbox" name="treasure" {{checked treasure}}> {{localize "STONEQUILL.Treasure"}}</label>
       {{/if}}
       {{#unless isArea}}<label class="sq-check" data-tooltip="{{localize 'STONEQUILL.FurnitureTip'}}"><input type="checkbox" name="furniture" {{checked furniture}}> {{localize "STONEQUILL.Furniture"}}</label>{{/unless}}
+      {{#unless isArea}}<label class="sq-check sq-sub" data-tooltip="{{localize 'STONEQUILL.LooseTip'}}"><input type="checkbox" name="looseItems" {{checked d.looseItems}}> {{localize "STONEQUILL.Loose"}}</label>{{/unless}}
       {{#if showRoofs}}<label class="sq-check" data-tooltip="{{localize 'STONEQUILL.LettersTip'}}"><input type="checkbox" name="letters" {{checked letters}}> {{localize "STONEQUILL.Letters"}}</label>{{/if}}
       {{#unless isArea}}<label class="sq-check" data-tooltip="{{localize 'STONEQUILL.FloorTexTip'}}"><input type="checkbox" name="floorTex" {{checked floorTex}}> {{localize "STONEQUILL.FloorTex"}}</label>{{/unless}}
       {{#unless isArea}}<label class="sq-check" data-tooltip="{{localize 'STONEQUILL.LightsTip'}}"><input type="checkbox" name="lights" {{checked d.lights}}> {{localize "STONEQUILL.Lights"}}</label>{{/unless}}
@@ -489,6 +493,19 @@
       <button type="button" data-action="itemReset" data-tooltip="{{localize 'STONEQUILL.ItemResetTip'}}"><i class="fa-solid fa-arrows-rotate" inert></i> {{localize "STONEQUILL.ItemReset"}}</button>
       <button type="button" data-action="itemPad"><i class="fa-solid fa-check" inert></i> {{localize "STONEQUILL.SketchDone"}}</button>
       <span class="sq-pad-hint sq-item-name" aria-live="polite"></span>
+    </div>
+    {{/if}}
+    {{#if doorsOn}}
+    <div class="sq-pad" role="toolbar" aria-label="{{localize 'STONEQUILL.DoorPad'}}">
+      <button type="button" data-action="doorAdd" aria-pressed="false"><i class="fa-solid fa-plus" inert></i> {{localize "STONEQUILL.DoorAdd"}}</button>
+      <select class="sq-door-type" aria-label="{{localize 'STONEQUILL.DoorType'}}" data-tooltip="{{localize 'STONEQUILL.DoorTypeTip'}}"></select>
+      <select class="sq-door-look" aria-label="{{localize 'STONEQUILL.DoorStyle'}}" data-tooltip="{{localize 'STONEQUILL.DoorLookTip'}}" hidden>{{#each doorLooks}}<option value="{{value}}">{{label}}</option>{{/each}}</select>
+      <button type="button" data-action="doorTurn" data-tooltip="R" hidden><i class="fa-solid fa-rotate-right" inert></i> {{localize "STONEQUILL.DoorTurn"}}</button>
+      <button type="button" data-action="doorDrop" data-tooltip="Delete"><i class="fa-solid fa-trash" inert></i> {{localize "STONEQUILL.DoorDrop"}}</button>
+      <button type="button" data-action="doorUndo" data-tooltip="Ctrl + Z"><i class="fa-solid fa-rotate-left" inert></i> {{localize "STONEQUILL.SketchUndo"}}</button>
+      <button type="button" data-action="doorReset" data-tooltip="{{localize 'STONEQUILL.DoorResetTip'}}"><i class="fa-solid fa-arrows-rotate" inert></i> {{localize "STONEQUILL.DoorReset"}}</button>
+      <button type="button" data-action="doorPad"><i class="fa-solid fa-check" inert></i> {{localize "STONEQUILL.SketchDone"}}</button>
+      <span class="sq-pad-hint sq-door-hint" aria-live="polite"></span>
     </div>
     {{/if}}
     <div class="sq-room" hidden>

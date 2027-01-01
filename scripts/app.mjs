@@ -1,11 +1,13 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { allLights, planOf, planPoint, itemAt, itemFits, drawItemMark, ROUGH, WEATHERS, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { looseOf, pickLoose, liftLoose, keepLoose } from './loose.mjs';
+import { renderLoose, doorAt, doorByKey, doorSpot, doorWalk, drawDoorMark, allLights, planOf, planPoint, itemAt, itemFits, drawItemMark, ROUGH, WEATHERS, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
 import { placeTraits, findPlace } from './places.mjs';
 import { SK, SKETCH_TYPES, sketchUsed, packSketch, unpackSketch, fitSketch, paintRect, paintLine, sketchFromMap } from './sketch.mjs';
+import { DOOR_KINDS, doorKey, doorKind, doorsFit, doorsUsed, changeDoor, dropDoor, backDoor, addDoor } from './doors.mjs';
 import { ITEM_KINDS, itemId, editsFit, editsUsed, editItem, addItem, newItem, turnItem } from './items.mjs';
 import { eventDialog, endEvents, activeEvents } from './events.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
@@ -34,7 +36,7 @@ const newFloor = (n, from = {}) => ({
 const defaultTerrain = (type, prev, now = 'green') => type === 'encounter' && now === 'green' ? { terrain: 'random' } : prev === 'encounter' && now === 'random' ? { terrain: 'green' } : {};
 const DEFAULT_DESIGN = () => ({
   style: 'stipple', size: 'm', scale: '5ft', title: '', colors: 'advanced', letters: true,
-  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: 'auto', tokens: true, hideFoes: false, starts: 'npc',
+  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: 'auto', tokens: true, hideFoes: false, starts: 'npc', looseItems: true,
   direction: 'down', floorHeight: 10, stairsPerLink: 1, stairSeed: randomSeed(), shipStairs: 'ends', tavernShape: 'random',
   floors: [newFloor(1)], current: 0,
 });
@@ -132,7 +134,7 @@ const choices = (list, value) => list.map(([v, label, disabled]) => ({ value: v,
 function loadDesign(saved, editor = false) {
   const d = DEFAULT_DESIGN();
   if (!saved || typeof saved !== 'object' || !Object.keys(saved).length) return d;   // {} = editoria ei ole vielä käytetty
-  if (!editor) { d.tokens = false; d.starts = 'none'; d.hideFoes = true; }   // ennen oletuksen vaihtoa tallennettu kartta: tokeneita tai merkkejä ei lisätä pyytämättä
+  if (!editor) { d.tokens = false; d.starts = 'none'; d.hideFoes = true; d.looseItems = false; }   // ennen oletuksen vaihtoa tallennettu kartta: tokeneita tai merkkejä ei lisätä pyytämättä
   if (!Array.isArray(saved.floors)) {
     const { type, density, loops, seed, ...rest } = saved;
     return { ...d, ...rest, floors: [{ ...newFloor(1), type: type ?? 'cave', density: density ?? 3, loops: loops ?? 0.4, seed: seed ?? randomSeed() }], current: 0 };
@@ -207,7 +209,7 @@ function defaultStack(type) {
 }
 
 // Aluekartan paikan oma kartta: tyylin asetukset nykyisestä suunnitelmasta, sisältö paikasta
-const PLACE_PREFS = ['style', 'doorStyle', 'colors', 'scale', 'letters', 'numbers', 'showTitle', 'frame', 'grid', 'showWalls', 'exportP', 'lights', 'lightsOn', 'tokens', 'hideFoes', 'roofs', 'treeWalls', 'notes', 'descriptions', 'furniture', 'floorTex', 'starts', 'traps', 'locks', 'treasure', 'time', 'season', 'floorHeight'];
+const PLACE_PREFS = ['looseItems', 'style', 'doorStyle', 'colors', 'scale', 'letters', 'numbers', 'showTitle', 'frame', 'grid', 'showWalls', 'exportP', 'lights', 'lightsOn', 'tokens', 'hideFoes', 'roofs', 'treeWalls', 'notes', 'descriptions', 'furniture', 'floorTex', 'starts', 'traps', 'locks', 'treasure', 'time', 'season', 'floorHeight'];
 function placeDesign(T, p, prefs = {}) {
   const q = placeTraits(T, p), d = { ...DEFAULT_DESIGN(), ...Object.fromEntries(PLACE_PREFS.filter(k => prefs[k] !== undefined).map(k => [k, prefs[k]])), ...defaultStack(q.type) };
   Object.assign(d, { title: p.name, size: q.size, terrain: q.terrain, condition: q.condition, stairSeed: q.seed('stairs') });
@@ -247,6 +249,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       rerollFolk: StonequillApp.#onRerollFolk, rerollRoom: StonequillApp.#onRerollRoom, restoreRoom: StonequillApp.#onRestoreRoom, closeRoom: StonequillApp.#onCloseRoom,
       rerollStairs: StonequillApp.#onRerollStairs,
       resetDefaults: StonequillApp.#onResetDefaults,
+      doorPad: StonequillApp.#onDoorPad, doorAdd: StonequillApp.#onDoorAdd, doorTurn: StonequillApp.#onDoorTurn, doorDrop: StonequillApp.#onDoorDrop, doorUndo: StonequillApp.#onDoorUndo, doorReset: StonequillApp.#onDoorReset,
       itemPad: StonequillApp.#onItemPad, itemTurn: StonequillApp.#onItemTurn, itemDrop: StonequillApp.#onItemDrop, itemUndo: StonequillApp.#onItemUndo, itemReset: StonequillApp.#onItemReset,
       sketchPad: StonequillApp.#onSketchPad, sketchTool: StonequillApp.#onSketchTool, sketchUndo: StonequillApp.#onSketchUndo, sketchClear: StonequillApp.#onSketchClear, sketchBase: StonequillApp.#onSketchBase, sketchRemove: StonequillApp.#onSketchRemove,
       tokenLibrary: StonequillApp.#onTokenLibrary,
@@ -309,8 +312,9 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async _prepareContext() {
     const d = this.#design, f = this.#floor, canSketch = SKETCH_TYPES.includes(f.type), sk = canSketch && sketchUsed(f.sketch); this.#padSync(); if (this.#moves && (this.#moves.f !== f || f.type === 'area' || d.furniture === false)) this.#moves = null;
+    const canDoors = f.type !== 'area' && (f.type !== 'cave' || sk); if (this.#gates && (this.#gates.f !== f || !canDoors)) this.#gates = null;
     return {
-      canSketch, sketch: sk, sketchFill: !!f.sketchFill, showAmounts: f.type !== 'area' && (!sk || f.sketchFill), canMove: f.type !== 'area' && d.furniture !== false, movesOn: !!this.#moves, itemKinds: this.#moves ? Object.keys(ITEM_KINDS).map(k => ({ value: k, label: itemName(k) })).sort((a, b) => a.label.localeCompare(b.label, game.i18n.lang)) : [], padOn: !!this.#pad, padTools: PAD_TOOLS.map(([id, icon]) => ({ id, icon, label: t(`SketchTool.${id}`), tip: t(`SketchToolTip.${id}`), on: this.#pad?.tool === id })), padSizes: PAD_SIZES.map(v => ({ value: v, label: t('SketchSize', { n: v }), selected: v === this.#pad?.size })),
+      canSketch, sketch: sk, sketchFill: !!f.sketchFill, showAmounts: f.type !== 'area' && (!sk || f.sketchFill), canMove: f.type !== 'area' && d.furniture !== false, movesOn: !!this.#moves, canDoors, doorsOn: !!this.#gates, doorLooks: this.#gates ? [{ value: '', label: t('DoorLookMap') }, ...DOOR_STYLES.map(([value, k]) => ({ value, label: t(k) }))] : [], itemKinds: this.#moves ? Object.keys(ITEM_KINDS).map(k => ({ value: k, label: itemName(k) })).sort((a, b) => a.label.localeCompare(b.label, game.i18n.lang)) : [], padOn: !!this.#pad, padTools: PAD_TOOLS.map(([id, icon]) => ({ id, icon, label: t(`SketchTool.${id}`), tip: t(`SketchToolTip.${id}`), on: this.#pad?.tool === id })), padSizes: PAD_SIZES.map(v => ({ value: v, label: t('SketchSize', { n: v }), selected: v === this.#pad?.size })),
       d, f, isMainFloor: d.current === mainIndex(d),
       multi: d.floors.length > 1,
       floorTabs: d.floors.map((fl, i) => ({ index: i, name: fl.name, active: i === d.current, main: i === mainIndex(d), lv: levelOf(d, i) }))
@@ -409,8 +413,9 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const wrap = this.element.querySelector('.sq-canvas-wrap'), cv = wrap?.querySelector('canvas.sq-preview'); if (!cv) return;
     this.#resize?.disconnect(); this.#resize = new ResizeObserver(() => this.#layoutView()); this.#resize.observe(wrap);
     wrap.addEventListener('wheel', ev => { ev.preventDefault(); this.#zoomBy(Math.exp(-Math.max(-240, Math.min(240, ev.deltaMode ? ev.deltaY * 40 : ev.deltaY)) * 0.0018), ev.clientX, ev.clientY); }, { passive: false });
-    wrap.addEventListener('dblclick', () => { if (!this.#pad && !this.#moves) this.#fitView(); });
+    wrap.addEventListener('dblclick', () => { if (!this.#pad && !this.#moves && !this.#gates) this.#fitView(); });
     if (this.#moves) this.#bindItems(wrap);
+    if (this.#gates) this.#bindGates(wrap);
     const brush = this.element.querySelector('.sq-pad select.sq-brush'); brush?.addEventListener('input', ev => ev.stopPropagation()); brush?.addEventListener('change', ev => { ev.stopPropagation(); if (this.#pad) this.#pad.size = Number(brush.value); });
     wrap.classList.toggle('sketching', !!this.#pad);
     const pick = this.element.querySelector('.sq-room select');
@@ -420,6 +425,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     wrap.addEventListener('pointerdown', ev => {
       if (this.#pad && ev.button === 0) return this.#padStroke(ev, wrap, cv);   // luonnostila: vasen painike maalaa, muut siirtävät karttaa
       if (this.#moves && ev.button === 0) return this.#itemDown(ev, wrap);   // kalustetila: vasen painike siirtää kalusteita
+      if (this.#gates && ev.button === 0) return this.#gateDown(ev, wrap);   // ovitila: vasen painike valitsee tai lisää oven
       // Napsautus valitsee huoneen, raahaus siirtää suurennettua karttaa
       const sx = ev.clientX, sy = ev.clientY; let far = false;
       const click = e => { if (!far && ev.button === 0 && Math.hypot(e.clientX - sx, e.clientY - sy) < 5) this.#pickRoom(e.clientX, e.clientY); };
@@ -473,7 +479,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const view = this.element.querySelector('canvas.sq-preview'); stairWords(); const cv = render(m, opt, P);
     view.width = cv.width; view.height = cv.height;
     const ctx = view.getContext('2d'); ctx.drawImage(cv, 0, 0);
-    this.#shown = { m, opt, P }; this.#showRoom(); this.#padDraw(); this.#itemDraw(); this.#layoutView();
+    this.#shown = { m, opt, P }; this.#showRoom(); this.#padDraw(); this.#itemDraw(); this.#gateDraw(); this.#layoutView();
     if (m.area) { drawAreaGrid(ctx, cv.width, cv.height, P, opt.areaGrid); return 0; }   // esikatselussa näkyy Foundryn ruudukko
     const walls = opt.showWalls ? drawFoundryOverlay(ctx, m, opt, P).filter(w => w.type === 'wall').length : 0;
     drawHidden(ctx, m, P, t('Desc.trapCode')); return walls;
@@ -554,7 +560,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       direction: str('direction', d.direction), floorHeight: Math.max(1, num('floorHeight', d.floorHeight) || 10),
       stairsPerLink: num('stairsPerLink', d.stairsPerLink), shipStairs: str('shipStairs', d.shipStairs ?? 'ends'), tavernShape: str('tavernShape', d.tavernShape ?? 'wide'),
       stairSeed: Math.max(0, Math.floor(num('stairSeed', d.stairSeed) || 0)),
-      roofs: bool('roofs', d.roofs ?? true), treeWalls: bool('treeWalls', d.treeWalls ?? true), notes: bool('notes', d.notes ?? true), descriptions: bool('descriptions', d.descriptions ?? true), traps: str('traps', d.traps ?? 'none'), locks: bool('locks', !!d.locks), treasure: bool('treasure', !!d.treasure), starts: str('starts', startsValue(d)), tokens: bool('tokens', !!d.tokens), hideFoes: bool('hideFoes', d.hideFoes ?? true), furniture: bool('furniture', d.furniture ?? true), colors: str('colors', colorModeOf(d)), letters: bool('letters', d.letters ?? true), floorTex: bool('floorTex', d.floorTex ?? true),
+      roofs: bool('roofs', d.roofs ?? true), treeWalls: bool('treeWalls', d.treeWalls ?? true), notes: bool('notes', d.notes ?? true), descriptions: bool('descriptions', d.descriptions ?? true), traps: str('traps', d.traps ?? 'none'), locks: bool('locks', !!d.locks), treasure: bool('treasure', !!d.treasure), starts: str('starts', startsValue(d)), tokens: bool('tokens', !!d.tokens), hideFoes: bool('hideFoes', d.hideFoes ?? true), furniture: bool('furniture', d.furniture ?? true), looseItems: bool('looseItems', !!d.looseItems), colors: str('colors', colorModeOf(d)), letters: bool('letters', d.letters ?? true), floorTex: bool('floorTex', d.floorTex ?? true),
     });
     // Sataman kerrokset ylhäältä alas: kapakan yläkerta, katutaso, kellari, muut; suunta alaspäin.
     const keepMain = d.floors[mainIndex(d)];
@@ -590,7 +596,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const { m, opt, P } = this.#shown, mark = this.element.querySelector('canvas.sq-mark'), bar = this.element.querySelector('.sq-room'); if (!mark || !bar) return;
     const r = this.#room, s = r && r.sign === m.planSign && r.floor === this.#design.current ? roomByKey(m, r.key) : null; if (!s) this.#room = null;
     const src = this.element.querySelector('canvas.sq-preview'); mark.width = s ? src.width : 1; mark.height = s ? src.height : 1; if (s) drawRoomMark(mark.getContext('2d'), m, s, P);
-    bar.hidden = !!this.#pad || !!this.#moves || m.area || m.encounter || !(m.roomKinds?.length || m.labels.length); bar.classList.toggle('picked', !!s);
+    bar.hidden = !!this.#pad || !!this.#moves || !!this.#gates || m.area || m.encounter || !(m.roomKinds?.length || m.labels.length); bar.classList.toggle('picked', !!s);
     for (const b of bar.querySelectorAll('button, select')) b.hidden = !s;
     const kind = s && (s.kind ? t(`RoomKind.${s.kind}`) : t('RoomCave')), name = s?.label?.text ? `${s.label.text} · ${kind}` : kind;
     bar.querySelector('.sq-room-name').textContent = s ? name : t('RoomHint'); if (!s) return;
@@ -629,7 +635,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   // Luonnoksen ruudut läpikuultavina valmiin kartan päällä
   #padDraw() {
     const cv = this.element.querySelector('canvas.sq-draw'), src = this.element.querySelector('canvas.sq-preview'); if (!cv) return;
-    this.#padSync(); const p = this.#pad; if (!p) { if (!this.#moves) cv.width = cv.height = 1; return; }
+    this.#padSync(); const p = this.#pad; if (!p) { if (!this.#moves && !this.#gates) cv.width = cv.height = 1; return; }
     const { cols, rows, grid } = p.q, k = Math.max(4, Math.min(24, Math.floor(src.width / cols))), ctx = cv.getContext('2d'), used = grid.some(v => v); cv.width = cols * k; cv.height = rows * k;
     ctx.fillStyle = `rgba(250,247,240,${used ? 0.35 : 0.88})`; ctx.fillRect(0, 0, cv.width, cv.height);
     for (let i = 0; i < grid.length; i++) if (grid[i]) { ctx.fillStyle = PAD_COLORS[grid[i]]; ctx.fillRect(i % cols * k, Math.floor(i / cols) * k, k, k); }
@@ -655,7 +661,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#save(); if (was !== sketchUsed(f.sketch)) this.render(); else this.#drawPreview();   // ensimmäinen veto piilottaa arvonnan valinnat
   }
   static #onSketchPad() {
-    this.#readForm(); this.#room = null; this.#moves = null; this.#pad = this.#pad ? null : { f: null, q: {}, cells: null, tool: 'hall', size: 3, undo: [] }; this.render();
+    this.#readForm(); this.#room = null; this.#moves = this.#gates = null; this.#pad = this.#pad ? null : { f: null, q: {}, cells: null, tool: 'hall', size: 3, undo: [] }; this.render();
   }
   static #onSketchTool(ev, target) {
     if (!this.#pad) return; this.#pad.tool = target.dataset.tool;
@@ -721,7 +727,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const end = e => { if (e.pointerId !== id) return; for (const [n, h] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) wrap.removeEventListener(n, h); mv.drag = false; if (e.type === 'pointercancel' || to === f || !ok) return this.#itemDraw(); this.#itemChange(f, to); };
     wrap.addEventListener('pointermove', move); wrap.addEventListener('pointerup', end); wrap.addEventListener('pointercancel', end);
   }
-  static #onItemPad() { this.#readForm(); this.#room = null; this.#pad = null; this.#moves = this.#moves ? null : { f: this.#floor, sel: null, add: null, undo: [], drag: false }; this.render(); }
+  static #onItemPad() { this.#readForm(); this.#room = null; this.#pad = this.#gates = null; this.#moves = this.#moves ? null : { f: this.#floor, sel: null, add: null, undo: [], drag: false }; this.render(); }
   static #onItemTurn() {
     const f = this.#picked(); if (!f) return; let to = f;
     // Seuraava asento, joka mahtuu; tarvittaessa puoli ruutua tai ruudun sivummalla
@@ -731,6 +737,62 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static #onItemDrop() { const f = this.#picked(); if (f) this.#itemChange(f, null); }
   static #onItemUndo() { const mv = this.#moves; if (!mv?.undo.length) return; const e = mv.undo.pop(); this.#readForm(); if (e) this.#floor.furnEdits = e; else delete this.#floor.furnEdits; mv.sel = null; this.#save(); this.#drawPreview(); }
   static #onItemReset() { if (this.#moves) this.#itemSave(null, null); }
+
+  // ---------- Ovien muokkaus ----------
+  // gates = { f: kerros, sel: valitun oven avain, add: lisätäänkö ovea, undo: [doorEdits] }
+  #gates = null;
+  #gateEdits() { const { m, opt } = this.#shown, e = this.#floor.doorEdits, sign = m.planSign; return doorsFit(e, sign, opt.seed) ? e : { sign, seed: opt.seed, set: {}, out: [], put: [] }; }
+  #gatePicked() { const s = this.#gates?.sel; return s ? doorByKey(this.#shown.m, s) : null; }
+  #gateDraw(ghost = null) {
+    const gt = this.#gates, cv = this.element.querySelector('canvas.sq-draw'), src = this.element.querySelector('canvas.sq-preview'); if (!gt || !cv || !this.#shown) return;
+    const { m, opt } = this.#shown, P = src.width / m.cols, d = this.#gatePicked(); if (!d) gt.sel = null; cv.width = src.width; cv.height = src.height;
+    const ctx = cv.getContext('2d'); if (d) drawDoorMark(ctx, m, d, P); if (ghost) drawDoorMark(ctx, m, ghost, P, true);
+    const q = a => this.element.querySelector(`[data-action="${a}"]`), type = this.element.querySelector('.sq-door-type'), look = this.element.querySelector('.sq-door-look'); if (!type) return;
+    const kind = d && doorKind(d), wide = d?.kind === 'gate' || d?.gate, leaf = kind === 'door' || kind === 'locked';
+    type.disabled = !d; type.replaceChildren(...[...DOOR_KINDS.filter(k => k !== 'secret' || !wide), ...(d && (kind === 'broken' || d.was === 'broken') ? ['broken'] : [])].map(k => new Option(t(`DoorKind.${k}`), k, false, k === kind))); if (!d) type.replaceChildren(new Option(t('DoorType'), ''));
+    look.hidden = !leaf; look.value = d?.look ?? ''; q('doorTurn').hidden = !leaf || (d.look ?? opt.doorStyle) === 'plain'; q('doorDrop').disabled = !d;
+    q('doorUndo').disabled = !gt.undo.length; q('doorReset').disabled = !doorsFit(this.#floor.doorEdits, m.planSign, opt.seed);
+    q('doorAdd').classList.toggle('active', gt.add); q('doorAdd').setAttribute('aria-pressed', gt.add); this.element.querySelector('.sq-door-hint').textContent = t(gt.add ? 'DoorPlace' : d ? (leaf ? 'DoorHintLeaf' : 'DoorHintPicked') : 'DoorHint');
+  }
+  #gateSave(e, sel) {
+    const gt = this.#gates, f = this.#floor; this.#readForm(); if (this.#floor !== f) return;
+    gt.undo.push(f.doorEdits ?? null); if (gt.undo.length > 50) gt.undo.shift();
+    if (doorsUsed(e)) f.doorEdits = e; else delete f.doorEdits; gt.sel = sel; this.#save(); this.#drawPreview();
+  }
+  // Kartta muutosten kanssa kokeeksi: pääseekö ovesta läpi tai pääseekö poistetun oven ohi muuta kautta
+  #gateTry(e, d, near) { const opt = { ...this.#shown.opt, doorEdits: e }, m = buildMap(opt), q = near ? doorByKey(m, doorKey(d)) : d; return !!q && doorWalk(m, opt, q, near); }
+  #gateSet(patch) { const d = this.#gatePicked(); if (d) this.#gateSave(changeDoor(this.#gateEdits(), d, patch), doorKey(d)); }
+  #bindGates(wrap) {
+    wrap.tabIndex = 0;
+    for (const [sel, key] of [['.sq-door-type', 'type'], ['.sq-door-look', 'look']]) { const el = this.element.querySelector(sel); el?.addEventListener('input', ev => ev.stopPropagation()); el?.addEventListener('change', ev => { ev.stopPropagation(); this.#gateSet({ [key]: el.value || undefined }); }); }
+    wrap.addEventListener('pointermove', ev => { if (this.#gates?.add) this.#gateDraw(doorSpot(this.#shown.m, ...this.#point(ev))?.d); });
+    wrap.addEventListener('pointerleave', () => { if (this.#gates?.add) this.#gateDraw(); });
+    wrap.addEventListener('keydown', ev => {
+      const key = ev.key.toLowerCase(), gt = this.#gates, go = key === 'r' ? StonequillApp.#onDoorTurn : key === 'delete' || key === 'backspace' ? StonequillApp.#onDoorDrop : key === 'z' && (ev.ctrlKey || ev.metaKey) ? StonequillApp.#onDoorUndo : null;
+      if (!gt || (!go && key !== 'escape')) return; ev.preventDefault(); ev.stopPropagation(); if (go) go.call(this); else { gt.add = false; gt.sel = null; this.#gateDraw(); }
+    });
+  }
+  #gateDown(ev, wrap) {
+    const gt = this.#gates, m = this.#shown.m, at = this.#point(ev); ev.preventDefault(); wrap.focus({ preventScroll: true });
+    if (!gt.add) { const d = doorAt(m, ...at); gt.sel = d && doorKey(d); return this.#gateDraw(); }
+    const s = doorSpot(m, ...at); if (!s) return void ui.notifications.warn(t('DoorNoRoom'));
+    const e = s.back ? backDoor(this.#gateEdits(), s.d) : addDoor(this.#gateEdits(), s.d); if (!s.back && !this.#gateTry(e, s.d, true)) return void ui.notifications.warn(t('DoorNoRoom'));
+    gt.add = false; this.#gateSave(e, doorKey(s.back ? s.d : e.put.at(-1)));
+  }
+  static #onDoorPad() { this.#readForm(); this.#room = null; this.#pad = null; this.#moves = null; this.#gates = this.#gates ? null : { f: this.#floor, sel: null, add: false, undo: [] }; this.render(); }
+  static #onDoorAdd() { const gt = this.#gates; if (!gt) return; gt.add = !gt.add; gt.sel = null; this.#gateDraw(); this.element.querySelector('.sq-canvas-wrap')?.focus({ preventScroll: true }); }
+  // Seuraava avautumistapa: sarana toiselle puolelle, sitten ovi toiseen huoneeseen; pariovissa vain suunta
+  static #onDoorTurn() {
+    const d = this.#gatePicked(); if (!d || !['door', 'locked'].includes(doorKind(d)) || (d.look ?? this.#shown.opt.doorStyle) === 'plain') return;
+    this.#gateSet({ turn: ((d.turn ?? 0) + (d.gate || d.kind === 'gate' ? 2 : 1)) % 4 });
+  }
+  static #onDoorDrop() {
+    const d = this.#gatePicked(); if (!d) return; const e = dropDoor(this.#gateEdits(), d);
+    if (doorWalk(this.#shown.m, this.#shown.opt, d) && !this.#gateTry(e, d, false)) return void ui.notifications.warn(t('DoorCutsOff'));
+    this.#gateSave(e, null);
+  }
+  static #onDoorUndo() { const gt = this.#gates; if (!gt?.undo.length) return; const e = gt.undo.pop(); this.#readForm(); if (e) this.#floor.doorEdits = e; else delete this.#floor.doorEdits; gt.sel = null; this.#save(); this.#drawPreview(); }
+  static #onDoorReset() { if (this.#gates) this.#gateSave(null, null); }
 
   #updateTabNames() {
     this.element.querySelectorAll('.sq-floor-name').forEach(b => { b.textContent = this.#design.floors[Number(b.dataset.index)]?.name ?? ''; });
@@ -1028,11 +1090,12 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     {
       const folder = this.#folder(), FP = foundry.applications.apps.FilePicker.implementation;
       await ensureFolder(folder);
-      const floors = [];
+      const floors = [], ready = [], loose = d.looseItems ? (() => { stairWords(); d.floors.forEach((_, i) => { const opt = floorOptions(d, i); ready.push({ opt, m: buildMap(opt) }); });
+        const all = ready.map(q => looseOf(q.m, q.opt)), got = pickLoose(all, mainIndex(d)), n = all.flat().length; if (n > got.flat().length) ui.notifications.info(t('LooseLeft', { n: got.flat().length, all: n })); return got; })() : [], pics = new Map();
       for (let i = 0; i < d.floors.length; i++) {
         target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('Drawing', { i: i + 1, n: d.floors.length })}`;
         await new Promise(r => setTimeout(r, 20));      // anna napin päivittyä ennen raskasta piirtoa
-        stairWords(); const opt = floorOptions(d, i), m = buildMap(opt), cv = render(m, opt, P);
+        stairWords(); const { opt, m } = ready[i] ?? (() => { const opt = floorOptions(d, i); return { opt, m: buildMap(opt) }; })(); liftLoose(m, loose[i] ?? []); const cv = render(m, opt, P); liftLoose(m, []);
         // Häviötön WebP (laatu 1): samat pikselit kuin PNG, noin kolmannes koosta. Jos selain ei osaa WebP:tä, tulee PNG.
         const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 1));
         const ext = blob.type === 'image/webp' ? 'webp' : 'png';
@@ -1049,7 +1112,15 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
           if (!rr || rr.status === 'error') throw new Error(rr?.message ?? t('SaveFailed'));
           roofs.push({ ...roofRect(m.houses[k]), src: rr.path ?? `${folder}/${rn}` });
         }
-        floors.push({ m, opt, src: res.path ?? `${folder}/${fileName}`, roofs });
+        // Irralliset kalusteet: jokaisesta erilaisesta esineestä yksi kuva
+        const items = []; for (const q of loose[i] ?? []) {
+          if (!pics.has(q.img)) { if (!pics.size) await ensureFolder(`${folder}/furniture`);
+            const fc = renderLoose(q, P, opt), fb = await new Promise((ok, no) => fc.toBlob(b => b ? ok(b) : no(new Error(t('PngFailed'))), 'image/webp', 1)), fn = `${q.img}-${P}-${await contentMark(fb)}.${fb.type === 'image/webp' ? 'webp' : 'png'}`;
+            const fr = await FP.upload('data', `${folder}/furniture`, new File([fb], fn, { type: fb.type }), {}, { notify: false }); if (!fr || fr.status === 'error') throw new Error(fr?.message ?? t('SaveFailed'));
+            pics.set(q.img, fr.path ?? `${folder}/furniture/${fn}`); }
+          items.push({ ...q, src: pics.get(q.img) });
+        }
+        floors.push({ m, opt, src: res.path ?? `${folder}/${fileName}`, roofs, loose: items });
       }
       return floors;
     }
@@ -1186,7 +1257,7 @@ export const createRoomNotes = syncRoomNotes;
 function sceneData(floors, d, P, levelIds = []) {
   return foundryScene(floors, d, P, {
     sceneDefault: seed => t('SceneDefault', { seed }), stairs: t('RegionStairs'), changeLevel: t('BehaviorChangeLevel'),
-    water: t('RegionWater'), waterBehavior: t('BehaviorWater'), dark: t('RegionTomb'), ice: t('RegionIce'), iceBehavior: t('BehaviorIce'), lead: t('RegionLead'), leadBehavior: t('BehaviorLead'), rough: k => t(`RoughKind.${k}`), dry: t('RegionDry'),
+    water: t('RegionWater'), waterBehavior: t('BehaviorWater'), dark: t('RegionTomb'), ice: t('RegionIce'), iceBehavior: t('BehaviorIce'), item: k => t(`Desc.Furn.${k}`).split('|')[0], lead: t('RegionLead'), leadBehavior: t('BehaviorLead'), rough: k => t(`RoughKind.${k}`), dry: t('RegionDry'),
   }, levelIds);
 }
 
@@ -1199,8 +1270,9 @@ export async function replaceSceneContent(scene, data) {
     Wall: scene.walls.filter(w => legacy || gen(w)),
     Region: scene.regions.filter(r => gen(r) || (legacy && r.behaviors.some(b => ['changeLevel', 'modifyMovementCost'].includes(b.type)))),
     AmbientLight: scene.lights.filter(l => gen(l) || (legacy && OLD_LIGHT_COLORS.has(String(l.config.color?.css ?? l.config.color ?? '')))),
-    Tile: scene.tiles.filter(x => x.flags?.[MODULE_ID]?.roof),
+    Tile: scene.tiles.filter(x => x.flags?.[MODULE_ID]?.roof || x.flags?.[MODULE_ID]?.loose),
   };
+  data = keepLoose(scene, data);   // pelissä siirretyt kalusteet pysyvät paikoillaan
   for (const [type, docs] of Object.entries(del)) if (docs.length) await scene.deleteEmbeddedDocuments(type, docs.map(x => x.id));
   // Tasot: päivitä olemassa olevat, luo uudet, siirrä poistuvien tasojen tokenit aloitustasolle ja poista tasot
   const have = new Set(scene.levels.map(l => l.id)), want = new Set(data.levels.map(l => l._id));
@@ -1211,7 +1283,7 @@ export async function replaceSceneContent(scene, data) {
     width: data.width, height: data.height, padding: data.padding, grid: data.grid, tokenVision: data.tokenVision,
     // Itse Foundryssa valittu sää säilyy, jos kartalle ei ole valittu säätä Stonequillissa
     ...(data.weather || (fl.design?.weather ?? 'clear') !== 'clear' ? { weather: data.weather ?? '' } : {}),
-    environment: data.environment, initialLevel: data.initialLevel, flags: { [MODULE_ID]: data.flags[MODULE_ID] },
+    environment: data.environment, initialLevel: data.initialLevel, flags: { [MODULE_ID]: { loose: [], ...data.flags[MODULE_ID] } },
   });
   const gone = scene.levels.filter(l => !want.has(l.id)).map(l => l.id);
   const moved = scene.tokens.filter(tk => gone.includes(tk.level)).map(tk => ({ _id: tk.id, level: data.initialLevel }));

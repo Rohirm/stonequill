@@ -4,6 +4,7 @@
 import { AREA_ISLES, areaTerrain, drawArea, drawAreaGrid, AREA_K } from './area.mjs';
 import { SK, SKETCH_TYPES, sketchUsed, sketchType, unpackSketch, fitSketch } from './sketch.mjs';
 import { itemKey, editsFit } from './items.mjs';
+import { doorKey, doorKind, setKind, doorsFit } from './doors.mjs';
 
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
 const TAU = Math.PI * 2;
@@ -312,7 +313,7 @@ const stairHitsWall = (m, q) => { if (!m.classify) return false;
 function designLinks(design) {
   if (LINKS_OVERRIDE) return LINKS_OVERRIDE;
   if (design.floors.length < 2 || !mixedStack(design)) return rawDesignLinks(design);
-  const key = JSON.stringify({ ...design, title: undefined, current: undefined, floors: design.floors.map(f => ({ ...f, name: undefined, roomDice: undefined, furnEdits: undefined })) });
+  const key = JSON.stringify({ ...design, title: undefined, current: undefined, floors: design.floors.map(f => ({ ...f, name: undefined, roomDice: undefined, furnEdits: undefined, doorEdits: undefined })) });
   if (linksCache.has(key)) return linksCache.get(key);
   // Tornin tai linnoituksen muurit tunnetaan jo suunnitelmasta: portaat eivät saa osua niihin.
   const [cols, rows] = designDims(design), ff = design.floors.find(f => f.type === 'fortress');
@@ -7472,10 +7473,10 @@ function startSpots(m, opt) {
 }
 // Pelinjohtajan merkit editorin esikatseluun (ei vietävään kuvaan)
 function drawHidden(ctx, m, P, code = 'A') {
-  const H = m.hidden ?? { traps: [], treasure: [] }; if (!m.hidden && !m.start) return;
+  const H = m.hidden ?? { traps: [], treasure: [] }; const shut = doorList(planOf(m)).filter(d => d.locked); if (!m.hidden && !m.start && !shut.length) return;
   const r = Math.max(7, P * 0.55); ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = Math.max(1, P * 0.07); ctx.strokeStyle = '#fff';
   const mark = (x, y, col, s) => { ctx.beginPath(); ctx.arc(x * P, y * P, r, 0, TAU); ctx.fillStyle = col; ctx.fill(); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(r * 1.05)}px sans-serif`; ctx.fillText(s, x * P, y * P); };
-  for (const d of m.doors) if (d.locked) { const at = [d.rx + 0.5 + d.dx * 0.5, d.ry + 0.5 + d.dy * 0.5], [x, y] = m.orientOf ? m.orientOf.X.p(...at) : at, w = r * 0.7; ctx.fillStyle = '#5a5f6e'; ctx.fillRect(x * P - w, y * P - w * 0.7, w * 2, w * 1.6); ctx.beginPath(); ctx.arc(x * P, y * P - w * 0.7, w * 0.6, Math.PI, 0); ctx.save(); ctx.strokeStyle = '#5a5f6e'; ctx.lineWidth = w * 0.4; ctx.stroke(); ctx.restore(); }
+  for (const d of shut) { const at = doorMid(d), [x, y] = m.orientOf ? m.orientOf.X.p(...at) : at, w = r * 0.7; ctx.fillStyle = '#5a5f6e'; ctx.fillRect(x * P - w, y * P - w * 0.7, w * 2, w * 1.6); ctx.beginPath(); ctx.arc(x * P, y * P - w * 0.7, w * 0.6, Math.PI, 0); ctx.save(); ctx.strokeStyle = '#5a5f6e'; ctx.lineWidth = w * 0.4; ctx.stroke(); ctx.restore(); }
   for (const t of H.treasure) mark(t.x, t.y, '#b8860b', '★');
   H.traps.forEach((t, k) => mark(t.x, t.y, '#c0282d', `${code}${k + 1}`));
   for (const s of m.start?.folk ?? []) mark(s.x, s.y, { leader: '#7b1fa2', guard: '#2e7d32', folk: '#8d5524', prisoner: '#5a5f6e' }[s.kind], s.kind === 'leader' ? '♛' : String(s.n));
@@ -7778,7 +7779,7 @@ function caveDecor(m, opt, only = null) {
 function drawFurniture(ctx, m, P, adv = false, paint = adv) {
   let cur = '#fff';
   const u = P, lw = Math.max(1, P * 0.05), thin = Math.max(0.6, P * 0.025);
-  const list = m.furniture.slice().sort((a, b) => (b.t === 'rug') - (a.t === 'rug'));
+  const list = m.furniture.filter(f => !m.looseOut?.items.has(f)).sort((a, b) => (b.t === 'rug') - (a.t === 'rug'));
   const box = (x0, y0, x1, y1, fill = 'F', w = lw) => { ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); if (fill) { ctx.fillStyle = fill === 'F' ? cur : fill; ctx.fill(); } ctx.lineWidth = w; ctx.strokeStyle = INK; ctx.stroke(); };
   const circ = (x, y, r, fill = 'F', w = lw) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); if (fill) { ctx.fillStyle = fill === 'F' ? cur : fill; ctx.fill(); } if (w) { ctx.lineWidth = w; ctx.strokeStyle = INK; ctx.stroke(); } };
   const line = (x0, y0, x1, y1, w = thin) => { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.lineWidth = w; ctx.strokeStyle = INK; ctx.stroke(); };
@@ -8032,6 +8033,7 @@ function buildMapLocal(opt) {
   if (startsOf(opt) !== 'none' || opt.tokens || m.setup) startSpots(m, opt);
   nightLights(m, opt);
   addFires(m, opt);
+  applyDoors(m, opt);
   return m;
 }
 
@@ -8193,6 +8195,139 @@ function drawItemMark(ctx, m, f, P, { ghost = false, ok = true, color = true } =
   if (ghost) { ctx.globalAlpha = 0.85; drawFurniture(ctx, { furniture: [f] }, P, color, color); ctx.globalAlpha = 1; }
   ctx.fillStyle = ok ? 'rgba(214,120,20,0.18)' : 'rgba(200,20,20,0.35)'; ctx.strokeStyle = ok ? 'rgba(200,90,10,0.95)' : 'rgba(190,10,10,0.95)'; ctx.lineWidth = Math.max(2, P * 0.1);
   ctx.fillRect(f.x * P, f.y * P, f.w * P, f.h * P); ctx.strokeRect(f.x * P, f.y * P, f.w * P, f.h * P); ctx.restore();
+}
+
+// ================= Ovien muokkaus =================
+// Tehdään aivan viimeisenä, joten väki, valot ja kalusteet pysyvät paikoillaan. m.plugs = umpeen muuratut oviaukot, m.doorsGone = poistetut ovet.
+const isDoorway = o => o.kind === 'door' || o.kind === 'gate';
+const doorList = m => [...m.doors, ...m.openings.filter(isDoorway)];
+const doorMid = d => d.rx !== undefined ? [d.rx + 0.5 + d.dx * 0.5, d.ry + 0.5 + d.dy * 0.5] : [d.x, d.y];
+// Pääportin toinen puolisko: pariovia muutetaan yhdessä
+const doorTwin = (m, d) => d.gate ? m.doors.find(q => q !== d && q.gate && q.dx === d.dx && q.dy === d.dy && Math.abs(q.rx - d.rx) + Math.abs(q.ry - d.ry) === 1) : null;
+const doorPair = (m, d) => [d, doorTwin(m, d)].filter(Boolean);
+// Ruudut, joiden kautta aukon keskilinja kulkee
+function throughCells(m, o) {
+  const out = []; for (let s = -o.hd - 0.5; s <= o.hd + 0.5; s += 0.1) { const i = Math.floor(o.x + o.nx * s), j = Math.floor(o.y + o.ny * s), k = j * m.cols + i; if (inb(m, i, j) && out.at(-1) !== k) out.push(k); } return out;
+}
+const setBlocked = (m, a, b, on) => { for (const q of [a + '|' + b, b + '|' + a]) on ? m.blocked.add(q) : m.blocked.delete(q); };
+function wallUp(m, d) {
+  const C = m.cols;
+  if (d.rx !== undefined) {
+    m.doors = m.doors.filter(q => q !== d); setBlocked(m, d.ry * C + d.rx, (d.ry + d.dy) * C + d.rx + d.dx, true);
+    if (!d.partition) return void (m.plugs ??= []).push({ rx: d.rx, ry: d.ry, dx: d.dx, dy: d.dy, type: 'secret' });
+    const x = d.rx + (d.dx > 0 ? 1 : 0), y = d.ry + (d.dy > 0 ? 1 : 0); m.edges.push(d.dx ? [x, d.ry, x, d.ry + 1] : [d.rx, y, d.rx + 1, y]); return;
+  }
+  m.openings = m.openings.filter(q => q !== d); const on = throughCells(m, d);
+  on.forEach((k, n) => { if (m.grid[k] === OUT && m.classify?.(k % C + 0.5, Math.floor(k / C) + 0.5) === M_MASONRY) m.grid[k] = WALL; if (n && walkable(m.grid[k]) && walkable(m.grid[on[n - 1]])) setBlocked(m, k, on[n - 1], true); });
+  for (const o of m.openings) if (isDoorway(o) && Math.hypot(o.x - d.x, o.y - d.y) < 4) openPassage(m, o);
+}
+// Väliseinän pala ruutujen a ja b välissä: seinän indeksi m.edges:issä tai -1
+function edgeAt(m, d) {
+  const L = d.dx ? d.rx + 1 : d.ry + 1, c = (d.dx ? d.ry : d.rx) + 0.5;
+  return m.edges.findIndex(([x0, y0, x1, y1]) => d.dx ? Math.abs(x0 - L) < 0.01 && Math.abs(x1 - L) < 0.01 && Math.min(y0, y1) < c && Math.max(y0, y1) > c : Math.abs(y0 - L) < 0.01 && Math.abs(y1 - L) < 0.01 && Math.min(x0, x1) < c && Math.max(x0, x1) > c);
+}
+// Puhkaisee oven paikan seinään; null, jos paikka ei enää kelpaa (esim. kunto on muuttunut)
+function cutDoor(m, b) {
+  const C = m.cols;
+  if (b.rx !== undefined) {
+    const d = { ...b, type: 'door', own: true }, a = b.ry * C + b.rx;
+    if (!inb(m, b.rx, b.ry) || !inb(m, b.rx + b.dx, b.ry + b.dy) || !walkable(m.grid[a])) return null;
+    if (b.partition) {
+      const n = edgeAt(m, b); if (n < 0) return null; const [x0, y0, x1, y1] = m.edges[n], lo = b.dx ? b.ry : b.rx;
+      const ends = b.dx ? [Math.min(y0, y1), Math.max(y0, y1)] : [Math.min(x0, x1), Math.max(x0, x1)], bits = [[ends[0], lo], [lo + 1, ends[1]]].filter(([p, q]) => q - p > 0.05);
+      m.edges.splice(n, 1, ...bits.map(([p, q]) => b.dx ? [x0, p, x0, q] : [p, y0, q, y0])); setBlocked(m, a, a + b.dx + b.dy * C, false); m.doors.push(d); return d;
+    }
+    const cells = Array.from({ length: b.len }, (_, n) => [b.rx + b.dx * (n + 1), b.ry + b.dy * (n + 1)]), end = [b.rx + b.dx * (b.len + 1), b.ry + b.dy * (b.len + 1)];
+    if (m.classify || !cells.every(([i, j]) => inb(m, i, j) && m.grid[j * C + i] === ROCK) || !inb(m, ...end) || !walkable(m.grid[end[1] * C + end[0]])) return null;
+    for (const [i, j] of cells) m.grid[j * C + i] = BUILT; m.doors.push(d); return d;
+  }
+  if (!m.classify || m.classify(b.x, b.y) !== M_MASONRY) return null;
+  const o = { ...b, kind: 'door', own: true }, near = q => Math.hypot(q.x - o.x, q.y - o.y) < q.hw + o.hw + 0.15, panes = m.openings.filter(q => !isDoorway(q) && near(q));
+  m.openings = m.openings.filter(q => !panes.includes(q)); m.openings.push(o); openPassage(m, o);
+  if (m.glow) m.glow = m.glow.filter(l => !(l.kind === 'window' && Math.hypot(l.x - o.x, l.y - o.y) < o.hd + 1.2 && panes.length));
+  const on = throughCells(m, o); on.forEach((k, n) => { if (n) setBlocked(m, k, on[n - 1], false); });
+  return o;
+}
+function applyDoors(m, opt) {
+  const e = opt.doorEdits; if (!doorsFit(e, m.planSign, opt.seed)) return;
+  const by = new Map(doorList(m).map(d => [doorKey(d), d])); m.doorsGone = [];
+  for (const k of e.out) { const d = by.get(k); if (!d) continue; for (const q of doorPair(m, d)) { by.delete(doorKey(q)); wallUp(m, q); } m.doorsGone.push(d); }
+  for (const b of e.put) { if (by.has(doorKey(b))) continue; const d = cutDoor(m, b); if (!d) continue; by.set(doorKey(d), d);
+    // Uuden oven kohdalla ollut soihtu siirtyy oven viereen
+    const mid = doorMid(d), t = d.rx !== undefined ? [d.dy ? 1 : 0, d.dx ? 1 : 0] : [-d.ny, d.nx];
+    for (const [x, y] of d.len ? [mid, [mid[0] + d.dx * d.len, mid[1] + d.dy * d.len]] : [mid]) for (const l of [...(m.lights ?? []), ...(m.glow ?? []), ...(m.fires ?? []).filter(f => f.wall)]) { const u = l.x - x, v = l.y - y, a = u * t[0] + v * t[1]; if (Math.hypot(u, v) >= 1 || Math.abs(a) >= 0.8) continue;
+      const room = m.room[Math.floor(l.y) * m.cols + Math.floor(l.x)], to = (a < 0 ? [-0.9, 0.9] : [0.9, -0.9]).map(q => [l.x + t[0] * (q - a), l.y + t[1] * (q - a)]).find(([i, j]) => inb(m, Math.floor(i), Math.floor(j)) && m.room[Math.floor(j) * m.cols + Math.floor(i)] === room && walkable(m.grid[Math.floor(j) * m.cols + Math.floor(i)])); if (to) [l.x, l.y] = to; } }
+  for (const [k, s] of Object.entries(e.set)) { const d = by.get(k); if (!d) continue;
+    for (const q of doorPair(m, d)) { q.was = doorKind(q); if (s.type) setKind(q, s.type); if (s.look) q.look = s.look; if (s.turn) q.turn = s.turn; } }
+  if (m.hidden && m.hidden.keys >= 0 && !doorList(m).some(d => d.locked)) m.hidden.keys = -1;
+}
+function doorAt(m, x, y) {
+  const M = planOf(m); let best = null, far = 1.1;
+  for (const d of doorList(M)) { const [a, b] = doorMid(d), q = Math.hypot(a - x, b - y) - Math.max(0, (d.hw ?? 0.5) - 0.5); if (q < far) { far = q; best = d; } }
+  return best && doorTwin(M, best) && doorKey(doorTwin(M, best)) < doorKey(best) ? doorTwin(M, best) : best;
+}
+const doorByKey = (m, key) => doorList(planOf(m)).find(d => doorKey(d) === key) ?? null;
+// Oven kahden puolen ruudut
+function doorSides(m, d) {
+  const C = m.cols; if (d.rx !== undefined) { const n = d.own && d.len ? d.len + 1 : 1; return [[d.ry * C + d.rx], [(d.ry + d.dy * n) * C + d.rx + d.dx * n]]; }
+  return [-1, 1].map(s => [0.55, 0.9, 1.3].map(q => [Math.floor(d.x + d.nx * s * (d.hd + q)), Math.floor(d.y + d.ny * s * (d.hd + q))]).filter(([i, j]) => inb(m, i, j) && walkable(m.grid[j * C + i])).map(([i, j]) => j * C + i));
+}
+// Pääseekö token oven yhdeltä puolelta toiselle suorin askelin Foundryn seinillä (ovet auki)? near = vain oven vierestä
+function doorWalk(map, opt, d, near = false) {
+  const m = planOf(map), C = m.cols, R = m.rows, [A, B] = doorSides(m, d), [x0, y0] = doorMid(d), H = new Map(), o = (ax, ay, bx, by, cx, cy) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)), reach = 2.3 + (d.hd ?? 0) + (d.len ?? 0);
+  for (const w of foundryGeometryLocal(m, opt, 100)) { if (['door', 'secret', 'grate', 'bush'].includes(w.type)) continue; const c = w.c;
+    for (let j = Math.floor(Math.min(c[1], c[3]) / 100) - 1; j <= Math.max(c[1], c[3]) / 100; j++) for (let i = Math.floor(Math.min(c[0], c[2]) / 100) - 1; i <= Math.max(c[0], c[2]) / 100; i++) { const k = j * C + i; if (!H.has(k)) H.set(k, []); H.get(k).push(c); } }
+  const free = (k, dx, dy) => { const x = k % C * 100 + 50, y = Math.floor(k / C) * 100 + 50, W = [...(H.get(k) ?? []), ...(H.get(k + dx + dy * C) ?? [])];
+    return [-3, 3].every(e => { const a = [x + e * Math.abs(dy), y + e * Math.abs(dx)], b = [a[0] + dx * 100, a[1] + dy * 100]; return !W.some(c => o(...a, ...b, c[0], c[1]) * o(...a, ...b, c[2], c[3]) <= 0 && o(c[0], c[1], c[2], c[3], ...a) * o(c[0], c[1], c[2], c[3], ...b) <= 0); }); };
+  const seen = new Set(A), goal = new Set(B), q = [...A];
+  for (const k of q) { if (goal.has(k)) return true; const i = k % C, j = Math.floor(k / C);
+    for (let n = 0; n < 4; n++) { const a = i + DX4[n], b = j + DY4[n], t = b * C + a; if (!inb(m, a, b) || seen.has(t) || !walkable(m.grid[t]) || (near && Math.hypot(a + 0.5 - x0, b + 0.5 - y0) > reach) || !free(k, DX4[n], DY4[n])) continue; seen.add(t); q.push(t); } }
+  return false;
+}
+// Paikka uudelle ovelle kohdan (x, y) lähellä: { d, back } (back = poistettu ovi palaa) tai null
+function doorSpot(map, x, y) {
+  const m = planOf(map), C = m.cols, all = doorList(m), got = [];
+  const gone = (m.doorsGone ?? []).map(d => [Math.hypot(doorMid(d)[0] - x, doorMid(d)[1] - y), d]).sort((a, b) => a[0] - b[0])[0]; if (gone && gone[0] < 0.9) return { d: gone[1], back: true };
+  const wet = (i, j) => (m.wet?.[j * C + i] && !m.crossings?.some(c => c.cells.some(q => q[0] === i && q[1] === j))) || m.isWater?.(i + 0.5, j + 0.5) || m.streamDist?.(i + 0.5, j + 0.5) < 0.2;
+  const full = (i, j) => { const u = i + 0.5, v = j + 0.5, hit = f => u > f.x && u < f.x + f.w && v > f.y && v < f.y + f.h; return m.stairs.some(hit) || (m.furniture ?? []).some(f => f.t !== 'rug' && hit(f)) || (m.pillars ?? []).some(([a, b]) => Math.floor(a) === i && Math.floor(b) === j); };
+  const solid = (u, v) => { const c = m.classify?.(u, v); return c === M_MASONRY || c === 0 || c === M_AIR; };
+  const stand = (i, j) => inb(m, i, j) && walkable(m.grid[j * C + i]) && !wet(i, j) && !full(i, j) && !(m.classify && solid(i + 0.5, j + 0.5));
+  for (let j = Math.floor(y) - 2; j <= y + 2; j++) for (let i = Math.floor(x) - 2; i <= x + 2; i++) for (let n = 0; n < 4; n++) {
+    const dx = DX4[n], dy = DY4[n], far = Math.hypot(i + 0.5 + dx / 2 - x, j + 0.5 + dy / 2 - y); if (far > 1.1 || !stand(i, j)) continue;
+    const k = j * C + i, t = k + dx + dy * C;
+    if (dx + dy > 0 && stand(i + dx, j + dy) && m.blocked.has(k + '|' + t)) { const d = { rx: i, ry: j, dx, dy, partition: true }; if (edgeAt(m, d) >= 0) got.push([far, d]); continue; }
+    // Kallioon: lyhyt käytävä huoneesta seuraavaan tilaan; sivuilla pitää olla kalliota
+    const r = m.rooms[m.room[k]]; if (m.classify || m.grid[k] !== BUILT || !r || r.corridor || r.shape !== 'rect') continue;
+    for (let len = 0; len <= 8; len++) { const a = i + dx * (len + 1), b = j + dy * (len + 1); if (!inb(m, a, b)) break; const q = b * C + a;
+      if (m.grid[q] === ROCK) { if (get(m, a + dy, b + dx) !== ROCK || get(m, a - dy, b - dx) !== ROCK || a < 1 || b < 1 || a >= C - 1 || b >= m.rows - 1) break; continue; }
+      const z = m.rooms[m.room[q]]; if (len && stand(a, b) && !(z && !z.corridor && z.shape !== 'rect')) got.push([far, { rx: i, ry: j, dx, dy, len }]); break; }
+  }
+  if (m.classify) {
+    // Muuri kohdan läheltä: ohuin suunta on seinän normaali; suorassa seinässä ovi asettuu ruudun keskelle
+    const scan = (u, v, nx, ny) => { const at = s => m.classify(u + nx * s, v + ny * s) === M_MASONRY; let s0 = null; for (let s = 0; s <= 0.7 && s0 === null; s += 0.05) { if (at(s)) s0 = s; else if (at(-s)) s0 = -s; } if (s0 === null) return null;
+      let a = s0, b = s0; while (a > -4 && at(a - 0.05)) a -= 0.05; while (b < 4 && at(b + 0.05)) b += 0.05; return { t: b - a + 0.05, mid: (a + b) / 2 }; };
+    let best = null;
+    for (let q = 0; q < 16; q++) { const a = q * Math.PI / 16, straight = q % 8 === 0, nx = q === 8 ? 0 : Math.cos(a), ny = q === 0 ? 0 : Math.sin(a), u = straight && ny ? Math.floor(x) + 0.5 : x, v = straight && nx ? Math.floor(y) + 0.5 : y, w = scan(u, v, nx, ny); if (!w || w.t > 2.6) continue; const cost = w.t + (straight ? 0 : 0.06); if (best && cost >= best.cost) continue;
+      // Nurkassa seinä ei jatku samanlaisena kohdan kummallakin puolella
+      if (![-0.5, 0.5].every(s => { const z = scan(u - ny * s, v + nx * s, nx, ny); return z && Math.abs(z.mid - w.mid) < 0.25 && Math.abs(z.t - w.t) < 0.4; })) continue; if (!best || cost < best.cost) best = { cost, straight, nx, ny, t: w.t, x: u + nx * w.mid, y: v + ny * w.mid, far: Math.abs(w.mid) }; }
+    if (best) {
+      const out = s => m.classify(best.x + best.nx * s * (best.t / 2 + 0.6), best.y + best.ny * s * (best.t / 2 + 0.6)) === M_GROUND; if (out(-1) && !out(1)) { best.nx = -best.nx || 0; best.ny = -best.ny || 0; }
+      const d = { x: best.x, y: best.y, nx: best.nx, ny: best.ny, hw: 0.5, hd: best.t / 2 + 0.2 }, ends = doorSides(m, d).map(s => s.map(k => [k % C, Math.floor(k / C)]));
+      if (!best.straight) for (const hw of [0.5, 0.66, 0.78]) { d.hw = hw; if (laneOpen(d, best.t / 2)) break; }
+      if (ends.every(s => s.length && s.some(c => stand(...c)) && !full(...s[0]) && !wet(...s[0]))) got.push([best.far, d]);
+    }
+  }
+  got.sort((a, b) => a[0] - b[0]);
+  for (const [, d] of got) { const [u, v] = doorMid(d); if (!all.some(q => { const [a, b] = doorMid(q); return Math.hypot(a - u, b - v) < (q.hw ?? 0.5) + (d.hw ?? 0.5) - 0.05; })) return { d: { ...d, ...(d.rx !== undefined ? { type: 'door' } : { kind: 'door' }) } }; }
+  return null;
+}
+// Valittu tai lisättävä ovi esikatselun päällä
+function drawDoorMark(ctx, map, d, P, ghost = false) {
+  const m = planOf(map); ctx.save(); if (map.orientOf) ctx.transform(...map.orientOf.X.canvas(P));
+  ctx.fillStyle = ghost ? 'rgba(40,140,60,0.35)' : 'rgba(214,120,20,0.28)'; ctx.strokeStyle = ghost ? 'rgba(20,110,40,0.95)' : 'rgba(200,90,10,0.95)'; ctx.lineWidth = Math.max(2, P * 0.08);
+  for (const q of doorPair(m, d)) { const [x, y] = doorMid(q), [nx, ny] = q.rx !== undefined ? [q.dx, q.dy] : [q.nx, q.ny], hw = (q.hw ?? 0.5) + 0.06, hd = q.rx !== undefined ? 0.35 : Math.max(0.35, q.hd - 0.1);
+    ctx.save(); ctx.translate(x * P, y * P); ctx.rotate(Math.atan2(ny, nx)); ctx.fillRect(-hd * P, -hw * P, hd * 2 * P, hw * 2 * P); ctx.strokeRect(-hd * P, -hw * P, hd * 2 * P, hw * 2 * P); if (ghost && q.len) { ctx.fillRect(0.35 * P, -0.5 * P, (q.len + 0.15) * P, P); } ctx.restore(); }
+  ctx.restore();
 }
 
 const inStairs = (m, k) => { const x = k % m.cols, y = (k / m.cols) | 0; return m.stairs.some(s => x >= s.x - 1 && x <= s.x + s.w && y >= s.y - 1 && y <= s.y + s.h); };
@@ -8361,6 +8496,21 @@ function placeFires(m, opt) {
     fires.push({ kind, x, y, table: true, off: !((under || (!day && (ruin || kind === 'lantern'))) && people(x, y) && !burning(id)) });
   }
 }
+// Irralliset kalusteet (loose.mjs): lattian sävy esineen alla, jotta tile näyttää samalta kuin kartan kuvaan piirretty esine
+function looseTint(m, opt, i, j) {
+  const cm = colorMode(opt); if (!cm) return { name: 'ink', col: null };
+  const inR = r => i + 0.5 > r.x0 && i + 0.5 < r.x1 && j + 0.5 > r.y0 && j + 0.5 < r.y1;
+  const tex = opt.type === 'ship' || (m.woodRects ?? []).some(inR) ? 'plank' : TEX_OF[(m.roomKinds ?? []).find(r => r.cells.some(c => c[0] === i && c[1] === j))?.kind] ?? (m.grid[j * m.cols + i] === CAVE ? 'cave' : 'floor');
+  const col = cm === 'simple' ? PAL_BASE[TINT_OF[tex] ?? tex] : ADV_BASE[tex === 'diamond' ? 'tile' : tex]; return { name: `${cm}-${tex}`, col: (col ?? PAL_BASE.floor).map(v => Math.round(v * (cm === 'simple' ? 1 : 0.95))) };
+}
+// Yksi esine omaksi läpinäkyväksi kuvakseen; seinän puoli ylhäällä, reunoilla LOOSE_PAD ruutua tyhjää
+const LOOSE_PAD = 0.15;
+function renderLoose(q, P, opt) {
+  const W = Math.round((q.w + LOOSE_PAD * 2) * P), H = Math.round((q.h + LOOSE_PAD * 2) * P), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const ctx = cv.getContext('2d'), cm = colorMode(opt);
+  const m = { features: [], lights: [], furniture: [{ t: q.f.t, x: LOOSE_PAD, y: LOOSE_PAD, w: q.w, h: q.h, ci: 0, cx: q.hue ?? 0, cy: 0, ...(q.facing ? { d: 3 } : {}) }], fires: q.lamp ? [{ kind: q.lamp.kind, table: true, x: W / P / 2 + q.lamp.dx, y: H / P / 2 + q.lamp.dy }] : [] };
+  drawFurniture(ctx, m, P, cm === 'advanced', !!cm); drawFires(ctx, m, P, !!cm); return q.tint ? tintCanvas(cv, q.tint) : cv;
+}
+
 // Seinäsoihdut ja pöytävalot musteella; paint = myös värit
 function drawFires(ctx, m, P, paint) {
   const ring = Math.max(0.8, P * 0.035);
@@ -8376,6 +8526,7 @@ function drawFires(ctx, m, P, paint) {
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x, y, P * 0.17, 0, TAU); ctx.fill(); ctx.stroke(); ctx.lineWidth = ring; flame(x, y + P * 0.03, P * 0.09);
   }
   for (const f of [...(m.fires ?? []), ...(m.glow ?? []).filter(l => l.kind === 'candle')]) {
+    if (m.looseOut?.lamps.has(f)) continue;
     const x = f.x * P, y = f.y * P;
     if (f.wall) { const [nx, ny] = f.wall; halo(x, y, P * 0.5); ctx.lineWidth = Math.max(1, P * 0.1); ctx.beginPath(); ctx.moveTo(x - nx * P * f.gap, y - ny * P * f.gap); ctx.lineTo(x, y); ctx.stroke();
       ctx.lineWidth = ring; flame(x, y + P * 0.06, P * 0.19); }
@@ -8535,7 +8686,7 @@ function renderLocal(m, opt, P) {
   const rng = makeRng((opt.seed ^ 0x5bd1e995) >>> 0);
 
   // 1) Lattiamaski
-  const mask = buildMask(m, opt, P);
+  const mask = buildMask(m, opt, P, true);
 
   // 2) Etäisyydet lattiaan
   const dB = chamfer(mask, W, H, 1, 3);   // rakennetut seinät: suorat kulmat
@@ -8547,7 +8698,8 @@ function renderLocal(m, opt, P) {
 
 // Lattiamaski pikseleinä: 0 = kallio, 1 = rakennettu (terävä), 2 = luola (pehmennetty kenttä + kohina).
 // Samaa maskia käytetään sekä kuvan piirtämiseen että Foundry-seinien jäljittämiseen.
-function buildMask(m, opt, P) {
+// drawn = kuvaa varten: seinän salaovi on umpimuuria (Foundryn seiniä jäljitettäessä siinä on aukko)
+function buildMask(m, opt, P, drawn = false) {
   const C = m.cols, R = m.rows, W = C * P, H = R * P, g = m.grid;
   const noise = makeNoise((opt.seed ^ 0x2545F491) >>> 0);
   const src = new Float32Array(C * R);
@@ -8571,7 +8723,7 @@ function buildMask(m, opt, P) {
   }
   const special = m.rooms.map(r => r.shape === 'round' || r.shape === 'oct');
   const mask = new Uint8Array(W * H);
-  if (m.classify) return structureMask(m, P, mask);
+  if (m.classify) return structureMask(m, P, mask, drawn);
   for (let py = 0; py < H; py++) {
     const cy = Math.min(R - 1, (py / P) | 0), vv = py / P - 0.5, j0 = Math.floor(vv), fy = vv - j0;
     const ja = clamp(j0, 0, R - 1) * C, jb = clamp(j0 + 1, 0, R - 1) * C;
@@ -8629,10 +8781,11 @@ const M_GROUND = 3, M_MASONRY = 4, M_AIR = 5, M_OPEN = 6;
 // Yläkerroksen ulkopuoli on ilmaa: alla näkyvä maa piirretään haaleana (ei vettä, ei sataman/laivan ilmaa)
 const airBelow = m => m.outside === 'air' && !(m.harbor || m.waterBelow || m.river || m.ship || m.isWater);
 const maskWalkable = v => v === 1 || v === 2 || v === M_GROUND || v === M_OPEN;
-function structureMask(m, P, mask) {
+function structureMask(m, P, mask, drawn = false) {
   const W = m.cols * P, H = m.rows * P, cl = m.classify;
   for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) mask[py * W + px] = cl((px + 0.5) / P, (py + 0.5) / P);
   for (const o of m.openings) {
+    if (drawn && o.secret) continue;
     const splay = o.kind === 'slit' ? 2.4 : o.kind === 'window' && o.hd > 0.6 ? 0.7 : 0;
     const r = Math.ceil((Math.max(o.hw * (1 + splay), o.hd) + 0.2) * P), cx = o.x * P, cy = o.y * P;
     for (let py = Math.max(0, (cy - r) | 0); py < Math.min(H, cy + r); py++) for (let px = Math.max(0, (cx - r) | 0); px < Math.min(W, cx + r); px++) {
@@ -9121,7 +9274,7 @@ function renderRoof(b, P, seed, openings = [], tint = null, adv = null, snow = f
   // ovi = lovi räystäässä ja oven lehti, ikkuna = kapea aukko ja lasin viiva.
   const X = x => (x - r.x) * P, Y = y => (y - r.y) * P;
   for (const o of openings) {
-    if (o.kind !== 'door' && o.kind !== 'window') continue;
+    if ((o.kind !== 'door' && o.kind !== 'window') || o.secret) continue;
     if (o.x < b.x - 0.6 || o.x > b.x + b.w + 0.6 || o.y < b.y - 0.6 || o.y > b.y + b.h + 0.6) continue;
     const door = o.kind === 'door', side = Math.abs(o.nx) > Math.abs(o.ny);
     const out = side ? Math.sign(o.nx) : Math.sign(o.ny);
@@ -9287,16 +9440,19 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
   for (const [x0, y0, x1, y1] of m.edges) { ctx.moveTo(x0 * P, y0 * P); ctx.lineTo(x1 * P, y1 * P); }
   ctx.stroke(); ctx.lineCap = 'butt';
   // Aukot muurissa
-  const swing = opt.doorStyle !== 'plain';
+  const swingAll = opt.doorStyle !== 'plain';
   // Pielet ja kynnysviiva oviaukon poikki seinän keskilinjassa
   const jambs = (L, wt) => { ctx.lineWidth = Math.max(1, P * 0.05); ctx.beginPath(); for (const x of [-L / 2, L / 2]) { ctx.moveTo(x, -wt); ctx.lineTo(x, wt); } ctx.stroke();
     ctx.lineWidth = Math.max(0.8, P * 0.035); ctx.beginPath(); ctx.moveTo(-L / 2, 0); ctx.lineTo(L / 2, 0); ctx.stroke(); };
   for (const o of m.openings) {
+    if (o.secret) continue;
+    const swing = o.look ? o.look !== 'plain' : swingAll, back = o.turn & 2 ? -1 : 1;   // back = aukeaa toiselle puolelle
     ctx.save(); ctx.translate(o.x * P, o.y * P); ctx.rotate(Math.atan2(o.nx, -o.ny));   // x-akseli seinän suuntaan
     const L = o.hw * 2 * P;
     ctx.strokeStyle = INK; ctx.fillStyle = '#fff';
     const wt = Math.max(0.08, o.hd - (o.kind === 'gate' ? 0.5 : 0.22)) * P;   // seinän puolipaksuus
-    if (o.kind === 'door' && o.broken) {
+    if (o.gone) jambs(L, wt);   // avoin oviaukko
+    else if (o.kind === 'door' && o.broken) {
       // Rikottu ovi: pielet ja kaatunut lehti sisäpuolella
       jambs(L, wt); fallenLeaf(ctx, 0, wt + P * 0.3, ((Math.round(o.x * 5) + Math.round(o.y * 3)) % 5 - 2) * 0.15, L * 0.85, P, Math.round(o.x * 977 + o.y * 131));
     } else if (o.grate) {
@@ -9306,8 +9462,8 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
       for (let k = 0; k <= n; k++) { ctx.beginPath(); ctx.arc(-L / 2 + r + (L - 2 * r) * k / n, 0, Math.max(1.2, r), 0, TAU); ctx.fill(); }
     } else if (o.kind === 'door' && swing) {
       // Kääntyvä ovi: lehti ja neljänneskaari sisäpuolelle (+y)
-      const s = ((Math.round(o.x * 7) + Math.round(o.y * 13)) & 1) ? 1 : -1;
-      jambs(L, wt); swingLeaf(ctx, s * L / 2, wt, 0, 1, -s, 0, L * 0.92, P);
+      const s = (((Math.round(o.x * 7) + Math.round(o.y * 13)) & 1) ? 1 : -1) * (o.turn & 1 ? -1 : 1);
+      jambs(L, wt); swingLeaf(ctx, s * L / 2, wt * back, 0, back, -s, 0, L * 0.92, P);
     } else if (o.kind === 'door') {
       const th = P * 0.24;
       ctx.fillRect(-L / 2, -th / 2, L, th);
@@ -9315,8 +9471,8 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
     } else if (o.kind === 'gate' && swing) {
       // Pariovet: molemmat puoliskot kääntyvät sisäänpäin
       jambs(L, wt);
-      for (const s of [-1, 1]) swingLeaf(ctx, s * L / 2, wt, 0, 1, -s, 0, L / 2 * 0.96, P, true);
-      ctx.lineWidth = Math.max(1, P * 0.06); ctx.setLineDash([P * 0.08, P * 0.08]); ctx.beginPath(); ctx.moveTo(-L / 2, -wt * 0.3); ctx.lineTo(L / 2, -wt * 0.3); ctx.stroke(); ctx.setLineDash([]);
+      for (const s of [-1, 1]) swingLeaf(ctx, s * L / 2, wt * back, 0, back, -s, 0, L / 2 * 0.96, P, true);
+      ctx.lineWidth = Math.max(1, P * 0.06); ctx.setLineDash([P * 0.08, P * 0.08]); ctx.beginPath(); ctx.moveTo(-L / 2, -wt * 0.3 * back); ctx.lineTo(L / 2, -wt * 0.3 * back); ctx.stroke(); ctx.setLineDash([]);
     } else if (o.kind === 'gate') {
       // Kaksiosainen portti ja nostoristikon ura
       const th = P * 0.3;
@@ -9613,7 +9769,7 @@ function renderLayers(m, opt, P, cv, ctx, noise, rng, mask, dB, dC, pix, dnAt) {
     }
   }
   for (const s of m.stairs) drawStairs(ctx, s, P);
-  for (const d of m.doors) drawDoor(ctx, d, P, m, opt);
+  for (const d of [...(m.plugs ?? []), ...m.doors]) drawDoor(ctx, d, P, m, opt);
   for (const d of m.doors) if (d.broken) drawBrokenDoor(ctx, d, P);
   // Pääportin käytävän suulle nuoli ulos (kartan reunalle)
   if (m.gate) {
@@ -9837,7 +9993,7 @@ const ADV_BASE = ADV;
 function colorizeAdv(ctx, m, opt, P, maskP) {
   const ADV = landTones(m.barrow ? { ...ADV_BASE, rock: [196, 166, 124] } : m.sewer ? { ...ADV_BASE, shallow: [134, 160, 152], deep: [58, 88, 92], foam: [192, 206, 196] } : ADV_BASE, m.land);
   const C = m.cols, R = m.rows, Q = Math.min(P, 28), W = C * Q, H = R * Q, NP = W * H;
-  const mask = Q === P ? maskP : buildMask(m, opt, Q);
+  const mask = Q === P ? maskP : buildMask(m, opt, Q, true);
   const N = makeNoise((opt.seed ^ 0xc0107) >>> 0), sd = opt.seed | 0;
   // Kierretty, pehmeä kohina (arvokohinan ruudukko ei näy)
   const nv = (x, y) => N.fbm(x * 0.8 + y * 0.6 + 17.3, y * 0.8 - x * 0.6 + 5.1, 2);
@@ -10142,8 +10298,10 @@ function drawDoor(ctx, d, P, m, opt = {}) {
   if (d.type === 'open') return;
   const ex = d.rx + 0.5 + d.dx * 0.5, ey = d.ry + 0.5 + d.dy * 0.5, vertical = d.dx !== 0, wt = 0.32;
   if (d.partition && d.type === 'secret') {
-    // Väliseinän salaovi: seinä on jo yhtenäinen, eikä kartassa ole merkkiä
-    return;
+    // Väliseinän salaovi: seinä jatkuu yhtenäisenä, eikä kartassa ole merkkiä
+    ctx.strokeStyle = INK; ctx.lineWidth = P * 0.2; ctx.lineCap = 'square'; ctx.beginPath();
+    if (vertical) { ctx.moveTo(ex * P, d.ry * P); ctx.lineTo(ex * P, (d.ry + 1) * P); } else { ctx.moveTo(d.rx * P, ey * P); ctx.lineTo((d.rx + 1) * P, ey * P); }
+    ctx.stroke(); ctx.lineCap = 'butt'; return;
   }
   if (d.grate && d.type === 'door') {
     // Rautaristikko: aukko seinässä ja siinä rivi tankoja
@@ -10153,15 +10311,15 @@ function drawDoor(ctx, d, P, m, opt = {}) {
     ctx.fillStyle = INK; for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.arc(cx + tx * k * P * 0.2, cy + ty * k * P * 0.2, Math.max(1.2, P * 0.07), 0, TAU); ctx.fill(); }
     return;
   }
-  const swing = opt.doorStyle !== 'plain' && m && (d.type === 'door');
+  const swing = (d.look ?? opt.doorStyle) !== 'plain' && m && (d.type === 'door');
   if (swing) {
     // Ovi aukeaa huoneen puolelle (käytävästä huoneeseen); kahden huoneen välissä sarana ja suunta arvotaan paikasta.
     const C = m.cols, ra = m.room[d.ry * C + d.rx], bx = d.rx + d.dx, by = d.ry + d.dy, rb = inb(m, bx, by) ? m.room[by * C + bx] : -1;
     const isRoom = id => id >= 0 && !m.rooms[id]?.corridor;
-    const sg = isRoom(ra) && !isRoom(rb) ? -1 : isRoom(rb) && !isRoom(ra) ? 1 : ((d.rx * 7 + d.ry * 13) & 2) ? 1 : -1;
+    const sg = (isRoom(ra) && !isRoom(rb) ? -1 : isRoom(rb) && !isRoom(ra) ? 1 : ((d.rx * 7 + d.ry * 13) & 2) ? 1 : -1) * (d.turn & 2 ? -1 : 1);
     const sh = d.partition ? 0 : 0.15, ht = d.partition ? 0.11 : 0.2, tx = d.dy !== 0 ? 1 : 0, ty = d.dx !== 0 ? 1 : 0;
     const gx = ex + d.dx * sh, gy = ey + d.dy * sh;
-    let hs = ((d.rx * 5 + d.ry * 11) & 1) ? 0.46 : -0.46, len = 0.88, heavy = false;
+    let hs = (((d.rx * 5 + d.ry * 11) & 1) ? 0.46 : -0.46) * (d.turn & 1 ? -1 : 1), len = 0.88, heavy = false;
     if (d.gate) {   // pariovet: sarana ulkoreunassa (poispäin toisesta puoliskosta)
       const o = m.doors.find(q => q !== d && q.gate && q.dx === d.dx && q.dy === d.dy && Math.abs(q.rx - d.rx) + Math.abs(q.ry - d.ry) === 1);
       if (o) hs = ((d.rx - o.rx) * tx + (d.ry - o.ry) * ty) > 0 ? 0.5 : -0.5;
@@ -10332,6 +10490,7 @@ function foundryGeometryLocal(m, opt, P) {
     if (d.dx !== 0) push(dt, ex * P, d.ry * P, ex * P, (d.ry + 1) * P, false, d.locked);
     else push(dt, d.rx * P, ey * P, (d.rx + 1) * P, ey * P, false, d.locked);
   }
+  for (const d of m.plugs ?? []) { const ex = d.rx + 0.5 + d.dx * 0.5, ey = d.ry + 0.5 + d.dy * 0.5; push('wall', ...(d.dx ? [ex, d.ry, ex, d.ry + 1] : [d.rx, ey, d.rx + 1, ey]).map(v => v * P)); }
   for (const w of m.windows || []) push('window', w.x0 * P, w.y0 * P, w.x1 * P, w.y1 * P);
   // Tornin väliseinät ja muurin aukot (ovi tai ikkuna aukon keskellä, hieman aukkoa leveämpänä)
   for (const [x0, y0, x1, y1] of m.edges) push('wall', x0 * P, y0 * P, x1 * P, y1 * P);
@@ -10355,9 +10514,9 @@ function foundryGeometryLocal(m, opt, P) {
   if (opt.treeWalls !== false) for (const { a, b } of m.webs || []) { const L = Math.hypot(b.x - a.x, b.y - a.y), q = trunkR(a) / L, e = 1 - trunkR(b) / L, at = t => [(a.x + (b.x - a.x) * t) * P, (a.y + (b.y - a.y) * t) * P]; push('bush', ...at(q), ...at(e), true); }   // verkon läpi voi kulkea, mutta sen taakse ei näe
   if (opt.treeWalls !== false) for (const b of m.bushes || []) ringOf('bush', Array.from({ length: 6 }, (_, k) => [b.x + Math.cos(k / 6 * TAU) * b.r * 0.85, b.y + Math.sin(k / 6 * TAU) * b.r * 0.85]));
   for (const o of m.openings) {
-    if (o.kind === 'door' && o.broken) continue;
+    if ((o.kind === 'door' && o.broken) || o.gone) continue;
     const tx = -o.ny, ty = o.nx, hw = o.hw + 0.06;
-    push(o.grate ? 'grate' : o.kind === 'door' || o.kind === 'gate' ? 'door' : o.kind === 'window' && m.wallTypeAt && m.wallTypeAt(o.x, o.y) === 'rail' ? 'rail' : 'window', (o.x - tx * hw) * P, (o.y - ty * hw) * P, (o.x + tx * hw) * P, (o.y + ty * hw) * P, !!m.solidAt?.(o.x, o.y));
+    push(o.secret ? 'secret' : o.grate ? 'grate' : o.kind === 'door' || o.kind === 'gate' ? 'door' : o.kind === 'window' && m.wallTypeAt && m.wallTypeAt(o.x, o.y) === 'rail' ? 'rail' : 'window', (o.x - tx * hw) * P, (o.y - ty * hw) * P, (o.x + tx * hw) * P, (o.y + ty * hw) * P, !!m.solidAt?.(o.x, o.y), o.locked);
   }
   return walls;
 }
@@ -10385,7 +10544,7 @@ function eventGround(m, opt, Q = 20) {
   // walk: myös kaiteet ja kivet estävät (tuli ja vesi pääsevät niiden ohi)
   const step = (k, dx, dy, walk = false) => { const x = k % C + dx, y = Math.floor(k / C) + dy; if (x < 0 || y < 0 || x >= C || y >= R || !open[y * C + x]) return false;
     const id = k * 8 + (dx > 0 ? 0 : dx < 0 ? 1 : dy > 0 ? 2 : 3) * 2 + (walk ? 1 : 0); let v = memo.get(id); if (v === undefined) memo.set(id, v = !cross(k, dx, dy, walk)); return v; };
-  return { C, R, Q, open, wet, stairs, afloat, mask, step, labels: (m.labels ?? []).map(l => ({ text: l.text, k: Math.floor(l.y) * C + Math.floor(l.x) })) };
+  return { C, R, Q, open, wet, stairs, afloat, mask, step, walls: foundryGeometry(m, opt, 100).map(w => ({ type: w.type, c: w.c.map(v => v / 100) })), labels: (m.labels ?? []).map(l => ({ text: l.text, k: Math.floor(l.y) * C + Math.floor(l.x) })) };
 }
 
 const SCALES = { '5ft': [5, 'ft'], '10ft': [10, 'ft'], '1.5m': [1.5, 'm'], '3m': [3, 'm'] };
@@ -10475,6 +10634,11 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
     restrictions: { light: true, weather: true }, occlusion: { modes: [1], alpha: 0 },
     flags: { stonequill: { roof: true, gen: true } },
   })) : []);
+  const looseKeys = [];
+  floors.forEach((f, i) => { for (const q of f.loose ?? []) { const key = `${ids[i]}|${q.key}`; looseKeys.push(key);
+    const lamp = q.lamp && design.lights !== false ? { dx: q.lamp.dx, dy: q.lamp.dy, light: { walls: true, hidden: lightMode(design) === 'none' || !!q.lamp.src.off, config: lightConfig(q.lamp.kind, units), flags: GEN } } : null;
+    tiles.push({ name: N.item?.(q.f.t) ?? q.f.t, texture: { src: q.src, anchorX: 0.5, anchorY: 0.5, fit: 'fill' }, x: Math.round(q.x * P), y: Math.round(q.y * P), width: Math.round((q.w + LOOSE_PAD * 2) * P), height: Math.round((q.h + LOOSE_PAD * 2) * P), rotation: q.rot,
+      elevation: levels[i].elevation.bottom, levels: [ids[i]], sort: 0, flags: { stonequill: { gen: true, loose: { key, ...(lamp ? { lamp } : {}) } } } }); } });
   return {
     name, width: cols * P, height: rows * P, padding: 0, tiles,
     levels, initialLevel: ids[base],
@@ -10482,7 +10646,7 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
     tokenVision: !area, weather,
     environment: area ? { darknessLevel: 0, globalLight: { enabled: true } } : { darknessLevel: darknessOf(design), globalLight: { enabled: darknessOf(design) < 1, ...(tombs.length ? { darkness: { min: 0, max: 0.75 } } : {}) } },
     walls, regions, lights,
-    flags: { stonequill: { version: 3, design: structuredClone(design), gridPx: P } },
+    flags: { stonequill: { version: 3, design: structuredClone(design), gridPx: P, ...(looseKeys.length ? { loose: looseKeys } : {}) } },
   };
 }
 
@@ -10523,5 +10687,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { planOf, planPoint, itemAt, itemFits, drawItemMark, eventGround, makeRng, makeNoise, lightConfig, ROUGH, roughKind, WEATHERS, weatherOf, dryRects, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { furnSpot, colorOrder, looseTint, renderLoose, buildMask, doorList, doorAt, doorByKey, doorSpot, doorWalk, doorPair, drawDoorMark, planOf, planPoint, itemAt, itemFits, drawItemMark, eventGround, makeRng, makeNoise, lightConfig, ROUGH, roughKind, WEATHERS, weatherOf, dryRects, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };
