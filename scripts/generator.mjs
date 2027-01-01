@@ -3825,7 +3825,7 @@ function genCity(m, rng, opt) {
     return M_GROUND;
   };
   if (RV) {
-    m.river = true;
+    m.river = true; { const mid = (RV.b0 + RV.b1) / 2, far = C + R, q = []; for (let a = -far; a <= far; a += 1) { const [x, y] = toG(a, mid); if (x > -2 && y > -2 && x < C + 2 && y < R + 2) q.push([x, y]); } m.iceRiver = { pts: q, hw: (RV.b1 - RV.b0) / 2 }; }
     m.isWater = (u, v) => m.classify(u, v) === M_AIR;
     m.wallTypeAt = (x, y) => [[0.35, 0], [-0.35, 0], [0, 0.35], [0, -0.35]].some(([p, q]) => m.isWater(x + p, y + q)) ? 'rail' : 'wall';
   }
@@ -7122,13 +7122,11 @@ function caveDecor(m, opt, only = null) {
     }
   };
   // Asutussa luolassa esineet tulevat kammion käytön mukaan
-  const THINGS = { den: ['campsite', 'pallet', 'pallet', 'bones'], guard: ['campsite', 'crate'], loot: ['chest', 'chest', 'crate', 'barrel', 'sacks'], store: ['crate', 'crate', 'barrel', 'sacks'], leader: ['campsite', 'chest', 'chest', 'pallet'],
-    lair: ['bones', 'bones', 'bones'], shrine: ['altar', 'brazier', 'brazier'], cell: ['pallet', 'bucket', 'bones'], ossuary: ['bones', 'bones', 'bones'], crypt: ['tomb', 'tomb', 'bones'], empty: [],
-    stope: ['orepile', 'orepile', 'barrel'], face: ['orepile', 'bucket'], pillarhall: ['orepile', 'orepile', 'crate', 'crate', 'sacks', 'orepile'], hoisthall: ['hoist', 'crate', 'crate', 'barrel', 'sacks'], collapse: ['bones'] };
+  const THINGS = CAVE_THINGS;
   const settled = m.inhabitants && !['abandoned', 'locals'].includes(m.inhabitants);
   for (const l of only?.labels ?? m.labels) {
     if (!l.anchor || m.grid[l.anchor[1] * C + l.anchor[0]] !== CAVE) continue;
-    if (settled || m.mine) { for (const t of THINGS[l.kind] ?? []) place(l, t, t === 'campsite' || t === 'hoist' ? 2 : 1, ['campsite', 'bones'].includes(t) ? { rot: rng.f() * TAU } : { d: 3 }); continue; }
+    if (settled || m.mine || only?.own) { for (const t of THINGS[l.kind] ?? []) place(l, t, t === 'campsite' || t === 'hoist' ? 2 : 1, ['campsite', 'bones'].includes(t) ? { rot: rng.f() * TAU } : { d: 3 }); continue; }
     const roll = rng.f(), t = roll < 0.3 ? 'campsite' : roll < 0.6 ? 'bones' : null; if (!t) continue;
     const s = t === 'campsite' ? 2 : 1;
     for (let at = 0; at < 90; at++) {
@@ -7406,7 +7404,7 @@ function wornFurniture(m, list, fr, ar) {
 }
 
 // ================= Yhden huoneen noppa =================
-// Kerroksen roomDice = { sign, rooms: { avain: siemen } }. Avain on huone (r<numero>) tai luolan kammio (c<ruutu>). sign on pohjan
+// Kerroksen roomDice = { sign, rooms: { avain: siemen }, kinds: { avain: itse valittu käyttötarkoitus } }. Avain on huone (r<numero>) tai luolan kammio (c<ruutu>). sign on pohjan
 // tunniste: jos seinät tai huoneet muuttuvat (uusi siemen, koko, tiheys…), nopat eivät enää koske mitään. Huone arvotaan vasta, kun muu
 // kartta on valmis, joten muiden huoneiden sisältö, seinät, ansat ja numerot eivät muutu.
 function planSign(m) {
@@ -7458,6 +7456,21 @@ function roomPool(m, opt, s) {
   const throne = m.roomKinds?.some(q => q.kind === 'throne' && q !== s.it);
   return [...new Set([kind, ...pool])].filter(k => k === kind || !((k === 'throne' && throne) || (k === 'cell' && f?.n)));
 }
+// Mitä käyttötarkoituksia huoneelle voi valita itse: laajempi luettelo kuin arvonnassa
+const ROOM_ANY = ['hall', 'throne', 'dining', 'kitchen', 'bedroom', 'dormitory', 'study', 'library', 'commons', 'guard', 'barracks', 'armory', 'store', 'cellar', 'loot', 'treasury', 'shrine', 'chapel', 'crypt', 'ossuary', 'smithy', 'toolroom', 'cell', 'den', 'lair', 'leader', 'empty'];
+const ROOM_TOWN = ['living', 'taproom', 'guestroom', 'shop', 'office', 'warehouse', 'brewhouse', 'stable', 'mill'];
+const ROOM_CHOICES = {
+  ship: ['hold', 'crew', 'cabin', 'captain', 'galley', 'store', 'armory', 'guard', 'loot', 'shrine', 'cell', 'den', 'lair', 'empty'], camp: [...ROOM_ANY, 'hut', 'chief', 'stable'],
+  village: [...ROOM_ANY, ...ROOM_TOWN], inn: [...ROOM_ANY, ...ROOM_TOWN], city: [...ROOM_ANY, ...ROOM_TOWN], harbor: [...ROOM_ANY, ...ROOM_TOWN, 'netshed'],
+  mansion: [...ROOM_ANY, 'lord', 'living', 'stable', 'guestroom', 'brewhouse'], castle: [...ROOM_ANY, 'lord', 'living', 'stable', 'guestroom', 'brewhouse'], fortress: [...ROOM_ANY, 'lord', 'stable'],
+  temple: [...ROOM_ANY, 'vestry'], barrow: [...ROOM_ANY, 'kingtomb', 'tombhall', 'antechamber'], sewer: [...ROOM_ANY, 'maintenance', 'sluice', 'smugglers'], mine: [...ROOM_ANY, 'stash'],
+};
+const CAVE_THINGS = {
+  den: ['campsite', 'pallet', 'pallet', 'bones'], guard: ['campsite', 'crate'], loot: ['chest', 'chest', 'crate', 'barrel', 'sacks'], store: ['crate', 'crate', 'barrel', 'sacks'], leader: ['campsite', 'chest', 'chest', 'pallet'],
+  lair: ['bones', 'bones', 'bones'], shrine: ['altar', 'brazier', 'brazier'], cell: ['pallet', 'bucket', 'bones'], ossuary: ['bones', 'bones', 'bones'], crypt: ['tomb', 'tomb', 'bones'], empty: [],
+  stope: ['orepile', 'orepile', 'barrel'], face: ['orepile', 'bucket'], pillarhall: ['orepile', 'orepile', 'crate', 'crate', 'sacks', 'orepile'], hoisthall: ['hoist', 'crate', 'crate', 'barrel', 'sacks'], collapse: ['bones'],
+};
+const roomChoices = (m, opt, s) => s.it ? ROOM_CHOICES[opt.type] ?? ROOM_ANY : Object.keys(CAVE_THINGS).filter(k => !['collapse', 'hoisthall'].includes(k) && (m.mine || !['stope', 'face', 'pillarhall'].includes(k)));
 const ROOM_STATE = { guard: 'watch', kitchen: 'work', smithy: 'work', toolroom: 'work', maintenance: 'work', galley: 'work', shrine: 'pray', chapel: 'pray', dining: 'eat', hall: 'eat' };
 function rerollRooms(m, opt) {
   const dice = opt.roomDice; if (!dice?.rooms || dice.sign !== m.planSign) return;
@@ -7467,7 +7480,7 @@ function rerollRooms(m, opt) {
     const rng = makeRng((seed ^ 0x2c9b1) >>> 0), inside = new Set(s.cells), f = s.label?.folk;
     const re = m.rerolled ??= { base: (m.furniture ?? []).slice(), rooms: new Map() };
     if (s.it) re.rooms.set(s.it.r.id, seed);
-    const kind = rng.pick(roomPool(m, opt, s));
+    const rolled = rng.pick(roomPool(m, opt, s)), own = dice.kinds?.[key], kind = own && roomChoices(m, opt, s).includes(own) ? own : rolled;
     if (kind !== s.kind) {
       if (s.it) s.it.kind = kind; if (s.label) s.label.kind = kind;
       // Väki pysyy, mutta tekee huoneeseen sopivaa
@@ -7480,7 +7493,7 @@ function rerollRooms(m, opt) {
     m.furniture = m.furniture.filter(keep); const first = m.furniture.length;
     const boxed = (H?.treasure ?? []).filter(t => t.where !== 'cache' && old.some(q => t.x >= q.x && t.x <= q.x + q.w && t.y >= q.y && t.y <= q.y + q.h));
     const block = [...(H?.traps ?? []), ...(H?.treasure ?? []).filter(t => !boxed.includes(t))].map(spot);
-    if (s.it) furnish(m, opt, { items: [s.it], rng, block }); else caveDecor(m, opt, { labels: [s.label], rng, block });
+    if (s.it) furnish(m, opt, { items: [s.it], rng, block }); else caveDecor(m, opt, { labels: [s.label], rng, block, own: !!kind });
     const fresh = wornFurniture(m, m.furniture.slice(first), rng, rng).map((q, k) => ({ ...q, ci: rng.ri(0, 99) + k }));
     m.furniture = [...m.furniture.slice(0, first), ...fresh];
     // Aarre seuraa uuteen arkkuun tai hautaan; jos sellaista ei ole, se jää kätköksi lattialle
@@ -7600,6 +7613,34 @@ const SEASONS = ['spring', 'summer', 'autumn', 'winter'], TERRAINS = ['green', '
 const seasonChoice = d => d.season === 'random' ? 'random' : landOf(d).season;
 const terrainChoice = d => d.terrain === 'random' ? 'random' : landOf(d).terrain;
 const landOf = opt => ({ season: opt.season === 'random' ? makeRng(((opt.zoneSeed ?? opt.stairSeed ?? opt.seed) ^ 0x3b9d1) >>> 0).pick(SEASONS) : SEASONS.includes(opt.season) ? opt.season : 'summer', terrain: opt.terrain === 'random' ? makeRng(((opt.zoneSeed ?? opt.stairSeed ?? opt.seed) ^ 0x7e44a) >>> 0).pick(TERRAINS) : TERRAINS.includes(opt.terrain) ? opt.terrain : 'green' });
+// Talvella joki, lampi, vallihauta ja kaupungin joki jäätyvät. Virtaavan joen keskelle jää sula railo: lead = [[x, y, puolileveys], ...] pätkinä.
+// Meri ja maanalaiset vedet eivät jäädy.
+function freeze(m) {
+  const st = m.stream, rv = m.iceRiver; if (!st && !rv) return null;
+  const pts = st ? st.pts : rv.pts, hw = st ? st.hw : rv.hw, lead = [];
+  if (!(st && (st.lake || m.moat)) && hw >= 0.8) {
+    let run = [], t = pts[0][0] * 0.7 + pts[0][1] * 1.3;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 0.15));
+      for (let k = 0; k < n; k++) {
+        t += L / n; const x = ax + (bx - ax) * k / n, y = ay + (by - ay) * k / n, w = hw * (0.2 + 0.13 * Math.sin(t * 0.45) + 0.06 * Math.sin(t * 1.7 + 2));
+        if (w < hw * 0.1 || (m.ford && m.crossing && Math.hypot(x - m.crossing[0], y - m.crossing[1]) < hw + 2)) { if (run.length > 6) lead.push(run); run = []; } else run.push([x, y, w]);
+      }
+    }
+    if (run.length > 6) lead.push(run);
+  }
+  return { lead };
+}
+const inLead = (m, x, y) => m.ice.lead.some(r => r.some(([a, b, w]) => Math.hypot(a - x, b - y) < w));
+// Railon muoto: päällekkäisiä ympyröitä, yhtenä täyttönä
+function leadPath(ctx, m, P, grow = 0) { ctx.beginPath(); for (const r of m.ice.lead) for (const [x, y, w] of r) { ctx.moveTo((x + w + grow) * P, y * P); ctx.arc(x * P, y * P, (w + grow) * P, 0, TAU); } }
+// Jään halkeamat: murtoviivoja haaroineen
+function iceCracks(ctx, P, rng, spots, inside) {
+  ctx.lineWidth = Math.max(0.6, P * 0.022); ctx.beginPath();
+  const walk = (x, y, a, n) => { ctx.moveTo(x * P, y * P); for (let k = 0; k < n; k++) { a += rng.rf(-0.7, 0.7); const l = rng.rf(0.15, 0.4); x += Math.cos(a) * l; y += Math.sin(a) * l; if (!inside(x, y)) return; ctx.lineTo(x * P, y * P); if (k && rng.f() < 0.3) { walk(x, y, a + (rng.f() < 0.5 ? 0.9 : -0.9), n - k - 1); ctx.moveTo(x * P, y * P); } } };
+  for (const [x, y] of spots) if (inside(x, y)) walk(x, y, rng.rf(0, TAU), rng.ri(2, 5));
+  ctx.stroke();
+}
 function dressLand(m, opt) {
   const L = landOf(opt); if (L.season === 'summer' && L.terrain === 'green') return;
   let open = 0; for (let k = 0; k < m.grid.length; k++) if (m.grid[k] === OUT) open++;
@@ -7611,6 +7652,7 @@ function dressLand(m, opt) {
   const keep = { green: 1, marsh: 0.75, mountain: 0.7, desert: 0.22 }[L.terrain];
   if (keep < 1 && m.trees) m.trees = m.trees.filter(t => t.fruit || t.keep || h(t) < keep);
   for (const t of m.trees ?? []) { const v = h({ x: t.y, y: t.x }); t.look = L.terrain === 'desert' ? 'palm' : L.terrain === 'mountain' && !t.fruit ? 'fir' : winter || (L.terrain === 'marsh' && v < 0.35 && !t.fruit) ? 'bare' : 'broad'; }
+  if (winter) m.ice = freeze(m);
   if (L.terrain === 'green' || m.outside !== 'ground') return;
   const S = m.scatter = [], roads = m.roads ?? [];
   const free = (x, y, r) => {
@@ -7641,7 +7683,7 @@ function drawScatter(ctx, m, P) {
   for (const q of m.scatter) {
     const x = q.x * P, y = q.y * P, r = q.r * P, rg = makeRng(q.s ^ 0x55);
     ctx.lineWidth = Math.max(0.9, P * 0.04);
-    if (q.kind === 'pool') { scatterPath(ctx, q, P); ctx.stroke(); ctx.lineWidth = Math.max(0.6, P * 0.022); ctx.beginPath(); for (let k = 0; k < 2; k++) { const a = x + rg.rf(-0.35, 0.1) * r, b = y + rg.rf(-0.3, 0.3) * r; ctx.moveTo(a, b); ctx.lineTo(a + r * 0.35, b); } ctx.stroke(); }
+    if (q.kind === 'pool') { scatterPath(ctx, q, P); ctx.stroke(); ctx.lineWidth = Math.max(0.6, P * 0.022); ctx.beginPath(); for (let k = snowy(m) ? 2 : 0; k < 2; k++) { const a = x + rg.rf(-0.35, 0.1) * r, b = y + rg.rf(-0.3, 0.3) * r; ctx.moveTo(a, b); ctx.lineTo(a + r * 0.35, b); } ctx.stroke(); }
     else if (q.kind === 'rock') { scatterPath(ctx, q, P); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); const p = scatterShape(q, 7); ctx.lineWidth = Math.max(0.6, P * 0.025); ctx.beginPath(); ctx.moveTo(p[1][0] * P, p[1][1] * P); ctx.lineTo(x, y); ctx.lineTo(p[4][0] * P, p[4][1] * P); ctx.moveTo(x, y); ctx.lineTo(p[6][0] * P, p[6][1] * P); ctx.stroke(); }
     else if (q.kind === 'reed') { ctx.lineWidth = Math.max(0.7, P * 0.03); ctx.beginPath(); for (let k = -2; k <= 2; k++) { ctx.moveTo(x + k * r * 0.25, y + r * 0.6); ctx.quadraticCurveTo(x + k * r * 0.3, y, x + k * r * 0.6, y - r * (1.1 - Math.abs(k) * 0.2)); } ctx.stroke(); }
     else if (q.kind === 'cactus') { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill(); ctx.stroke(); ctx.lineWidth = Math.max(0.6, P * 0.025); ctx.beginPath(); for (let k = 0; k < 8; k++) { const a = k / 8 * TAU; ctx.moveTo(x + Math.cos(a) * r * 0.25, y + Math.sin(a) * r * 0.25); ctx.lineTo(x + Math.cos(a) * r * 1.25, y + Math.sin(a) * r * 1.25); } ctx.stroke(); }
@@ -7846,6 +7888,11 @@ function drawStream(ctx, m, P, onGround) {
   ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1, P * 0.055); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   const banks = new Path2D();
   for (const B of [L, Rr]) { let pen = false; for (const [x, y] of B) { if (!onGround(x, y) || onRoad(x, y)) { pen = false; continue; } pen ? banks.lineTo(x * P, y * P) : banks.moveTo(x * P, y * P); pen = true; } }
+  // Lammen päät ovat pyöreät
+  if (st.lake) for (const [i, a, b] of [[0, Rr[0], L[0]], [S.length - 1, L.at(-1), Rr.at(-1)]]) {
+    const [x, y] = S[i], t0 = Math.atan2(a[1] - y, a[0] - x), r0 = Math.hypot(a[0] - x, a[1] - y), r1 = Math.hypot(b[0] - x, b[1] - y);
+    for (let k = 0; k <= 16; k++) { const t = t0 + Math.PI * k / 16, r = r0 + (r1 - r0) * k / 16, px = x + Math.cos(t) * r, py = y + Math.sin(t) * r; k && onGround(px, py) && !onRoad(px, py) ? banks.lineTo(px * P, py * P) : banks.moveTo(px * P, py * P); }
+  }
   ctx.stroke(banks);
   // Virtausviivat: lyhyitä viivoja virran suuntaan
   const fr = makeRng(Math.round(st.pts[0][0] * 977 + st.pts[0][1] * 131) >>> 0), flow = new Path2D();
@@ -7854,10 +7901,16 @@ function drawStream(ctx, m, P, onGround) {
     if (fr.f() > 0.35) continue;
     const [nx, ny] = norm(i), o = fr.rf(-0.55, 0.55) * st.hw, len = fr.ri(2, 4);
     const a = [S[i][0] + nx * o, S[i][1] + ny * o], b = [S[i + len][0] + nx * o, S[i + len][1] + ny * o];
+    if (m.ice && !(inLead(m, a[0], a[1]) && inLead(m, b[0], b[1]))) continue;
     if (onRoad(a[0], a[1]) || onRoad(b[0], b[1]) || a[0] < 0 || a[1] < 0 || a[0] > C || a[1] > R) continue;
     flow.moveTo(a[0] * P, a[1] * P); flow.lineTo(b[0] * P, b[1] * P);
   }
   ctx.stroke(flow);
+  if (m.ice) {
+    const cr = makeRng(Math.round(st.pts[0][0] * 613 + st.pts[0][1] * 277) >>> 0), spots = [];
+    for (let i = 2; i < S.length - 2; i += 3) if (cr.f() < 0.22 * Math.min(2, st.hw)) { const [nx, ny] = norm(i), o = cr.rf(-0.85, 0.85) * st.hw; spots.push([S[i][0] + nx * o, S[i][1] + ny * o]); }
+    iceCracks(ctx, P, cr, spots, (x, y) => x > 0 && y > 0 && x < C && y < R && m.streamDist(x, y) < -0.1 && !onRoad(x, y) && !inLead(m, x, y));
+  }
   // Kahlaamo: matalaa vettä, astinkiviä ja väreitä
   if (m.ford && m.crossing) { drawFord(ctx, m, P); ctx.restore(); return; }
   // Sillat: tien ja puron risteyksiin lankkukansi ja kaiteet tien reunoilla
@@ -8247,6 +8300,7 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
       const u = cx + rng.f(), v = cy + rng.f(), c = rng.f(), e = rng.f(), i = pix(u, v);
       const pool = mask[i] === 2 && m.seaWater?.(u, v);
       if (!pool && (mask[i] !== M_AIR || (m.isWater && !m.isWater(u, v)))) continue;
+      if (m.ice && !inLead(m, u, v)) continue;
       const near = pool ? 0.8 : Math.exp(-(dB[i] / 3 / P) / 1.5);
       if (c > (m.river ? 0.1 : 0.012) + 0.22 * near * near) continue;
       const len = P * (0.25 + e * 0.2), x = u * P, y = v * P, a = len * 0.18;
@@ -8254,6 +8308,7 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
       waves.quadraticCurveTo(x - len / 4, y - a * 2, x, y); waves.quadraticCurveTo(x + len / 4, y + a * 2, x + len / 2, y);
     }
     ctx.stroke(waves);
+    if (m.ice) { const cr = makeRng((opt.seed ^ 0x1ce) >>> 0), spots = []; for (let n = C * R / 9 | 0; n--;) spots.push([cr.rf(0, C), cr.rf(0, R)]); iceCracks(ctx, P, cr, spots, (x, y) => x > 0 && y > 0 && x < C && y < R && m.isWater(x, y) && mask[pix(x, y)] === M_AIR && !inLead(m, x, y)); }
   }
   if (m.bridgeLines) { ctx.strokeStyle = INK; ctx.lineWidth = Math.max(0.7, P * 0.03); ctx.beginPath(); for (const [x0, y0, x1, y1] of m.bridgeLines) { ctx.moveTo(x0 * P, y0 * P); ctx.lineTo(x1 * P, y1 * P); } ctx.stroke(); }
   // Rantakallio kellarikerroksessa: viiva kallion ja meren rajaan; meriluolan laituri lankkuineen
@@ -8777,6 +8832,15 @@ function tintScatter(x, m, Q, water, snow) {
   }
 }
 const snowy = m => m.land?.season === 'winter' && m.land.terrain !== 'desert';
+const ICE = [222, 236, 245], ICE_LEAD = [140, 176, 204];
+// Lumi sataman laivoilla ja laitureilla (ei kajuutoissa)
+function snowOnWood(m) {
+  if (!m.harbor || !snowy(m)) return null;
+  const C = m.cols, R = m.rows, on = new Uint8Array(C * R);
+  for (const r of m.woodRects || []) for (let j = Math.max(0, Math.floor(r.y0)); j < Math.min(R, Math.ceil(r.y1)); j++) for (let i = Math.max(0, Math.floor(r.x0)); i < Math.min(C, Math.ceil(r.x1)); i++) on[j * C + i] = 1;
+  for (const it of m.roomKinds || []) if (!['deck', 'moored'].includes(it.kind)) for (const [i, j] of it.cells) on[j * C + i] = 0;
+  return on;
+}
 const PAL_BASE = PAL;
 function landPal(land) {
   if (!land) return PAL_BASE;
@@ -8796,7 +8860,8 @@ function colorize(ctx, m, opt, P, mask, pix) {
   for (const r of m.woodRects || []) for (let j = Math.max(0, Math.floor(r.y0)); j < Math.min(R, Math.ceil(r.y1)); j++) for (let i = Math.max(0, Math.floor(r.x0)); i < Math.min(C, Math.ceil(r.x1)); i++) cellCol[j * C + i] = PAL.plank;
   // Sillat: kääpiöhallien kivisilta kiveä, luolan silta lankkua
   for (const k of m.bridgeCells || []) cellCol[k] = PAL.stone;
-  const waterAir = m.outside === 'water' || m.harbor || m.waterBelow || m.river;
+  const waterAir = m.outside === 'water' || m.harbor || m.waterBelow || m.river, snowWood = snowOnWood(m), iceRiver = m.ice && m.river;
+  let leadPix = null; if (iceRiver) { const lc = document.createElement('canvas'); lc.width = W; lc.height = H; const lx = lc.getContext('2d'); leadPath(lx, m, P); lx.fill(); leadPix = lx.getImageData(0, 0, W, H).data; }
   const rockCol = opt.style === 'grey' || opt.style === 'solid' ? null : PAL.rock;
   const sc = m.seaCave, Wt = m.water, dryW = Wt ? dryOverWater(m) : null, airB = airBelow(m);
   for (let py = 0; py < H; py++) {
@@ -8808,8 +8873,9 @@ function colorize(ctx, m, opt, P, mask, pix) {
       else if (mv === 1 || mv === M_OPEN) c = cellCol[j * C + i] || PAL.floor;
       else if (mv === 2) c = sc && m.seaWater?.(u, v) ? PAL.water : cellCol[j * C + i] || PAL.cave;
       else if (mv === M_GROUND) c = PAL.ground;
-      else if (mv === M_AIR) c = waterAir ? PAL.water : airB ? PAL.airGround : null;
+      else if (mv === M_AIR) c = iceRiver ? (leadPix[i0 * 4 + 3] > 127 ? ICE_LEAD : ICE) : waterAir ? PAL.water : airB ? PAL.airGround : null;
       if (c && Wt && mv !== M_MASONRY && mv !== 0 && !dryW[j * C + i] && waterAt(Wt, Wt.F, u, v) < 0) c = m.sewer ? SEWAGE : PAL.water;
+      if (snowWood?.[j * C + i] && c && mv !== M_AIR && mv !== M_MASONRY) c = blend(c, [250, 252, 255], 0.55);
       const o = i0 * 4;
       if (c) { d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; } else d[o] = d[o + 1] = d[o + 2] = 255;
       d[o + 3] = 255;
@@ -8819,12 +8885,13 @@ function colorize(ctx, m, opt, P, mask, pix) {
   // Maan päällä: tiet ja tori, pellot, puro, puut, kauppakojujen katokset (vain maan kohdalle)
   const ground = document.createElement('canvas'); ground.width = W; ground.height = H;
   const gx = ground.getContext('2d'); gx.lineCap = 'round'; gx.lineJoin = 'round';
-  if (m.stream) { gx.strokeStyle = rgb(PAL.stream ?? PAL.water); gx.lineWidth = m.stream.hw * 2 * P; gx.beginPath(); m.stream.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
+  if (m.stream) { gx.strokeStyle = rgb(m.ice ? ICE : PAL.stream ?? PAL.water); gx.lineWidth = m.stream.hw * 2 * P; gx.beginPath(); m.stream.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
+  if (m.ice && m.stream) { gx.fillStyle = rgb(ICE_LEAD); leadPath(gx, m, P); gx.fill(); }
   for (const r of m.roads || []) { gx.strokeStyle = rgb(PAL.road); gx.lineWidth = r.hw * 2 * P; gx.beginPath(); r.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
-  if (m.ford) { gx.strokeStyle = rgb(blend(PAL.stream ?? PAL.water, PAL.road, 0.3)); gx.lineWidth = m.stream.hw * 2 * P; gx.beginPath(); m.stream.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
+  if (m.ford) { gx.strokeStyle = rgb(blend(m.ice ? ICE : PAL.stream ?? PAL.water, PAL.road, m.ice ? 0.15 : 0.3)); gx.lineWidth = m.stream.hw * 2 * P; gx.beginPath(); m.stream.pts.forEach(([x, y], k) => k ? gx.lineTo(x * P, y * P) : gx.moveTo(x * P, y * P)); gx.stroke(); }
   if (m.road) { const rd = m.road, L = Math.hypot(C, R) * 2; gx.strokeStyle = rgb(PAL.road); gx.lineWidth = rd.hw * 2 * P; gx.lineCap = 'butt'; gx.beginPath(); gx.moveTo(rd.x * P, rd.y * P); gx.lineTo((rd.x + rd.dx * L) * P, (rd.y + rd.dy * L) * P); gx.stroke(); gx.lineCap = 'round'; }
   gx.fillStyle = rgb(PAL.field); for (const f of m.fields || []) if (!f.orchard) gx.fillRect(f.x * P, f.y * P, f.w * P, f.h * P);
-  tintScatter(gx, m, P, PAL.water, snowy(m));
+  tintScatter(gx, m, P, snowy(m) ? ICE : PAL.water, snowy(m));
   gx.fillStyle = rgb(PAL.tree); for (const t of m.trees || []) {
     if (t.look === 'bare') continue;
     if (m.land) { const [a, b] = treeTones(t, m.land, Math.abs(Math.sin(t.x * 91.7 + t.y * 47.3))); gx.fillStyle = rgb(blend(a, b, 0.3)); }
@@ -8889,6 +8956,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   const bridgeK = new Uint8Array(C * R);
   for (const k of m.bridgeCells || []) { mat[k] = 'flag'; bridgeK[k] = 1; }
   const waterAir = m.outside === 'water' || m.harbor || m.waterBelow || m.river;
+  const snowWood = snowOnWood(m);
   const rockOn = !(opt.style === 'grey' || opt.style === 'solid');
   const sc = m.seaCave, Wt = m.water, dryW = Wt ? dryOverWater(m) : null, airB = airBelow(m);
   // Luokat: 0 ei väriä, 1 kallio, 2 lattia, 3 luola, 4 maa, 5 vesi, 6 seinä, 7 maa alhaalla (yläkerroksen ilma)
@@ -8914,6 +8982,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   if (m.road) roadLine(m.road, m.road.hw * 2 * Q, 'rgb(255,0,0)');
   (m.fields || []).forEach((f, k) => { ix.fillStyle = `rgb(0,${k + 1},0)`; ix.fillRect(Math.round(f.x * Q), Math.round(f.y * Q), Math.round(f.w * Q), Math.round(f.h * Q)); });
   if (m.stream) path(m.stream.pts, m.stream.hw * 2 * Q, 'rgb(0,0,255)');
+  if (m.ice) { ix.fillStyle = 'rgb(0,255,255)'; leadPath(ix, m, Q); ix.fill(); }
   const idd = ix.getImageData(0, 0, W, H).data;
   // Etäisyydet: seinistä/kalliosta (kulmavarjo) ja rannasta (veden syvyys)
   const src = new Uint8Array(NP);
@@ -8951,8 +9020,10 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
       const u = (px + 0.5) / Q, i = Math.min(C - 1, u | 0);
       let r = 255, gg = 255, b = 255, tone = 1;
       const set = (col, t = 1) => { r = col[0] * t; gg = col[1] * t; b = col[2] * t; };
+      const iceAt = () => { if (idd[o + 1] > 140 && idd[o + 2] > 140) { set(ICE_LEAD, 0.94 + 0.1 * nv(u * 3, v * 3)); return; } const s = clamp((N.fbm(u * 0.7 + 11, v * 0.7 + 3) - 0.34) * 2.6, 0, 1); set(mix([198, 220, 234], [242, 247, 252], s), 0.98 + 0.03 * nv(u * 5, v * 5)); };
       const mix = (A, B, t) => [A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t];
       if (c === 1) { set(ADV.rock, 0.9 + 0.2 * N.fbm(u * 0.45, v * 0.45) + 0.06 * (nv(u * 3, v * 3) - 0.5)); }
+      else if (c === 5 && m.ice) iceAt();
       else if (c === 5) {
         const dep = dShore[q] / 3 / Q, t = 1 - Math.exp(-dep / 2.2);
         let col = mix(ADV.shallow, ADV.deep, t);
@@ -8962,10 +9033,11 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
       }
       else if (c === 4) {
         const id = idd[o], fid = idd[o + 1], st = idd[o + 2];
-        if (st > 140) set(ADV.stream, 0.96 + 0.08 * nv(u * 3, v * 3));
+        if (st > 140 && m.ice && m.stream) iceAt();
+        else if (st > 140 && m.stream) set(ADV.stream, 0.96 + 0.08 * nv(u * 3, v * 3));
         else if (id > 160) { const base = isCity ? ADV.cobble : ADV.dirt; set(base, 0.92 + 0.14 * N.fbm(u * 1.3, v * 1.3) + (isCity ? 0.08 * (hsh(Math.floor(u * 3), Math.floor(v * 3), 5) - 0.5) : 0)); }
         else if (id > 50) set(isCity ? mix(ADV.cobble, ADV.grass, 0.5) : ADV.dirtEdge, 0.95 + 0.1 * nv(u * 2, v * 2));
-        else if (fid > 0) {
+        else if (fid > 0 && m.fields?.[fid - 1]) {
           const f = m.fields[fid - 1];
           if (f.orchard) { const g1 = nv(u * 0.8, v * 0.8); set(mix(ADV.grass, ADV.crop, 0.35), 0.95 + 0.1 * g1); }
           else { const kind = Math.floor(hsh(fid, 9, 3) * 3), along = f.vert ? u : v, row = along * 2 - Math.floor(along * 2);
@@ -8996,6 +9068,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
         tone = (0.86 + 0.2 * hsh(row, k, 2)) * (0.93 + 0.12 * N.v(a * 0.9 + row * 17.3, bcr * 22)) * (fr < 0.08 || fa < 0.015 ? 0.8 : 1);
         set(ADV.plank, tone);
       }
+      if (c === 2 && snowWood?.[j * C + i]) { const s = clamp((N.fbm(u * 0.8 + 5, v * 0.8 + 19) - 0.3) * 2.6, 0.12, 0.9), A = mix([r, gg, b], [246, 249, 254], s); r = A[0]; gg = A[1]; b = A[2]; }
       // Kulmavarjo seinien vieressä ja varjo valosta (luoteesta) poispäin
       const dw = dWall[q] / 3 / Q;
       let f = 1 - 0.24 * Math.exp(-dw / 0.28);
@@ -9012,7 +9085,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   // Puut ja kauppakojujen katokset maan päälle
   const ov = document.createElement('canvas'); ov.width = W; ov.height = H;
   const ox = ov.getContext('2d');
-  tintScatter(ox, m, Q, m.land?.terrain === 'marsh' ? landTones(ADV_BASE, m.land).stream : ADV.stream, snowy(m));
+  tintScatter(ox, m, Q, snowy(m) ? ICE : m.land?.terrain === 'marsh' ? landTones(ADV_BASE, m.land).stream : ADV.stream, snowy(m));
   // Syksyllä lehtiä puiden alla
   if (m.land?.season === 'autumn' && m.land.terrain !== 'desert') for (const t of m.trees || []) { if (t.look === 'fir') continue; for (let q = 0; q < 14; q++) { const a = hsh(q, Math.round(t.x * 10), 51) * TAU, dd = t.r * (0.95 + 0.75 * hsh(q, Math.round(t.y * 10), 52)); ox.fillStyle = ['#d98c3a', '#c4573a', '#d9b24a'][q % 3]; ox.beginPath(); ox.arc((t.x + Math.cos(a) * dd) * Q, (t.y + Math.sin(a) * dd) * Q, Math.max(0.7, Q * 0.055), 0, TAU); ox.fill(); } }
   for (const t of m.trees || []) { if (t.look === 'bare') continue; ox.fillStyle = m.land?.season === 'winter' ? 'rgba(70,90,120,0.28)' : 'rgba(30,50,25,0.32)'; ox.beginPath(); ox.ellipse((t.x + t.r * 0.35) * Q, (t.y + t.r * 0.4) * Q, t.r * 1.0 * Q, t.r * 0.9 * Q, 0, 0, TAU); ox.fill(); }
@@ -9435,6 +9508,15 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
   // Vesi: alue, jossa liikkuminen on hitaampaa
   floors.forEach((f, i) => {
     const runs = waterRects(f.m); if (!runs.length) return;
+    if (f.m.ice) {
+      const { cols, rows, wet, ice } = f.m, open = wet.map((w, k) => w && ice.lead.length && inLead(f.m, k % cols + 0.5, Math.floor(k / cols) + 0.5) ? 1 : 0);
+      for (const [cells, title, label, color, walk] of [[wet.map((w, k) => w && !open[k] ? 1 : 0), N.ice ?? 'Ice', N.iceBehavior ?? 'Ice', '#bcd9ea', 2], [open, N.lead ?? 'Open water', N.leadBehavior ?? 'Open water', '#3a7bd5', 4]]) {
+        const list = waterRuns({ cols, rows, wet: cells }); if (!list.length) continue;
+        regions.push({ name: `${title}: ${f.opt.floorName || name}`, color, levels: [ids[i]], shapes: list.map(([x, y, w]) => ({ type: 'rectangle', x: x * P, y: y * P, width: w * P, height: P, rotation: 0, hole: false })),
+          behaviors: [{ name: label, type: 'modifyMovementCost', system: { difficulties: { walk } } }], flags: GEN });
+      }
+      return;
+    }
     regions.push({ name: `${N.water}: ${f.opt.floorName || name}`, color: '#3a7bd5', levels: [ids[i]],
       shapes: runs.map(([x, y, w, h]) => ({ type: 'rectangle', x: x * P, y: y * P, width: w * P, height: h * P, rotation: 0, hole: false })),
       behaviors: [{ name: N.waterBehavior, type: 'modifyMovementCost', system: { difficulties: { walk: 2 } } }], flags: GEN });
@@ -9505,5 +9587,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };

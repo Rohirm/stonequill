@@ -186,6 +186,10 @@
     "SceneDefault": "Kartta {seed}",
     "RegionStairs": "Portaat",
     "BehaviorChangeLevel": "Kerroksen vaihto",
+    "RegionIce": "Jää",
+    "BehaviorIce": "Jää (hidas liike)",
+    "RegionLead": "Sula railo",
+    "BehaviorLead": "Sula railo (hyvin hidas liike)",
     "RegionWater": "Vesi",
     "BehaviorWater": "Vesi (hidas liike)",
     "RegionTomb": "Haudan pimeys",
@@ -540,6 +544,9 @@
         "portcullis": "portti ja laskuristikko"
       },
       "Env": {
+        "moatIce": "jäätynyt vallihauta",
+        "riverIce": "jäätynyt joki",
+        "pondIce": "jäätynyt lampi",
         "moat": "vallihauta",
         "river": "joki tai puro",
         "pond": "lampi",
@@ -1103,8 +1110,10 @@
     "RerollFolkTip": "Arvo asukkaille uudet paikat. Väen määrä, huoneet, kalusteet, ansat ja muu kartta pysyvät samoina, ja johtaja pysyy omassa huoneessaan. Ei siirrä sceneen jo luotuja tokeneita.",
     "RoomHint": "Napsauta huonetta, niin voit arpoa sen uudelleen",
     "RoomCave": "Luolan kammio",
+    "RoomKindPick": "Huoneen käyttötarkoitus",
+    "RoomKindRolled": "Arvottu käyttötarkoitus",
     "RerollRoom": "Arvo huone uudelleen",
-    "RerollRoomTip": "Arpoo tämän huoneen käyttötarkoituksen ja kalusteet. Seinät, portaat ja muut huoneet pysyvät samoina. Esimerkiksi kapakan sali ja selli säilyttävät käyttönsä, ja vain kalusteet vaihtuvat.",
+    "RerollRoomTip": "Arpoo tämän huoneen käyttötarkoituksen ja kalusteet. Seinät, portaat ja muut huoneet pysyvät samoina. Jos olet valinnut käyttötarkoituksen listasta, vain kalusteet vaihtuvat. Niin käy myös esimerkiksi kapakan salille ja sellille.",
     "RestoreRoom": "Palauta alkuperäinen",
     "RestoreRoomTip": "Palauttaa huoneen sellaiseksi kuin se oli ennen arpomista.",
     "CloseRoom": "Poista valinta",
@@ -1120,7 +1129,7 @@
       "night": "Yö"
     },
     "Season": "Vuodenaika",
-    "SeasonTip": "Muuttaa maan, peltojen, puiden ja kattojen ulkonäköä ulkokartoissa. Talvella on lunta ja lehtipuut ovat paljaita. Aavikolla vuodenaika ei näy. Rakennukset ja tiet pysyvät samoina. Satunnainen arpoo vuodenajan, ja noppa vaihtaa sen.",
+    "SeasonTip": "Muuttaa maan, peltojen, puiden ja kattojen ulkonäköä ulkokartoissa. Talvella on lunta, lehtipuut ovat paljaita ja joet ja lammet jäässä: jään yli pääsee, mutta hitaasti. Aavikolla vuodenaika ei näy. Rakennukset ja tiet pysyvät samoina. Satunnainen arpoo vuodenajan, ja noppa vaihtaa sen.",
     "SeasonChoice": {
       "random": "Satunnainen",
       "spring": "Kevät",

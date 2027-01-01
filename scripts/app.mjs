@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
@@ -354,6 +354,9 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#resize?.disconnect(); this.#resize = new ResizeObserver(() => this.#layoutView()); this.#resize.observe(wrap);
     wrap.addEventListener('wheel', ev => { ev.preventDefault(); this.#zoomBy(Math.exp(-Math.max(-240, Math.min(240, ev.deltaMode ? ev.deltaY * 40 : ev.deltaY)) * 0.0018), ev.clientX, ev.clientY); }, { passive: false });
     wrap.addEventListener('dblclick', () => this.#fitView());
+    const pick = this.element.querySelector('.sq-room select');
+    pick?.addEventListener('input', ev => ev.stopPropagation());
+    pick?.addEventListener('change', ev => { ev.stopPropagation(); this.#setRoom((d, key) => { d.rooms[key] ??= Math.max(1, randomSeed()); if (pick.value) d.kinds[key] = pick.value; else delete d.kinds[key]; }); });
     wrap.addEventListener('contextmenu', ev => ev.preventDefault());
     wrap.addEventListener('pointerdown', ev => {
       // Napsautus valitsee huoneen, raahaus siirtää suurennettua karttaa
@@ -525,22 +528,27 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const r = this.#room, s = r && r.sign === m.planSign && r.floor === this.#design.current ? roomByKey(m, r.key) : null; if (!s) this.#room = null;
     const src = this.element.querySelector('canvas.sq-preview'); mark.width = s ? src.width : 1; mark.height = s ? src.height : 1; if (s) drawRoomMark(mark.getContext('2d'), m, s, P);
     bar.hidden = m.area || m.encounter || !(m.roomKinds?.length || m.labels.length); bar.classList.toggle('picked', !!s);
-    for (const b of bar.querySelectorAll('button')) b.hidden = !s;
+    for (const b of bar.querySelectorAll('button, select')) b.hidden = !s;
     const kind = s && (s.kind ? t(`RoomKind.${s.kind}`) : t('RoomCave')), name = s?.label?.text ? `${s.label.text} · ${kind}` : kind;
     bar.querySelector('.sq-room-name').textContent = s ? name : t('RoomHint'); if (!s) return;
     const dice = this.#floor.roomDice; bar.querySelector('[data-action="restoreRoom"]').hidden = !(dice?.sign === m.planSign && s.key in (dice.rooms ?? {}));
     bar.querySelector('[data-action="rerollRoom"]').disabled = opt.furniture === false && roomPool(m.orientOf?.m ?? m, opt, s).length < 2;
+    // Käyttötarkoitus listasta: ensin arvottu, sitten muut aakkosjärjestyksessä
+    const own = dice?.sign === m.planSign ? dice.kinds?.[s.key] ?? '' : '', sel = bar.querySelector('select');
+    const list = roomChoices(m.orientOf?.m ?? m, opt, s).map(k => [k, t(`RoomKind.${k}`)]).sort((a, b) => a[1].localeCompare(b[1], game.i18n.lang));
+    sel.replaceChildren(...[['', t('RoomKindRolled')], ...list].map(([v, label]) => Object.assign(document.createElement('option'), { value: v, textContent: label }))); sel.value = own;
+  }
+  #setRoom(change) {
+    this.#readForm(); const r = this.#room, f = this.#floor; if (!r) return;
+    const old = f.roomDice?.sign === r.sign ? f.roomDice : {}, d = { sign: r.sign, rooms: { ...old.rooms }, kinds: { ...old.kinds } };
+    change(d, r.key); if (!Object.keys(d.kinds).length) delete d.kinds;
+    if (Object.keys(d.rooms).length) f.roomDice = d; else delete f.roomDice; this.#save(); this.#drawPreview();
   }
   static #onRerollRoom() {
-    this.#readForm(); const r = this.#room, f = this.#floor; if (!r) return;
-    const old = f.roomDice?.sign === r.sign ? f.roomDice.rooms : {};
-    f.roomDice = { sign: r.sign, rooms: { ...old, [r.key]: Math.max(1, randomSeed()) } }; this.#save(); this.#drawPreview();
+    this.#setRoom((d, key) => { d.rooms[key] = Math.max(1, randomSeed()); });
   }
   static #onRestoreRoom() {
-    this.#readForm(); const r = this.#room, f = this.#floor; if (!r || !f.roomDice?.rooms) return;
-    const rooms = { ...f.roomDice.rooms }; delete rooms[r.key];
-    if (Object.keys(rooms).length) f.roomDice = { sign: f.roomDice.sign, rooms }; else delete f.roomDice;
-    this.#save(); this.#drawPreview();
+    this.#setRoom((d, key) => { delete d.rooms[key]; delete d.kinds[key]; });
   }
   static #onCloseRoom() { this.#room = null; this.#showRoom(); }
 
@@ -985,7 +993,7 @@ export const createRoomNotes = syncRoomNotes;
 function sceneData(floors, d, P, levelIds = []) {
   return foundryScene(floors, d, P, {
     sceneDefault: seed => t('SceneDefault', { seed }), stairs: t('RegionStairs'), changeLevel: t('BehaviorChangeLevel'),
-    water: t('RegionWater'), waterBehavior: t('BehaviorWater'), dark: t('RegionTomb'),
+    water: t('RegionWater'), waterBehavior: t('BehaviorWater'), dark: t('RegionTomb'), ice: t('RegionIce'), iceBehavior: t('BehaviorIce'), lead: t('RegionLead'), leadBehavior: t('BehaviorLead'),
   }, levelIds);
 }
 

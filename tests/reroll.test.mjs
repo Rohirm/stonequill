@@ -40,6 +40,22 @@ test('every purpose in the pool comes up', () => {
   assert.deepEqual([...got].sort(), g.roomPool(m, opt, s).sort());
 });
 
+test('a purpose picked from the list is used on every map type and has a name', async () => {
+  const { readFileSync } = await import('node:fs'), L = ['en', 'fi'].map(l => JSON.parse(readFileSync(new URL(`../lang/${l}.json`, import.meta.url))).STONEQUILL);
+  for (const type of TYPES.filter(t => t !== 'encounter')) for (const inhabitants of ['none', 'orcs']) {
+    const d = design([{ type, seed: 3, inhabitants }], FULL), { m, opt } = build(d), keys = keysOf(m), sign = m.planSign;
+    for (const key of [keys[0], keys.at(-1)]) { const s = g.roomByKey(m, key), all = g.roomChoices(m, opt, s); assert.ok(all.length > 5, type);
+      for (const kind of all) { for (const l of L) assert.ok(l.RoomKind[kind] && l.Desc.Mood[kind], `${kind} has texts`);
+        d.floors[0].roomDice = { sign, rooms: { [key]: 41 }, kinds: { [key]: kind } }; const b = build(d).m; assert.equal(g.roomByKey(b, key)?.kind, kind, type); assert.deepEqual(b.grid, m.grid); } }
+  }
+});
+
+test('a picked library gets shelves, and an unknown purpose is ignored', () => {
+  const d = design([{ type: 'dungeon', seed: 5 }]), { m, opt } = build(d), s = keysOf(m).map(k => g.roomByKey(m, k)).find(q => g.roomPool(m, opt, q).length === 9), at = f => Math.floor(f.y + f.h / 2) * m.cols + Math.floor(f.x + f.w / 2);
+  const roll = kind => { d.floors[0].roomDice = { sign: m.planSign, rooms: { [s.key]: 9 }, ...(kind ? { kinds: { [s.key]: kind } } : {}) }; return build(d).m; };
+  assert.ok(roll('library').furniture.some(f => f.t === 'shelf' && s.cells.includes(at(f)))); assert.equal(g.roomByKey(roll('spaceport'), s.key).kind, g.roomByKey(roll(), s.key).kind);
+});
+
 test('dice only count for the plan they were rolled on', () => {
   const d = design([{ type: 'dungeon', seed: 5 }]), m = build(d).m, d2 = design([{ type: 'dungeon', seed: 6 }]), plain = build(d2).m;
   d2.floors[0].roomDice = { sign: m.planSign, rooms: { [keysOf(m)[0]]: 5 } };
@@ -47,8 +63,8 @@ test('dice only count for the plan they were rolled on', () => {
 });
 
 test('map codes carry the room dice and drop anything odd in them', async () => {
-  const d = design([{ type: 'dungeon', seed: 5, roomDice: { sign: 'abc12', rooms: { r4: 99, c120: 7, '__proto__x': 3, evil: 'x' } } }]);
-  const back = (await decodeDesign(await encodeDesign(d))).design.floors[0].roomDice; assert.deepEqual(back, { sign: 'abc12', rooms: { r4: 99, c120: 7 } });
+  const d = design([{ type: 'dungeon', seed: 5, roomDice: { sign: 'abc12', rooms: { r4: 99, c120: 7, '__proto__x': 3, evil: 'x' }, kinds: { r4: 'library', c120: '<i>', evil: 'hall' } } }]);
+  const back = (await decodeDesign(await encodeDesign(d))).design.floors[0].roomDice; assert.deepEqual(back, { sign: 'abc12', rooms: { r4: 99, c120: 7 }, kinds: { r4: 'library' } });
   d.floors[0].roomDice = { sign: '<b>', rooms: { r1: 1 } }; assert.equal((await decodeDesign(await encodeDesign(d))).design.floors[0].roomDice, undefined);
 });
 

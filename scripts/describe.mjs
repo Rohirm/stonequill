@@ -200,8 +200,8 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     }
     const env = [];
     if (C0.land) { if (C0.land.terrain !== 'green') env.push(D(`Env.${C0.land.terrain}`)); if (C0.land.terrain !== 'desert') env.push(D(`Env.${C0.land.season}`)); }
-    if (C0.moat) env.push(D('Env.moat')); else if (C0.stream) env.push(D(C0.stream.lake ? 'Env.pond' : 'Env.river'));
-    if (C0.sewer) env.push(D('Env.sewer')); if (C0.mine) env.push(D(`Env.mine_${C0.mine.ore}`)); if (C0.river) env.push(D('Env.river')); if (C0.lake) env.push(D('Env.lake')); if (C0.seaPool) env.push(D('Env.sea'));
+    if (C0.moat) env.push(D(C0.ice ? 'Env.moatIce' : 'Env.moat')); else if (C0.stream) env.push(D(`Env.${C0.stream.lake ? 'pond' : 'river'}${C0.ice ? 'Ice' : ''}`));
+    if (C0.sewer) env.push(D('Env.sewer')); if (C0.mine) env.push(D(`Env.mine_${C0.mine.ore}`)); if (C0.river) env.push(D(C0.ice ? 'Env.riverIce' : 'Env.river')); if (C0.lake) env.push(D('Env.lake')); if (C0.seaPool) env.push(D('Env.sea'));
     if (opt.type === 'harbor' && (f.part ?? 'ground') === 'ground') env.push(D('Env.harbor'));
     if (C0.inn === 'court') env.push(D('Env.courtyard')); if (C0.inn === 'crossroads') env.push(D('Env.crossroads')); if (C0.paddock) env.push(D('Env.paddock'));
     if (C0.trees?.length) env.push(D(C0.trees.length > 60 ? 'Env.forest' : 'Env.trees'));

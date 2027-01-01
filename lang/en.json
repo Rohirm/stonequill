@@ -186,6 +186,10 @@
     "SceneDefault": "Map {seed}",
     "RegionStairs": "Stairs",
     "BehaviorChangeLevel": "Change level",
+    "RegionIce": "Ice",
+    "BehaviorIce": "Ice (slow movement)",
+    "RegionLead": "Open water in the ice",
+    "BehaviorLead": "Open water (very slow movement)",
     "RegionWater": "Water",
     "BehaviorWater": "Water (slow movement)",
     "RegionTomb": "Tomb darkness",
@@ -540,6 +544,9 @@
         "portcullis": "gate with a portcullis"
       },
       "Env": {
+        "moatIce": "a frozen moat",
+        "riverIce": "a frozen river",
+        "pondIce": "a frozen pond",
         "moat": "a moat",
         "river": "a river or stream",
         "pond": "a pond",
@@ -1103,8 +1110,10 @@
     "RerollFolkTip": "Roll new positions for the inhabitants. Their number, the rooms, furniture, traps and the rest of the map stay the same, and the leader stays in their own room. Does not move tokens already created in a scene.",
     "RoomHint": "Click a room to roll it again",
     "RoomCave": "Cave chamber",
+    "RoomKindPick": "The room's purpose",
+    "RoomKindRolled": "Rolled purpose",
     "RerollRoom": "Reroll room",
-    "RerollRoomTip": "Rolls a new purpose and furniture for this room. Walls, stairs and the other rooms stay the same. Some rooms, such as a taproom or a cell, keep their purpose and only the furniture changes.",
+    "RerollRoomTip": "Rolls a new purpose and furniture for this room. Walls, stairs and the other rooms stay the same. If you picked the purpose from the list, only the furniture changes. The same goes for some rooms, such as a taproom or a cell.",
     "RestoreRoom": "Restore original",
     "RestoreRoomTip": "Puts the room back as it was before rerolling.",
     "CloseRoom": "Clear selection",
@@ -1120,7 +1129,7 @@
       "night": "Night"
     },
     "Season": "Season",
-    "SeasonTip": "Changes how the ground, fields, trees and roofs look on outdoor maps. Winter brings snow and bare trees. Seasons do not show in the desert. Buildings and roads stay the same. Random draws the season, and the dice change it.",
+    "SeasonTip": "Changes how the ground, fields, trees and roofs look on outdoor maps. Winter brings snow, bare trees and frozen rivers and ponds: the ice can be crossed, but slowly. Seasons do not show in the desert. Buildings and roads stay the same. Random draws the season, and the dice change it.",
     "SeasonChoice": {
       "random": "Random",
       "spring": "Spring",
