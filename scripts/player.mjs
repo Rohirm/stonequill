@@ -41,7 +41,7 @@ export function hideSecrets(m) {
   drop('pillars', p => at(p[0], p[1])); drop('rails', q => q.pts?.every(p => at(p[0], p[1]))); drop('props', p => Number.isFinite(p.x) && Number.isFinite(p.y0) && at(p.x, (p.y0 + p.y1) / 2));
   drop('ore', q => Array.isArray(q) && [[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].some(([a, b]) => at(q[0] + a, q[1] + b)) && ![[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].some(([a, b]) => { const k = Math.floor(q[1] + b) * C + Math.floor(q[0] + a); return WALK(m.grid[k]); }));
   if (m.lights) { const left = m.lights.map((l, k) => [l, k]).filter(([l]) => !at(l.x, l.y)), out = new Set(m.outLit ?? []); m.lights = left.map(([l]) => l); if (m.outLit) m.outLit = left.flatMap(([, k], i) => out.has(k) ? [i] : []); }
-  if (m.glow) drop('glow', q => at(q.x, q.y));
+  for (const k of ['glow', 'fires']) drop(k, q => at(q.x, q.y));
   if (m.classify) { const base = m.classify; m.classify = (u, v) => { const k = Math.floor(v) * C + Math.floor(u); return u >= 0 && v >= 0 && u < C && v < R && (H[k] || ring[k]) ? (m.cliff ? 0 : MASONRY) : base(u, v); };
     if (m.cliff) {   // hautakumpu: muuria vain näkyvien huoneiden ympärille, myös salahuoneen umpeen muurattuun suuhun
       const near = new Uint8Array(C * R), T = 0.45; for (let k = 0; k < C * R; k++) if (H[k]) for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const x = k % C + a, y = ((k / C) | 0) + b; if (x >= 0 && y >= 0 && x < C && y < R) near[y * C + x] = 1; }

@@ -71,8 +71,8 @@ export function residents(m, opt) {
   const who = m.inhabitants, sp = who && speciesOf(who, opt.seed), kind = KIND_OF[who] ?? KIND_OF[sp], locals = who === 'locals'; if (!kind && !locals) return [];
   return (m.start?.folk ?? []).flatMap(s => { const key = s.kind === 'leader' ? `lead-${kind}` : s.kind === 'prisoner' ? 'prisoner' : kind; return s.cells.map(([x, y], i) => ({ key: s.roles?.[i] ?? key, x, y, ...(locals ? { calm: true } : {}) })); });
 }
-/** Asukkaat tokeneina sceneen: tavallinen väki näkyvissä, muut piilotettuina. Kerran sceneä kohti: päivitys ei palauta siirrettyjä tai kaatuneita. */
-export async function placeTokens(scene, data, floors, P, dir) {
+/** Asukkaat tokeneina sceneen: tavallinen väki näkyvissä, muut piilotettuina, ellei hideFoes ole pois. Kerran sceneä kohti: päivitys ei palauta siirrettyjä tai kaatuneita. */
+export async function placeTokens(scene, data, floors, P, dir, hideFoes = true) {
   if (scene.getFlag(ID, 'tokens')) return 0;
   const all = floors.flatMap((f, i) => residents(f.m, f.opt).map(r => ({ ...r, L: data.levels[i] }))); if (!all.length) return 0;
   const { byKey } = await ensureActors(all.map(r => r.key), dir), count = {}, out = [];
@@ -80,7 +80,7 @@ export async function placeTokens(scene, data, floors, P, dir) {
     const a = byKey.get(r.key), p = a.prototypeToken, n = count[r.key] = (count[r.key] ?? 0) + 1, lead = r.key.startsWith('lead-');
     const src = p.texture.src, ours = p.randomImg && src?.includes(`/${r.key}-*.`);
     const doc = await a.getTokenDocument({
-      x: Math.round((r.x - p.width / 2) * P), y: Math.round((r.y - p.height / 2) * P), elevation: r.L.elevation?.bottom ?? 0, level: r.L._id, hidden: !r.calm, ...(r.calm ? { disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL } : {}),
+      x: Math.round((r.x - p.width / 2) * P), y: Math.round((r.y - p.height / 2) * P), elevation: r.L.elevation?.bottom ?? 0, level: r.L._id, hidden: !r.calm && hideFoes, ...(r.calm ? { disposition: CONST.TOKEN_DISPOSITIONS.NEUTRAL } : {}),
       name: lead ? p.name : `${p.name} ${n}`, ...(ours ? { texture: { src: src.replace('*', String((n - 1) % TOKEN_VARIANTS + 1)) } } : {}), flags: { [ID]: { gen: true } },
     }, { parent: scene });
     const o = doc.toObject(); delete o._id; o.name = lead ? p.name : `${p.name} ${n}`; out.push(o);

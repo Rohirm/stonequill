@@ -30,7 +30,7 @@ const newFloor = (n, from = {}) => ({
 const defaultTerrain = (type, prev, now = 'green') => type === 'encounter' && now === 'green' ? { terrain: 'random' } : prev === 'encounter' && now === 'random' ? { terrain: 'green' } : {};
 const DEFAULT_DESIGN = () => ({
   style: 'stipple', size: 'm', scale: '5ft', title: '', colors: 'advanced', letters: true,
-  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true, tokens: true, starts: 'npc',
+  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true, tokens: true, hideFoes: true, starts: 'npc',
   direction: 'down', floorHeight: 10, stairsPerLink: 1, stairSeed: randomSeed(), shipStairs: 'ends', tavernShape: 'random',
   floors: [newFloor(1)], current: 0,
 });
@@ -190,7 +190,7 @@ function defaultStack(type) {
 }
 
 // Aluekartan paikan oma kartta: tyylin asetukset nykyisestä suunnitelmasta, sisältö paikasta
-const PLACE_PREFS = ['style', 'doorStyle', 'colors', 'scale', 'letters', 'numbers', 'showTitle', 'frame', 'grid', 'showWalls', 'exportP', 'lights', 'lightsOn', 'tokens', 'roofs', 'treeWalls', 'notes', 'descriptions', 'furniture', 'floorTex', 'starts', 'traps', 'locks', 'treasure', 'time', 'season', 'floorHeight'];
+const PLACE_PREFS = ['style', 'doorStyle', 'colors', 'scale', 'letters', 'numbers', 'showTitle', 'frame', 'grid', 'showWalls', 'exportP', 'lights', 'lightsOn', 'tokens', 'hideFoes', 'roofs', 'treeWalls', 'notes', 'descriptions', 'furniture', 'floorTex', 'starts', 'traps', 'locks', 'treasure', 'time', 'season', 'floorHeight'];
 function placeDesign(T, p, prefs = {}) {
   const q = placeTraits(T, p), d = { ...DEFAULT_DESIGN(), ...Object.fromEntries(PLACE_PREFS.filter(k => prefs[k] !== undefined).map(k => [k, prefs[k]])), ...defaultStack(q.type) };
   Object.assign(d, { title: p.name, size: q.size, terrain: q.terrain, condition: q.condition, stairSeed: q.seed('stairs') });
@@ -199,6 +199,18 @@ function placeDesign(T, p, prefs = {}) {
   return d;
 }
 
+// Editorin ikkuna täyttää oletuksena selainikkunan kapeaa reunusta lukuun ottamatta. Itse muutettu paikka ja koko
+// muistetaan osuuksina, joten ne sopivat myös toisen kokoiseen ikkunaan tai näyttöön.
+const WIN_GAP = 16, WIN_MIN = [640, 420];
+export function windowBox(saved, vw, vh) {
+  const W = vw - 2 * WIN_GAP, H = vh - 2 * WIN_GAP, ok = ['x', 'y', 'w', 'h'].every(k => Number.isFinite(saved?.[k])), lim = (v, a, b) => Math.round(Math.max(a, Math.min(b, v)));
+  const s = ok ? saved : { x: 0, y: 0, w: 1, h: 1 }, width = lim(s.w * W, Math.min(WIN_MIN[0], W), W), height = lim(s.h * H, Math.min(WIN_MIN[1], H), H);
+  return { width, height, left: lim(WIN_GAP + s.x * W, WIN_GAP, WIN_GAP + W - width), top: lim(WIN_GAP + s.y * H, WIN_GAP, WIN_GAP + H - height) };
+}
+export function windowShare(p, vw, vh) {
+  const W = vw - 2 * WIN_GAP, H = vh - 2 * WIN_GAP; if (p.width >= W - 24 && p.height >= H - 24) return {};   // koko ikkunan täyttävä koko on sama kuin oletus
+  return { x: (p.left - WIN_GAP) / W, y: (p.top - WIN_GAP) / H, w: p.width / W, h: p.height / H };
+}
 export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: 'stonequill-app',
@@ -294,7 +306,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       isHarbor: TAVERN_TYPES.includes(f.type), harborParts: choices(f.type === 'mansion' ? MANSION_PARTS : f.type === 'castle' ? CASTLE_PARTS : HARBOR_PARTS, partOf(f)),
       showTavernShape: isHarborDesign(d) && !d.floors.some(x => ['mansion', 'castle'].includes(x.type)), tavernShapes: choices(TAVERN_SHAPES, d.tavernShape ?? 'wide'),
       showRiver: f.type === 'city' && partOf(f) === 'ground', riverList: choices(RIVERS, f.river ?? 'none'), alehouseList: choices(ALEHOUSES, f.alehouse ?? 'none'),
-      showHidden: d.floors.some(x => FOLK_TYPES.includes(x.type)), trapList: choices(TRAPS, d.traps ?? 'none'), locks: !!d.locks, treasure: !!d.treasure, startList: choices(STARTS, startsValue(d)), timeList: choices(TIME_LIST, timeOf(d)), showLand: d.floors.some(x => OUTDOOR.includes(x.type)), seasonList: choices(SEASON_LIST, seasonChoice(d)), terrainList: choices(TERRAIN_LIST, terrainChoice(d)), tokens: !!d.tokens,
+      showHidden: d.floors.some(x => FOLK_TYPES.includes(x.type)), trapList: choices(TRAPS, d.traps ?? 'none'), locks: !!d.locks, treasure: !!d.treasure, startList: choices(STARTS, startsValue(d)), timeList: choices(TIME_LIST, timeOf(d)), showLand: d.floors.some(x => OUTDOOR.includes(x.type)), seasonList: choices(SEASON_LIST, seasonChoice(d)), terrainList: choices(TERRAIN_LIST, terrainChoice(d)), tokens: !!d.tokens, hideFoes: d.hideFoes ?? true,
       showFolk: FOLK_TYPES.includes(f.type), folkAmount: f.folkAmount ?? 5, folkList: choices(FOLKS, f.inhabitants ?? 'none'),
       showDwRiver: f.type === 'dungeon' && ['dwarf', 'random'].includes(f.variant ?? 'random'), dwRiverList: choices(DW_RIVERS, f.dwRiver ?? 'none'),
       showInnShape: f.type === 'inn' && partOf(f) === 'ground', innShapes: choices(INN_SHAPE_LIST, f.innShape ?? 'random'),
@@ -317,8 +329,31 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     };
   }
 
+  #box = null; #fitting = false; #boxTimer = 0; #refit = null;             // ohjelman asettama ikkunan paikka, tallennuksen viive, selainikkunan koon seuraaja
+  #viewport() { const e = (this.element?.ownerDocument ?? document).documentElement; return [e.clientWidth, e.clientHeight]; }
+  get #popped() { return !!this.element && this.element.ownerDocument !== document; }
+  #fitBox() { this.#fitting = true; return this.#box = windowBox(game.settings.get(MODULE_ID, 'windowSize'), ...this.#viewport()); }
+  _configureRenderOptions(options) {
+    super._configureRenderOptions(options);
+    if (options.isFirstRender) options.position = { ...options.position, ...this.#fitBox() };
+  }
+  // Käyttäjä siirsi ikkunaa tai muutti sen kokoa → muistetaan. Pienennetty tai omaan ikkunaan irrotettu ei muuta muistettua kokoa.
+  _onPosition(position) {
+    super._onPosition?.(position); clearTimeout(this.#boxTimer);
+    if (this.#fitting) { const { left, top, width, height } = this.position; this.#fitting = false; this.#box = { left, top, width, height }; return; }   // Foundry voi rajata kokoa: se ei ole käyttäjän valinta
+    this.#boxTimer = setTimeout(() => this.#keepBox(), 300);
+  }
+  #keepBox() {
+    clearTimeout(this.#boxTimer); const p = this.position;
+    if (!this.#box || this.minimized || this.#popped || !['left', 'top', 'width', 'height'].every(k => Number.isFinite(p[k]))) return;
+    if (['left', 'top', 'width', 'height'].every(k => Math.abs(p[k] - this.#box[k]) < 3)) return;
+    this.#box = { left: p.left, top: p.top, width: p.width, height: p.height }; game.settings.set(MODULE_ID, 'windowSize', windowShare(p, ...this.#viewport()));
+  }
+
   _onFirstRender(context, options) {
     super._onFirstRender?.(context, options);
+    this.#refit = () => { if (!this.minimized && !this.#popped) this.setPosition(this.#fitBox()); };
+    window.addEventListener('resize', this.#refit);
     // Juurielementti säilyy uudelleenpiirroissa, joten kuuntelija lisätään vain kerran.
     this.element.addEventListener('input', ev => {
       clearTimeout(this.#timer);
@@ -340,7 +375,8 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#drawPreview();
   }
 
-  _onClose(options) { super._onClose?.(options); this.#resize?.disconnect(); clearTimeout(this.#sharpTimer); }
+  _preClose(options) { this.#keepBox(); return super._preClose?.(options); }
+  _onClose(options) { super._onClose?.(options); clearTimeout(this.#boxTimer); window.removeEventListener('resize', this.#refit); this.#box = null; this.#resize?.disconnect(); clearTimeout(this.#sharpTimer); }
 
   // ---------- Esikatselun zoomaus ja panorointi ----------
   // z = suurennos (1 = koko kartta näkyvissä), x/y = näkymän keskikohta kartan osuutena. Säilyy, kun ikkuna piirretään uudelleen.
@@ -491,7 +527,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       direction: str('direction', d.direction), floorHeight: Math.max(1, num('floorHeight', d.floorHeight) || 10),
       stairsPerLink: num('stairsPerLink', d.stairsPerLink), shipStairs: str('shipStairs', d.shipStairs ?? 'ends'), tavernShape: str('tavernShape', d.tavernShape ?? 'wide'),
       stairSeed: Math.max(0, Math.floor(num('stairSeed', d.stairSeed) || 0)),
-      roofs: bool('roofs', d.roofs ?? true), treeWalls: bool('treeWalls', d.treeWalls ?? true), notes: bool('notes', d.notes ?? true), descriptions: bool('descriptions', d.descriptions ?? true), traps: str('traps', d.traps ?? 'none'), locks: bool('locks', !!d.locks), treasure: bool('treasure', !!d.treasure), starts: str('starts', startsValue(d)), tokens: bool('tokens', !!d.tokens), furniture: bool('furniture', d.furniture ?? true), colors: str('colors', colorModeOf(d)), letters: bool('letters', d.letters ?? true), floorTex: bool('floorTex', d.floorTex ?? true),
+      roofs: bool('roofs', d.roofs ?? true), treeWalls: bool('treeWalls', d.treeWalls ?? true), notes: bool('notes', d.notes ?? true), descriptions: bool('descriptions', d.descriptions ?? true), traps: str('traps', d.traps ?? 'none'), locks: bool('locks', !!d.locks), treasure: bool('treasure', !!d.treasure), starts: str('starts', startsValue(d)), tokens: bool('tokens', !!d.tokens), hideFoes: bool('hideFoes', d.hideFoes ?? true), furniture: bool('furniture', d.furniture ?? true), colors: str('colors', colorModeOf(d)), letters: bool('letters', d.letters ?? true), floorTex: bool('floorTex', d.floorTex ?? true),
     });
     // Sataman kerrokset ylhäältä alas: kapakan yläkerta, katutaso, kellari, muut; suunta alaspäin.
     const keepMain = d.floors[mainIndex(d)];
@@ -573,7 +609,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (opt.showWalls) extra = t('StatusWalls', { n: walls });
       const doors = m.doors.filter(x => x.type !== 'open').length;
       const floorInfo = d.floors.length > 1 ? t('StatusFloor', { name: opt.floorName, i: d.current + 1, n: d.floors.length, stairs: opt.anchors.length }) : '';
-      if (opt.lights !== false && m.lights.length) extra += t('StatusLights', { n: m.lights.length });
+      const lamps = opt.lights === false ? [] : allLights(m, opt); if (lamps.length) extra += t('StatusLights', { n: lamps.length, lit: lamps.filter(l => !l.off).length });
       if (m.layout) extra += t('StatusLayout', { layout: t(`LayoutChoice.${m.layout}`).toLowerCase() });
       status.textContent = t('Status', { floor: floorInfo, cols: m.cols, rows: m.rows, labels: m.labels.length, doors, extra, ms: Math.round(performance.now() - t0) });
     } catch (err) {
@@ -815,7 +851,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('MakingTokens')}`;
     try {
       const dir = `${this.#folder()}/tokens`; await ensureFolder(dir);
-      const n = await placeTokens(scene, data, floors, P, dir); if (n) ui.notifications.info(t('TokensPlaced', { n }));
+      const n = await placeTokens(scene, data, floors, P, dir, d.hideFoes !== false); if (n) ui.notifications.info(t('TokensPlaced', { n }));
     } catch (err) { console.error(err); ui.notifications.error(t('TokensFailed', { error: err.message })); }
   }
 

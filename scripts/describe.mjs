@@ -101,12 +101,15 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     const things = [...furnitureOf(inside, l.kind), ...featuresOf(inside)];
     rows.push(row('contents', things.length ? esc(cap(list(things))) : D('empty')));
     const lights = tally([...(C0.lights ?? []), ...(C0.glow ?? []).filter(q => q.kind === 'candle')].filter(q => inside(q.x, q.y)), q => has(`Light.${q.kind}`) ? `Light.${q.kind}` : null);
+    // Seinäsoihdut, pöytävalot ja kartan tulisijat; kalusteina olevat tulet näkyvät jo sisällössä
+    const fires = (C0.fires ?? []).filter(q => inside(q.x, q.y) && !(C0.furniture ?? []).some(f => !q.table && !q.wall && Math.hypot(f.x + f.w / 2 - q.x, f.y + f.h / 2 - q.y) < 0.3)), key = q => `Light.${q.wall ? 'wall' : q.table && q.kind === 'lantern' ? 'table' : q.kind}`;
+    lights.push(...tally(fires.filter(q => !q.off), key)); const cold = tally(fires.filter(q => q.off), key);
     const mine = linksOf(id);
     const win = mine.filter(q => q.kind === 'window').length, slit = mine.filter(q => q.kind === 'slit').length;
     if (win) lights.push(count('window', win)); if (slit) lights.push(count('slit', slit));
     // Hiilipannu, ahjo ja pata ovat jo sisällössä; vallitus ja laivan kansi ovat taivasalla
     const lit = ['roof', 'moored'].includes(l.kind) || inFurn(inside).some(f => ['brazier', 'forge', 'cauldron', 'campsite'].includes(f.t));
-    if (lights.length || !lit) rows.push(row('light', lights.length ? esc(cap(list(lights))) : D('dark')));
+    if (lights.length || cold.length || !lit) rows.push(row('light', [lights.length ? esc(cap(list(lights))) : lit || cold.length ? '' : D('dark'), cold.length ? D('unlit', { list: esc(lights.length ? list(cold) : cap(list(cold))) }) : ''].filter(Boolean).join('; ')));
     const exits = mine.filter(q => q.kind !== 'window' && q.kind !== 'slit').map(q => ({ secret: q.kind === 'secret', text: exitText(q) }));
     const uniq = arr => { const c = new Map(); for (const e of arr) c.set(e, (c.get(e) ?? 0) + 1); return [...c].map(([e, k]) => k > 1 ? `${e} (×${k})` : e); };
     const normal = uniq(exits.filter(e => !e.secret).map(e => e.text)), secret = uniq(exits.filter(e => e.secret).map(e => e.text));

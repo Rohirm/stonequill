@@ -19,7 +19,7 @@ function world() {
   globalThis.Folder = { create: async d => { const f = doc(d); folders.push(f); return f; } };
   globalThis.Actor = { create: async d => { const a = doc(d); a.getTokenDocument = async (data, o) => { assert.ok(o.parent); return { toObject: () => ({ _id: 'x', actorId: a.id, ...structuredClone(a.prototypeToken), ...data }) }; }; actors.push(a); return a; } };
   const flags = {}, tokens = [], scene = { getFlag: (_, k) => flags[k], setFlag: async (_, k, v) => { flags[k] = v; }, createEmbeddedDocuments: async (type, a) => { assert.equal(type, 'Token'); tokens.push(...a); } };
-  const place = (d, sc = scene) => { const floors = buildAll(d); return placeTokens(sc, { levels: floors.map((_, i) => ({ _id: `L${i}`, elevation: { bottom: i ? -10 * i : 0 } })) }, floors, 100, 'w/tokens'); };
+  const place = (d, sc = scene) => { const floors = buildAll(d); return placeTokens(sc, { levels: floors.map((_, i) => ({ _id: `L${i}`, elevation: { bottom: i ? -10 * i : 0 } })) }, floors, 100, 'w/tokens', d.hideFoes); };
   return { files, actors, folders, tokens, scene, place, fresh: () => { const f = {}, tk = []; return { tokens: tk, scene: { ...scene, getFlag: (_, k) => f[k], setFlag: async (_, k, v) => { f[k] = v; }, createEmbeddedDocuments: async (_, a) => tk.push(...a) } }; } };
 }
 const map = (inhabitants, o = {}) => design([{ type: 'dungeon', seed: 3, inhabitants }, { type: 'dungeon', seed: 4, inhabitants: 'undead' }], { stairSeed: 5, tokens: true, ...o });
@@ -35,6 +35,9 @@ test('every inhabitant becomes one hidden token in the middle of its own cell', 
 test('ordinary folk are visible at once, on the same map everyone else stays hidden', async () => {
   const w = world(); await w.place(map('locals')); const at = l => w.tokens.filter(q => q.level === l);
   assert.ok(at('L0').length && at('L0').every(q => q.hidden === false && q.disposition === 0)); assert.ok(at('L1').length && at('L1').every(q => q.hidden === true));
+});
+test('enemies can be visible from the start', async () => {
+  const w = world(); await w.place(map('orcs', { hideFoes: false })); assert.ok(w.tokens.length > 20 && w.tokens.every(q => q.hidden === false)); assert.ok(w.tokens.some(q => q.disposition !== 0), 'still enemies');
 });
 test('an update adds nothing, and another map reuses the same actors untouched', async () => {
   const w = world(); await w.place(map('orcs')); const n = w.tokens.length;

@@ -41,7 +41,7 @@ test('encounters saved earlier are unchanged, new ones draw every site', async (
 test('sites work with stairs below, every season and the journal', () => {
   for (const encSite of g.ENC_SITES) for (const terrain of g.TERRAINS) {
     const d = design([{ type: 'encounter', seed: 3, encSite, encCover: true, encRuins: '2', inhabitants: 'orcs' }, { type: 'cave', seed: 4 }], { terrain, season: 'winter', tokens: true, traps: 'many' }), all = buildAll(d); assert.ok(all[0].m.stairs.length);
-    for (const l of ['fi', 'en']) { const s = describeFloor(all[0].m, all[0].opt, d, 0, translator(l), () => 'F').overview; assert.doesNotMatch(s, /STONEQUILL|undefined/); assert.match(s, l === 'fi' ? /sillalla|ahlaamo|uoristosola|ivikehä|telttaleiri|tienristeys|karavaani|hautakumpu|kanjoni|keidas/i : /bridge|ford|pass|circle|tent camp|crossroads|caravan|mounds|canyon|oasis/i); }
+    for (const l of ['fi', 'en']) { const s = describeFloor(all[0].m, all[0].opt, d, 0, translator(l), () => 'F').overview; assert.doesNotMatch(s, /STONEQUILL|undefined/); assert.match(s, l === 'fi' ? /sillalla|ahlaamo|uoristosola|ivikehä|telttaleiri|tienristeys|karavaani|hautakumpu|kanjoni|keidas|rotko|jyrkänne|luolan suu|taistelukenttä/i : /chasm|cliff|cave mouth|battlefield|bridge|ford|pass|circle|tent camp|crossroads|caravan|mounds|canyon|oasis/i); }
     for (const s of all[0].m.start.folk) for (const [x, y] of s.cells) { assert.ok(all[0].m.grid[at(all[0].m, x, y)] !== 0); assert.ok(!all[0].m.features.some(f => f.prop && Math.hypot(f.x - x, f.y - y) < f.r), `${encSite}: someone inside a prop`); }
   }
 });

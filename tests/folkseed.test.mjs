@@ -5,8 +5,8 @@ import { g, design, buildAll } from './helpers.mjs';
 import { encodeDesign, decodeDesign } from '../scripts/mapcode.mjs';
 const all = m => [...m.labels, ...(m.bands ?? [])];
 const make = (type, who, seed, folkSeed, folkAmount) => buildAll(design([{ type, seed, inhabitants: who, ...(folkSeed ? { folkSeed } : {}), ...(folkAmount !== undefined ? { folkAmount } : {}) }], { starts: 'all', traps: 'many', locks: true, treasure: true }))[0].m;
-// Everything in the map except who is where
-const rest = m => { const seen = new WeakSet(); return JSON.stringify(m, (k, v) => { if (k === 'folk' || typeof v === 'function') return undefined; if (k === 'bands' && v) { const b = v.filter(q => !q.out); return b.length ? b : undefined; } if (v && typeof v === 'object') { if (seen.has(v)) return 0; seen.add(v); if (ArrayBuffer.isView(v)) return Array.from(v); } return v; }); };
+// Everything in the map except who is where and which fires they keep burning
+const rest = m => { const seen = new WeakSet(); return JSON.stringify(m, (k, v) => { if (k === 'folk' || typeof v === 'function') return undefined; if (k === 'fires' && v) return v.map(({ off, ...f }) => f); if (k === 'bands' && v) { const b = v.filter(q => !q.out); return b.length ? b : undefined; } if (v && typeof v === 'object') { if (seen.has(v)) return 0; seen.add(v); if (ArrayBuffer.isView(v)) return Array.from(v); } return v; }); };
 const people = m => m.start.folk.flatMap(s => s.cells.map(c => `${s.kind} ${c}`)).sort().join('|');
 const count = (m, k) => all(m).reduce((a, l) => a + (l.folk?.[k] ?? 0), 0);
 for (const type of g.FOLK_TYPES) test(`${type}: only the inhabitants move`, () => {

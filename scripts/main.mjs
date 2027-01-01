@@ -1,6 +1,7 @@
 // Stonequill – Foundry-integraatio: asetukset, sivupalkin nappi ja API.
 import { StonequillApp } from './app.mjs';
 import * as generator from './generator.mjs';
+import { registerFlames } from './flames.mjs';
 
 export const MODULE_ID = 'stonequill';
 
@@ -10,8 +11,11 @@ Hooks.once('init', () => {
     hint: 'STONEQUILL.SettingFolderHint',
     scope: 'world', config: true, type: String, default: '',
   });
+  registerFlames();
   // Viimeksi käytetyt asetukset, jotta ikkuna aukeaa samoilla arvoilla.
   game.settings.register(MODULE_ID, 'lastOptions', { scope: 'client', config: false, type: Object, default: {} });
+  // Käyttäjän itse muuttama ikkunan paikka ja koko osuuksina selainikkunasta; tyhjä = mahdollisimman iso
+  game.settings.register(MODULE_ID, 'windowSize', { scope: 'client', config: false, type: Object, default: {} });
 
   game.modules.get(MODULE_ID).api = { open: () => StonequillApp.open(), generator };
 });

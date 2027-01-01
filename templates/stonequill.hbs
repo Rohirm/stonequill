@@ -319,6 +319,7 @@
       {{/unless}}
       {{#if showHidden}}
       <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.TokensTip'}}"><input type="checkbox" name="tokens" {{checked tokens}}> {{localize "STONEQUILL.Tokens"}}</label>
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.HideFoesTip'}}"><input type="checkbox" name="hideFoes" {{checked hideFoes}}> {{localize "STONEQUILL.HideFoes"}}</label>
       <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.TrapsTip'}}">
         <label>{{localize "STONEQUILL.Traps"}}</label>
         <select name="traps">{{#each trapList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
