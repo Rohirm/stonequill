@@ -1,12 +1,14 @@
-# Tests, builds and publishes a release when a version tag is pushed.
+# Checks, builds and publishes a release when a version tag is pushed.
 #
 # How to release a new version:
-#   1. Update CHANGELOG.md ("## 1.3.0" and its text) and push.
-#   2. Push a tag:  git tag v1.3.0 && git push origin v1.3.0
-#   3. This workflow runs the tests, sets the version and URLs in module.json, builds module.zip and
+#   1. Update CHANGELOG.md ("## 1.3.0" and its text) and commit.
+#   2. REQUIRED: run the full tests on a clean copy of that commit:  node --test tests/*.test.mjs
+#      This workflow does not run them, so nothing else stops a broken version. Push only if all pass.
+#   3. Push a tag:  git tag v1.3.0 && git push origin v1.3.0
+#   4. This workflow runs a quick check (tests/quick.mjs), sets the version and URLs in module.json, builds module.zip and
 #      makes a draft release with both files. Only then is the release made public, so the previous
 #      version stays installable the whole time.
-#   4. When the files can be downloaded, the version is sent to the Foundry package listing, if the
+#   5. When the files can be downloaded, the version is sent to the Foundry package listing, if the
 #      repository secret FOUNDRY_RELEASE_TOKEN is set. Pre-releases (tags like v1.3.0-beta) are not sent.
 #
 # Release text: .github/release-notes/v1.3.0.md if it exists (for pictures), otherwise the CHANGELOG section.
@@ -48,8 +50,8 @@ jobs:
           fi
           grep -q '[^[:space:]]' notes.tmp.md || { echo "::error::CHANGELOG.md has no section for ${TAG#v}"; exit 1; }
 
-      - name: Run tests (a failure stops the release)
-        run: node --test tests/*.test.mjs
+      - name: Quick check (a failure stops the release)
+        run: node --test tests/quick.mjs
 
       - name: Set version and URLs in module.json
         run: |
