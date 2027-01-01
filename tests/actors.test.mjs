@@ -42,9 +42,9 @@ test('enemies can be visible from the start', async () => {
 test('an update adds nothing, and another map reuses the same actors untouched', async () => {
   const w = world(); await w.place(map('orcs')); const n = w.tokens.length;
   assert.equal(await w.place(map('orcs')), 0); assert.equal(w.tokens.length, n);
-  const orc = w.actors.find(a => a.getFlag('', 'kind') === 'orc'), made = w.actors.length; orc.name = 'Uruk'; orc.prototypeToken = { ...orc.prototypeToken, name: 'Uruk', randomImg: false, texture: { src: 'my/uruk.png' } };
+  const orc = w.actors.find(a => a.getFlag('', 'kind') === 'orc'), made = w.actors.length; orc.name = 'Grak'; orc.prototypeToken = { ...orc.prototypeToken, name: 'Grak', randomImg: false, texture: { src: 'my/grak.png' } };
   const f = w.fresh(); await w.place(map('orcs'), f.scene);
-  assert.equal(w.actors.length, made); const own = f.tokens.filter(q => q.actorId === orc.id); assert.ok(own.length && own.every(q => q.texture.src === 'my/uruk.png' && q.name.startsWith('Uruk ')));
+  assert.equal(w.actors.length, made); const own = f.tokens.filter(q => q.actorId === orc.id); assert.ok(own.length && own.every(q => q.texture.src === 'my/grak.png' && q.name.startsWith('Grak ')));
 });
 test('all inhabitant groups are the species the journal tells about', () => {
   for (const who of g.INHABITANTS) for (let seed = 1; seed <= 9; seed++) { const [{ m, opt }] = buildAll(design([{ type: 'dungeon', seed, inhabitants: who }], { tokens: true })), r = residents(m, opt);

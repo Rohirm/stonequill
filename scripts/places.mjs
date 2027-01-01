@@ -15,8 +15,8 @@ export function placeTraits(T, p) {
     return Math.abs(sx) > Math.abs(sy) ? (sx > 0 ? 'right' : 'left') : sy > 0 ? 'bottom' : 'top'; };
   const out = { type: p.kind, size: 'm', terrain, condition: 'intact', folk: SETTLED.includes(p.kind) ? 'locals' : null, fields: {}, seed }, f = out.fields;
   switch (p.kind) {
-    case 'city': out.size = 'l'; f.river = river ? 'river' : 'none'; f.riverLife = 'random'; break;
-    case 'town': out.type = 'city'; f.river = river ? 'river' : 'none'; f.riverLife = 'random'; break;
+    case 'city': out.size = 'l'; f.river = river ? 'river' : 'none'; f.riverLife = 'random'; f.cityMark = 'random'; break;
+    case 'town': out.type = 'city'; f.river = river ? 'river' : 'none'; f.riverLife = 'random'; f.cityMark = 'random'; break;
     case 'harbor': f.harborSide = seaSide(); break;
     case 'village': out.size = pick('size', ['s', 'm', 'm']); f.density = pick('density', [2.5, 3.5, 4.5, 5]); f.stream = river ? pick('stream', ['stream', 'mill']) : 'none'; break;
     case 'castle': f.moat = river ? 'moat' : 'random'; break;

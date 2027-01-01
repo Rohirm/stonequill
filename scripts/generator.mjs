@@ -541,7 +541,7 @@ function floorOptions(design, i) {
     templeRole: f.type === 'temple' ? (multi ? templeRole(design, i) : 'hall') : undefined,
     harbor: f.type === 'harbor' ? (multi && designTavernPlan(design, cols, rows)?.Q ? designTavernPlan(design, cols, rows) : harborPlan(cols, rows, multi ? design.stairSeed : f.seed, design.tavernShape)) : null,
     village: f.type === 'village' ? (multi && designTavernPlan(design, cols, rows)?.hub ? designTavernPlan(design, cols, rows) : villagePlan(cols, rows, multi ? design.stairSeed : f.seed, f.density, design.tavernShape)) : null,
-    city: f.type === 'city' ? (multi && designTavernPlan(design, cols, rows)?.city ? designTavernPlan(design, cols, rows) : cityPlan(cols, rows, multi ? design.stairSeed : f.seed, f.density, design.tavernShape, f.river, f.riverLife)) : null,
+    city: f.type === 'city' ? (multi && designTavernPlan(design, cols, rows)?.city ? designTavernPlan(design, cols, rows) : cityPlan(cols, rows, multi ? design.stairSeed : f.seed, f.density, design.tavernShape, f.river, f.riverLife, f.cityMark)) : null,
     inn: f.type === 'inn' ? (multi && designTavernPlan(design, cols, rows)?.inn ? designTavernPlan(design, cols, rows) : innPlan(cols, rows, multi ? design.stairSeed : f.seed, f.innShape, design.tavernShape)) : null,
     mansion: f.type === 'mansion' ? (multi && designTavernPlan(design, cols, rows)?.mansion ? designTavernPlan(design, cols, rows) : mansionPlan(cols, rows, multi ? design.stairSeed : f.seed)) : null,
     castle: f.type === 'castle' ? (multi && designTavernPlan(design, cols, rows)?.castle ? designTavernPlan(design, cols, rows) : castlePlan(cols, rows, multi ? design.stairSeed : f.seed, castleMoatOf(f), castleKeepOf(f))) : null,
@@ -3675,13 +3675,66 @@ function drawRiverLife(ctx, m, P) {
   }
   ctx.restore();
 }
+// ---------- Kaupungin temppeli ja linna ----------
+const CITY_MARKS = ['none', 'temple', 'castle', 'both'];
+// Paikka suorakaiteelle poikkikadun varrelta (kanoninen). Temppelin ympärillä on ruudun piha (oven edessä kaksi), linnan edessä ja sivuilla ruutu.
+// Ensin yritetään isolla koolla; kujat väistyvät tarvittaessa tontin tieltä.
+function placeMark(kind, r, A, B, b0, streets, square, river, taken) {
+  const solid = streets.filter(s => !s.alley), block = [...solid, square, ...(river ? [river] : []), ...taken], along = solid.filter(s => s.cross || s.lane), sc = [(square.a0 + square.a1) / 2, (square.b0 + square.b1) / 2];
+  const hits = (q, s) => q.a0 < s.a1 && q.a1 > s.a0 && q.b0 < s.b1 && q.b1 > s.b0;
+  for (const [W, H] of kind === 'temple' ? [[19, 11], [17, 9], [15, 9], [14, 7], [12, 7], [11, 7]] : [[22, 14], [20, 13], [18, 12], [16, 12], [16, 11], [14, 11], [14, 10], [13, 10]]) {
+    if (W > A * 0.42) continue; let best = null;
+    for (const s of along) for (const f of [-1, 1]) for (let a = 1; a + W + 2 < A; a++) {
+      if (s.lane && f < 0) continue;
+      const door = kind === 'temple' ? (a + W / 2 < (square.a0 + square.a1) / 2 ? 1 : -1) : 0, back = kind === 'temple' ? 1 : 0;
+      const q = { a0: a + (door < 0 ? 2 : 1), b0: f > 0 ? s.b1 + 1 : s.b0 - 1 - H }; q.a1 = q.a0 + W; q.b1 = q.b0 + H;
+      const pad = { a0: q.a0 - (door < 0 ? 2 : 1), a1: q.a1 + (door > 0 ? 2 : 1), b0: q.b0 - (f > 0 ? 1 : back), b1: q.b1 + (f > 0 ? back : 1) };
+      if (pad.a0 < 1 || pad.a1 > A - 1 || pad.b0 < b0 || pad.b1 > B - 1 || block.some(t => hits(pad, t))) continue;
+      const cut = streets.filter(t => t.alley && hits(pad, t)).length, d = Math.hypot((q.a0 + q.a1) / 2 - sc[0], (q.b0 + q.b1) / 2 - sc[1]), score = (kind === 'temple' ? d : -d * 0.6) + cut * 7 + r.f() * 7;
+      if (!best || score < best.score) best = { ...q, kind, pad, f, door, score };
+    }
+    if (best) return best;
+  }
+  return null;
+}
+// Linnan osat: kehämuuri (ruudun paksuinen), kulmatornit, portti kadulle, päärakennus ja kasarmi takamuuria vasten, piha edessä
+function citadel(q, r) {
+  const W = q.a1 - q.a0, H = q.b1 - q.b0, kd = clamp(H - 5, 4, 8), kw = Math.max(6, Math.round((W - 2) * r.rf(0.56, 0.66))), bw = W - 2 - kw, left = r.f() < 0.5, back = q.f > 0 ? q.b1 - 1 : q.b0 + 1;
+  const box = (a, w, d) => ({ a0: a, a1: a + w, b0: q.f > 0 ? back - d : back, b1: q.f > 0 ? back : back + d }), bd = Math.max(3, kd - r.ri(1, 2));
+  q.keep = box(left ? q.a0 + 1 : q.a1 - 1 - kw, kw, kd); q.hall = box(left ? q.a0 + 1 + kw : q.a0 + 1, bw, bd);
+  q.gate = { a: q.a0 + Math.round(W / 2), b: q.f > 0 ? q.b0 + 0.5 : q.b1 - 0.5 };
+  q.towers = [[q.a0, q.b0], [q.a1, q.b0], [q.a0, q.b1], [q.a1, q.b1]].map(([a, b]) => ({ a: a + (a === q.a0 ? 0.55 : -0.55), b: b + (b === q.b0 ? 0.55 : -0.55), r: 1.35 })).concat([-1, 1].map(s => ({ a: q.gate.a + s * 1.75, b: q.gate.b, r: 0.95 })));
+  q.well = [(left ? q.hall.a0 + q.hall.a1 : q.hall.a0 + q.hall.a1) / 2, q.f > 0 ? q.b0 + 2.6 : q.b1 - 2.6];
+  return q;
+}
+// Temppelin sisätilat: eteinen, laiva, kuori alttareineen ja sakaristot kuorin sivuilla; ovi lyhyellä sivulla
+function cityTemple(m, rng, opt, CP, q, BT) {
+  const C = m.cols, W = q.a1 - q.a0, H = q.b1 - q.b0, t = CP.rectG(q.a0, q.b0, q.a1, q.b1), sw = W >= 15 ? 5 : 4, vb = H >= 11 ? 3 : H >= 9 ? 2 : 0, nw = W >= 14 ? 3 : 2;
+  const cellAt = (p, b) => { const [x, y] = CP.toG((q.door > 0 ? q.a1 - 1 - p : q.a0 + p) + 0.5, q.b0 + b + 0.5); return [Math.floor(x), Math.floor(y)]; };
+  const gr = { narthex: [], nave: [], sanctum: [], v0: [], v1: [] }, inner = [];
+  for (let p = 0; p < W; p++) for (let b = 0; b < H; b++) { const c = cellAt(p, b); inner.push(c); gr[p < nw ? 'narthex' : p < W - sw ? 'nave' : vb && b < vb ? 'v0' : vb && b >= H - vb ? 'v1' : 'sanctum'].push(c); }
+  const floorAt = (u, v) => u > t.x && u < t.x + t.w && v > t.y && v < t.y + t.h;
+  const L = layoutInterior(m, rng, { ...opt, loops: 0 }, inner, { cx: t.x + t.w / 2, cy: t.y + t.h / 2, size: 3, layout: 'hall', floorAt, parts: [{ cells: gr.nave.concat(gr.sanctum), core: true, kind: 'nave' }, { cells: gr.narthex, kind: 'narthex' }, ...[gr.v0, gr.v1].filter(c => c.length).map(cells => ({ cells, kind: 'vestry' }))], doorType: () => 'door' });
+  const nave = L.rooms.find(r => r.tkind === 'nave'), sk = new Set(gr.sanctum.map(([i, j]) => j * C + i));
+  if (nave) { const xs = gr.sanctum.map(c => c[0]), ys = gr.sanctum.map(c => c[1]), sr = { id: m.rooms.length, shape: 'tower', cells: gr.sanctum, tkind: 'sanctum', x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs) + 1, h: Math.max(...ys) - Math.min(...ys) + 1 };
+    m.rooms.push(sr); L.rooms.push(sr); nave.cells = nave.cells.filter(([i, j]) => !sk.has(j * C + i)); for (const k of sk) m.room[k] = sr.id; }
+  const fn = CP.dirG(q.door, 0), sides = tavernSides(t, BT), open = (s, c, kind) => { const p = s.face(c); m.openings.push({ x: p[0], y: p[1], nx: s.n[0], ny: s.n[1], hw: kind === 'door' ? 0.5 : 0.4, hd: BT / 2 + 0.2, kind }); return p; };
+  const side = n => sides.find(s => s.n[0] === n[0] && s.n[1] === n[1]), ground = (s, c) => { const p = s.face(c); return m.classify(p[0] + s.n[0] * 0.8, p[1] + s.n[1] * 0.8) === M_GROUND; };
+  const front = side(fn), p0 = open(front, cellAt(0, (H - 1) / 2), 'door'); m.cityTemple = { back: [0, 1, 2, 3].find(d => DX4[d] === -fn[0] && DY4[d] === -fn[1]), vert: fn[0] === 0 };
+  for (const s of [-1, 1]) { const x = p0[0] + fn[0] * 0.5 + fn[1] * s * 1.1, y = p0[1] + fn[1] * 0.5 + fn[0] * s * 1.1; m.features.push({ kind: 'lantern', x, y }); m.lights.push({ kind: 'lantern', x, y }); }
+  for (const s of [-1, 1]) { const sd = side(CP.dirG(0, s)), b = s < 0 ? 0 : H - 1; for (let p = nw + 1; p < W - sw - 1; p += 3) { const c = cellAt(p, b); if (ground(sd, c)) open(sd, c, 'window'); } const c = cellAt(W - Math.ceil(sw / 2), b); if (ground(sd, c)) open(sd, c, 'window'); }
+  const bs = side([-fn[0], -fn[1]]); for (const o of [-1, 1]) { const c = cellAt(W - 1, (H - 1) / 2 + o); if (ground(bs, c)) open(bs, c, 'window'); }
+  areaLabels(m, L.rooms.filter(r => !['nave', 'sanctum'].includes(r.tkind)), L.stairCell);
+  // Laivan ja kuorin numerot keskikäytävälle, pois penkeistä ja alttarilta
+  for (const p of nave ? [nw, W - sw] : []) { const [i, j] = cellAt(p, (H - 1) / 2); m.labels.push({ x: i + 0.5, y: j + 0.5, anchor: [i, j] }); }
+}
 const cityCache = new Map();
-function cityPlan(cols, rows, seed, density, shape, river, life) {
-  const key = cols + 'x' + rows + ':' + seed + ':' + density + ':' + (shape || '') + ':' + (river || '') + ':' + (life || '');
-  if (!cityCache.has(key)) { if (cityCache.size > 50) cityCache.clear(); cityCache.set(key, makeCityPlan(cols, rows, seed, density, shape, river, life)); }
+function cityPlan(cols, rows, seed, density, shape, river, life, mark) {
+  const key = cols + 'x' + rows + ':' + seed + ':' + density + ':' + (shape || '') + ':' + (river || '') + ':' + (life || '') + ':' + (mark || '');
+  if (!cityCache.has(key)) { if (cityCache.size > 50) cityCache.clear(); cityCache.set(key, makeCityPlan(cols, rows, seed, density, shape, river, life, mark)); }
   return cityCache.get(key);
 }
-function makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt) {
+function makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt, markOpt) {
   const cr = makeRng((seed ^ 0xc17e5) >>> 0), narrow = tavernNarrow(shape, seed), dens = clamp(density ?? 3, 1, 5);
   // Kanoninen koordinaatisto: a muurin suuntaan (0..A), b muurista kaupunkiin (0..B)
   const side = cr.pick(['top', 'bottom', 'left', 'right']), hz = side === 'top' || side === 'bottom';
@@ -3714,7 +3767,7 @@ function makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt) {
     }
     if (bb + depth + 2 > B - 7) break; bb += depth; const s = { a0: 0, a1: A, b0: bb, b1: bb + 2, cross: true }; cross.push(s); streets.push(s); bb += 2;
   }
-  const noIsle = () => makeCityPlan(C, R, seed, density, shape, riverOpt === 'random' ? 'river' : riverOpt, life === 'both' ? 'piers' : 'none');
+  const noIsle = () => makeCityPlan(C, R, seed, density, shape, riverOpt === 'random' ? 'river' : riverOpt, life === 'both' ? 'piers' : 'none', markOpt);
   if (wantIsle && !river) return noIsle();
   // Tori pääkadun molemmin puolin ensimmäisen poikkikadun edessä
   const sh = cr.ri(4, 6), sqD = cr.ri(7, 9), cs = cross[0];
@@ -3727,6 +3780,9 @@ function makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt) {
     if (Math.abs(a - main.a0) < 10 || streets.some(s => s.alley && Math.abs(a - s.a0) < 9) || (a + 2 > square.a0 - 4 && a < square.a1 + 4)) continue;
     streets.push({ a0: a, a1: a + 2, b0: b0, b1: B, alley: true }); n++;
   }
+  // Temppeli ja linna poikkikadun varrelle
+  const mr = makeRng((seed ^ 0x7e9c1) >>> 0), markK = markOpt === 'random' ? mr.pick(CITY_MARKS) : CITY_MARKS.includes(markOpt) ? markOpt : 'none', marks = [];
+  for (const kind of markK === 'both' ? ['castle', 'temple'] : markK === 'none' ? [] : [markK]) { const q = placeMark(kind, mr, A, B, b0, streets, square, river, marks.map(q => q.pad)); if (!q) continue; if (kind === 'castle') citadel(q, mr); marks.push(q); for (let k = streets.length - 1; k >= 0; k--) { const s = streets[k]; if (s.alley && s.a0 < q.pad.a1 && s.a1 > q.pad.a0) streets.splice(k, 1); } }
   // Kadut tienä (keskiviiva, puolileveys) maailman koordinaatteina
   const line = (s, along) => {
     const pts = [];
@@ -3741,6 +3797,7 @@ function makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt) {
   const occ0 = new Uint8Array(A * B);
   for (const s of [...streets, square]) for (let b = Math.max(0, s.b0); b < Math.min(B, s.b1); b++) for (let a = Math.max(0, s.a0); a < Math.min(A, s.a1); a++) occ0[b * A + a] = 1;
   if (river) for (let b = river.b0; b < river.b1; b++) for (let a = 0; a < A; a++) occ0[b * A + a] = 1;
+  for (const { pad: p } of marks) for (let b = p.b0; b < p.b1; b++) for (let a = p.a0; a < p.a1; a++) occ0[b * A + a] = 1;
   const freeC = (a0, b0_, a1, b1) => { if (a0 < 1 || b0_ < b0 || a1 > A - 1 || b1 > B - 1) return false; for (let b = b0_; b < b1; b++) for (let a = a0; a < a1; a++) if (occ0[b * A + a]) return false; return true; };
   const tr = makeRng((seed ^ 0x2b7e5) >>> 0);
   let tavC = null, spec = null;
@@ -3766,6 +3823,7 @@ function makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt) {
     }
   }
   // Jos kapakka ei mahdu joen kanssa (pieni kartta), joki jätetään pois
+  if (marks.length && !spec) return makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt, 'none');
   if (wantIsle && !spec) return noIsle();
   if (river && !spec) return makeCityPlan(C, R, seed, density, shape, 'none');
   // Sillat: pääkatu ja kujat joen yli
@@ -3774,7 +3832,7 @@ function makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt) {
   let isle = null;
   if (river && wantIsle) { let a0 = main.a0 - lr.ri(6, 12), a1 = main.a1 + lr.ri(6, 12); for (const g of bridges) if (!g.main) { if (g.a1 <= main.a0) a0 = Math.max(a0, g.a1 + 2); else a1 = Math.min(a1, g.a0 - 2); } isle = { a0: Math.max(3, a0), a1: Math.min(A - 3, a1), b: (river.b0 + river.b1) / 2, h: rw / 2 - 2.25 }; }
   const jetties = river && (life === 'piers' || life === 'both') ? riverJetties(lr, A, river, bridges, isle) : null;
-  const CPo = { city: true, side, A, B, wb, WT, b0, toG, toC, rectG, dirG, streets, main, cross, square, roads, hub, narrow, tavC, river, bridges, isle, jetties, ...(spec || { tav: null }) };
+  const CPo = { city: true, side, A, B, wb, WT, b0, toG, toC, rectG, dirG, streets, main, cross, square, roads, hub, narrow, tavC, river, bridges, isle, jetties, marks, ...(spec || { tav: null }) };
   CPo.merch = cityMerchant(CPo, seed);
   return CPo;
 }
@@ -3785,6 +3843,7 @@ function cityOcc(CP) {
   for (let b = 0; b < B; b++) for (let a = 0; a < A; a++) if (!occ[oi(a, b)] && (b < b0 || a === 0 || a === A - 1 || b === B - 1)) occ[oi(a, b)] = 2;
   const RV = CP.river;
   if (RV) for (let b = RV.b0; b < RV.b1; b++) for (let a = 0; a < A; a++) if (CP.isle && isleDist(CP.isle, a + 0.5, b + 0.5) < -1.2) continue; else if (occ[oi(a, b)] !== 1 || !CP.bridges.some(g => a >= g.a0 && a < g.a1)) occ[oi(a, b)] = 2;
+  for (const { pad: p } of CP.marks ?? []) for (let b = p.b0; b < p.b1; b++) for (let a = p.a0; a < p.a1; a++) if (!occ[oi(a, b)]) occ[oi(a, b)] = 2;
   if (CP.tavC) { const t = CP.tavC; for (let b = t.b0 - 1; b <= t.b1; b++) for (let a = t.a0 - 1; a <= t.a1; a++) if (a >= 0 && b >= 0 && a < A && b < B && !occ[oi(a, b)]) occ[oi(a, b)] = 2; for (let b = t.b0; b < t.b1; b++) for (let a = t.a0; a < t.a1; a++) occ[oi(a, b)] = 3; }
   return occ;
 }
@@ -3803,7 +3862,7 @@ function cityMerchant(CP, seed) {
 }
 function genCity(m, rng, opt) {
   const C = m.cols, R = m.rows, BT = 0.3, anchors = opt.anchors || [];
-  const CP = opt.city || cityPlan(C, R, opt.seed, opt.density, opt.tavernShape, opt.river, opt.riverLife);
+  const CP = opt.city || cityPlan(C, R, opt.seed, opt.density, opt.tavernShape, opt.river, opt.riverLife, opt.cityMark);
   if (CP.tav && (opt.part === 'upper' || opt.part === 'attic')) return genTavernUpper(m, rng, { ...opt, village: CP });
   if (CP.tav && opt.part === 'cellar') return genTavernCellar(m, rng, { ...opt, village: CP });
   m.outside = 'ground'; m.village = true; m.city = true;
@@ -3867,6 +3926,9 @@ function genCity(m, rng, opt) {
       big.sort((a, b) => Math.hypot(b.x + b.w / 2 - tc[0], b.y + b.h / 2 - tc[1]) - Math.hypot(a.x + a.w / 2 - tc[0], a.y + a.h / 2 - tc[1]) + ar.rf(-6, 6));
       if (big[0]) { big[0].kind = 'alehouse'; big[0].inn = true; } } }
   if (CP.tav) houses.push({ ...CP.tav, inn: true, tavern: true });
+  const temple = CP.marks.find(q => q.kind === 'temple'), castle = CP.marks.find(q => q.kind === 'castle');
+  if (temple) houses.push({ ...rectG(temple.a0, temple.b0, temple.a1, temple.b1), kind: 'temple' });
+  if (castle) { houses.push({ ...rectG(castle.keep.a0, castle.keep.b0, castle.keep.a1, castle.keep.b1), kind: 'keep' }); if (castle.hall.a1 - castle.hall.a0 >= 3) houses.push({ ...rectG(castle.hall.a0, castle.hall.b0, castle.hall.a1, castle.hall.b1), kind: 'barracks' }); }
   const lotId = new Int16Array(C * R).fill(-1);
   houses.forEach((h, k) => { for (let j = h.y; j < h.y + h.h; j++) for (let i = h.x; i < h.x + h.w; i++) if (i >= 0 && j >= 0 && i < C && j < R) lotId[j * C + i] = k; });
   // Muuri ja tornit (kanonisesti); porttitornit pääkadun molemmin puolin
@@ -3899,6 +3961,7 @@ function genCity(m, rng, opt) {
       return M_AIR;
     }
     for (const T of towers) if (Math.hypot(a - T.a, b - T.b) < T.r) return M_MASONRY;
+    if (castle && ((a > castle.a0 && a < castle.a1 && b > castle.b0 && b < castle.b1 && !(a > castle.a0 + 1 && a < castle.a1 - 1 && b > castle.b0 + 1 && b < castle.b1 - 1)) || castle.towers.some(T => Math.hypot(a - T.a, b - T.b) < T.r))) return M_MASONRY;
     if (b >= wb && b <= wb + WT) return M_MASONRY;
     return M_GROUND;
   };
@@ -3917,8 +3980,10 @@ function genCity(m, rng, opt) {
   if (RV) for (const g of CP.bridges.filter(g => g.main)) for (const b of [RV.b0 - 0.9, RV.b1 + 0.9]) { const [x, y] = toG(g.a0 + 0.35, b); m.features.push({ kind: 'lantern', x, y }); m.lights.push({ kind: 'lantern', x, y }); }
   // Portti muurissa pääkadun kohdalla
   { const [gx, gy] = toG(gA, wc), n = CP.dirG(0, -1); m.openings.push({ x: gx, y: gy, nx: n[0], ny: n[1], hw: (main.a1 - main.a0) / 2, hd: WT / 2 + 0.05, kind: 'gate' }); }
+  if (castle) { const [x, y] = toG(castle.gate.a, castle.gate.b), n = CP.dirG(0, -castle.f); m.openings.push({ x, y, nx: n[0], ny: n[1], hw: 1, hd: 0.55, kind: 'gate' }); const [wx, wy] = toG(...castle.well); m.features.push({ kind: 'well', x: wx, y: wy }); for (const s of [-1, 1]) { const [u, v] = toG(castle.gate.a + s * 1.3, castle.gate.b - castle.f * 1.05); m.features.push({ kind: 'lantern', x: u, y: v }); m.lights.push({ kind: 'lantern', x: u, y: v }); } m.cityCastle = rectG(castle.a0, castle.b0, castle.a1, castle.b1); }
   if (CP.tav) tavernGround(m, rng, opt, CP, BT);
-  houseInteriors(m, rng, opt, houses.filter(h => !h.tavern), BT, roadDist);
+  houseInteriors(m, rng, opt, houses.filter(h => !h.tavern && h.kind !== 'temple'), BT, roadDist);
+  if (temple) cityTemple(m, makeRng((opt.seed ^ 0x7e9c2) >>> 0), opt, CP, temple, BT);
   // Väliseinät vierekkäisten talojen välillä (yhtenäisinä janoina; päät muurin sisään)
   const vert = new Map(), hor = new Map();
   for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) {
@@ -3965,6 +4030,7 @@ function genCity(m, rng, opt) {
     const out = cr.f() < 0.45, r = out ? cr.rf(0.7, 1.2) : cr.rf(0.55, 0.85);
     const a = cr.rf(1, A - 1), b = out ? cr.rf(0.6, wb - 0.6) : cr.rf(b0 + 1, B - 1);
     if (out ? (Math.abs(a - gA) < 3.5 || b + r > wb - 0.2 || towers.some(T => Math.hypot(a - T.a, b - T.b) < T.r + r + 0.3)) : (nearLot(a, b, r + 0.5) || nearStreet(a, b, r + 0.6) || (RV && b > RV.b0 - r - 1 && b < RV.b1 + r + 1))) continue;
+    if (CP.marks.some(({ pad: p }) => a > p.a0 - r - 0.9 && a < p.a1 + r + 0.9 && b > p.b0 - r - 0.9 && b < p.b1 + r + 0.9)) continue;
     const [x, y] = toG(a, b);
     if (x < r * 0.5 || y < r * 0.5 || x > C - r * 0.5 || y > R - r * 0.5 || trees.some(t => Math.hypot(t.x - x, t.y - y) < (t.r + r) * 0.85)) continue;
     trees.push({ x, y, r, s: cr.ri(1, 1e6) });
@@ -4828,7 +4894,7 @@ function designTavernPlan(design, cols, rows) {
   if (gf ? gf.type === 'castle' : design.floors.some(f => f.type === 'castle')) { const cg = gf ?? design.floors.find(f => f.type === 'castle'); return castlePlan(cols, rows, design.stairSeed, castleMoatOf(cg), castleKeepOf(cg)); }
   if (gf ? gf.type === 'harbor' : design.floors.some(f => f.type === 'harbor')) return harborPlan(cols, rows, design.stairSeed, design.tavernShape);
   const cf = gf ? (gf.type === 'city' ? gf : null) : design.floors.find(f => f.type === 'city');
-  if (cf) return cityPlan(cols, rows, design.stairSeed, cf.density, design.tavernShape, cf.river, cf.riverLife);
+  if (cf) return cityPlan(cols, rows, design.stairSeed, cf.density, design.tavernShape, cf.river, cf.riverLife, cf.cityMark);
   const vf = gf || design.floors.find(f => f.type === 'village');
   return vf ? villagePlan(cols, rows, design.stairSeed, vf.density, design.tavernShape) : null;
 }
@@ -6503,9 +6569,9 @@ function assignRoomKinds(m, opt) {
     for (const [id, cells] of cellsOf) if (!seen.has(id) && !m.rooms[id]?.corridor) items.push({ l: null, r: m.rooms[id], cells, n: cells.length, c: ctrOf(cells) });
     for (const it of items) if (it.r.tkind) set(it, it.r.tkind);
     for (const h of m.houses || []) {
-      if (h.tavern) continue;
+      if (h.tavern || h.kind === 'temple') continue;
       const its = big(items.filter(it => it.c[0] > h.x && it.c[0] < h.x + h.w && it.c[1] > h.y && it.c[1] < h.y + h.h));
-      its.forEach((it, k) => set(it, h.kind === 'merchant' ? (k === 0 ? 'hall' : k === 1 ? 'study' : 'store')
+      its.forEach((it, k) => set(it, h.kind === 'keep' ? ['throne', 'lord', 'kitchen'][k] ?? 'bedroom' : h.kind === 'barracks' ? (k === 0 ? 'barracks' : 'armory') : h.kind === 'merchant' ? (k === 0 ? 'hall' : k === 1 ? 'study' : 'store')
         : h.kind === 'alehouse' ? (k === 0 ? 'taproom' : k === 1 ? 'kitchen' : 'store')
         : h.kind === 'shop' ? (k === 0 ? 'shop' : rng.pick(['living', 'bedroom', 'store']))
         : h.kind === 'smithy' ? (k === 0 ? 'smithy' : 'living')
@@ -6748,6 +6814,7 @@ function outdoorBands(m, opt, rng, day) {
   const of = kind => m.features.filter(f => f.kind === kind), stalls = of('stall');
   if (stalls.length) add('market', stalls.reduce((a, f) => a + f.x, 0) / stalls.length, stalls.reduce((a, f) => a + f.y, 0) / stalls.length, 6);
   for (const f of of('campfire')) add('camp', f.x, f.y);
+  if (m.cityCastle) add('yard', m.cityCastle.x + m.cityCastle.w / 2, m.cityCastle.y + m.cityCastle.h / 2, 5);
   for (const p of m.harbor?.piers ?? m.jetties ?? []) add('pier', p.x + p.w / 2, p.y + p.h / 2);
   for (const f of of('well')) add('well', f.x, f.y);
   if (['camp', 'castle', 'fortress', 'mansion', 'inn', 'tower', 'temple', 'barrow'].includes(opt.type)) add(['tower', 'temple', 'barrow'].includes(opt.type) ? 'outside' : 'yard', C / 2, R / 2, Infinity);
@@ -7183,9 +7250,9 @@ function furnish(m, opt, only = null) {
         for (const [pl, pd] of [[along - 4, D], [along - 6, D], [along - 4, D - 1], [along - 6, D - 1], [along - 8, D - 1], [along - 8, 2]]) if (pd >= 2 && pl >= 3 && center('pews', pl, pd, 0)) break; wall('brazier', 1, 1, 2); break; }
       case 'sanctum': {
         // Koroke takaseinän keskelle ja iso alttari sen päälle; hiillosastiat korokkeen eteen, matto laivan puolelle
-        const dB = m.temple ? (m.temple.front[0] > 0 ? 2 : 0) : -1, mid = (Math.min(...ys) + Math.max(...ys) + 1) / 2;
-        const back = (L, D) => spots(L, D).filter(s => s.d === dB).sort((a, b) => Math.abs(a.y - mid) - Math.abs(b.y - mid))[0];
-        const span = Math.max(...ys) - Math.min(...ys) + 1;
+        const vt = m.cityTemple?.vert, zs = vt ? xs : ys, dB = m.cityTemple ? m.cityTemple.back : m.temple ? (m.temple.front[0] > 0 ? 2 : 0) : -1, mid = (Math.min(...zs) + Math.max(...zs) + 1) / 2;
+        const back = (L, D) => spots(L, D).filter(s => s.d === dB).sort((a, b) => Math.abs((vt ? a.x : a.y) - mid) - Math.abs((vt ? b.x : b.y) - mid))[0];
+        const span = Math.max(...zs) - Math.min(...zs) + 1;
         let dais = null; for (const dl of [clamp(span - 2, 3, 6), 4, 3]) { dais = back(dl, 2); if (dais) break; }
         if (dais) { take('stage', dais.cells, { d: dais.d }); for (const k of dais.cells) { free.add(k); used.delete(k); } }
         let al = null; for (const L of [3, 2, 1]) { al = back(L, 1); if (al) break; }
@@ -9479,14 +9546,14 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
 let STAIR_WORDS = { up: 'up', down: 'down', legend: {} };
 // Kirjainkoodit kylään ja satamaan: rakennuksen tyyppi koodiksi, useita samaa tyyppiä numeroituna (H1, H2…).
 // Rakennuksen muut huoneet saavat saman koodin juoksevalla numerolla (T1 tupa, T2 keittiö…). Selite piirretään nurkkaan.
-const LEGEND_EN = { T: 'Tavern', I: 'Inn', MH: 'Merchant house', SP: 'Shop', WH: 'Warehouse', HM: 'Harbourmaster', N: 'Net shed', BS: 'Smithy', MI: 'Watermill', H: 'House', SH: 'Ship' };
+const LEGEND_EN = { T: 'Tavern', I: 'Inn', MH: 'Merchant house', TE: 'Temple', KE: 'Keep', BK: 'Barracks', SP: 'Shop', WH: 'Warehouse', HM: 'Harbourmaster', N: 'Net shed', BS: 'Smithy', MI: 'Watermill', H: 'House', SH: 'Ship' };
 function letterLabels(m) {
   const inH = (l, h) => l.x > h.x && l.x < h.x + h.w && l.y > h.y && l.y < h.y + h.h;
   const groups = [];
   for (const h of m.houses) {
     const ls = m.labels.filter(l => inH(l, h)); if (!ls.length) continue;
     const ks = new Set(ls.map(l => l.kind));
-    const code = h.tavern ? 'T' : h.inn ? 'I' : h.mill ? 'MI' : h.kind === 'merchant' ? 'MH' : h.kind === 'shop' ? 'SP' : ks.has('warehouse') ? 'WH' : ks.has('office') ? 'HM' : ks.has('netshed') ? 'N' : ks.has('smithy') ? 'BS' : ks.has('mill') ? 'MI' : 'H';
+    const code = h.tavern ? 'T' : h.inn ? 'I' : h.mill ? 'MI' : h.kind === 'temple' ? 'TE' : h.kind === 'keep' ? 'KE' : h.kind === 'barracks' ? 'BK' : h.kind === 'merchant' ? 'MH' : h.kind === 'shop' ? 'SP' : ks.has('warehouse') ? 'WH' : ks.has('office') ? 'HM' : ks.has('netshed') ? 'N' : ks.has('smithy') ? 'BS' : ks.has('mill') ? 'MI' : 'H';
     groups.push({ code, ls });
   }
   // Laivan kansi ja kastellit samaan ryhmään (SH1.1 kansi, SH1.2 hytti…)
@@ -9950,5 +10017,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };
