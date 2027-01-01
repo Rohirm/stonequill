@@ -147,6 +147,9 @@
       <a class="sq-reset" data-action="sketchRemove"><i class="fa-solid fa-trash" inert></i> {{localize "STONEQUILL.SketchRemove"}}</a>
       {{/if}}
       {{/if}}
+      {{#if canMove}}
+      <button type="button" class="sq-sketch {{#if movesOn}}active{{/if}}" data-action="itemPad" aria-pressed="{{#if movesOn}}true{{else}}false{{/if}}" data-tooltip="{{localize 'STONEQUILL.ItemPadTip'}}"><i class="fa-solid fa-chair" inert></i> {{#if movesOn}}{{localize "STONEQUILL.SketchDone"}}{{else}}{{localize "STONEQUILL.ItemPad"}}{{/if}}</button>
+      {{/if}}
       {{#if showVariant}}
       <div class="form-group stacked"{{#if isMixed}} data-tooltip="{{localize 'STONEQUILL.MixVariantTip'}}"{{/if}}>
         <label>{{localize "STONEQUILL.DungeonLayout"}}</label>
@@ -469,12 +472,23 @@
     {{#if padOn}}
     <div class="sq-pad" role="toolbar" aria-label="{{localize 'STONEQUILL.SketchStart'}}">
       {{#each padTools}}<button type="button" data-action="sketchTool" data-tool="{{id}}" class="{{#if on}}active{{/if}}" aria-pressed="{{#if on}}true{{else}}false{{/if}}" data-tooltip="{{tip}}"><i class="fa-solid {{icon}}" inert></i> {{label}}</button>{{/each}}
-      <select aria-label="{{localize 'STONEQUILL.SketchBrush'}}" data-tooltip="{{localize 'STONEQUILL.SketchBrush'}}">{{#each padSizes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      <select class="sq-brush" aria-label="{{localize 'STONEQUILL.SketchBrush'}}" data-tooltip="{{localize 'STONEQUILL.SketchBrush'}}">{{#each padSizes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
       <button type="button" data-action="sketchUndo"><i class="fa-solid fa-rotate-left" inert></i> {{localize "STONEQUILL.SketchUndo"}}</button>
       <button type="button" data-action="sketchClear"><i class="fa-solid fa-trash" inert></i> {{localize "STONEQUILL.SketchClear"}}</button>
       <button type="button" data-action="sketchBase" data-tooltip="{{localize 'STONEQUILL.SketchBaseTip'}}"><i class="fa-solid fa-map" inert></i> {{localize "STONEQUILL.SketchBase"}}</button>
       <button type="button" data-action="sketchPad"><i class="fa-solid fa-check" inert></i> {{localize "STONEQUILL.SketchDone"}}</button>
       <span class="sq-pad-hint">{{localize "STONEQUILL.SketchHint"}}</span>
+    </div>
+    {{/if}}
+    {{#if movesOn}}
+    <div class="sq-pad" role="toolbar" aria-label="{{localize 'STONEQUILL.ItemPad'}}">
+      <select class="sq-item-add" aria-label="{{localize 'STONEQUILL.ItemAdd'}}"><option value="">{{localize "STONEQUILL.ItemAdd"}}</option>{{#each itemKinds}}<option value="{{value}}">{{label}}</option>{{/each}}</select>
+      <button type="button" data-action="itemTurn" data-tooltip="R"><i class="fa-solid fa-rotate-right" inert></i> {{localize "STONEQUILL.ItemTurn"}}</button>
+      <button type="button" data-action="itemDrop" data-tooltip="Delete"><i class="fa-solid fa-trash" inert></i> {{localize "STONEQUILL.ItemDrop"}}</button>
+      <button type="button" data-action="itemUndo" data-tooltip="Ctrl + Z"><i class="fa-solid fa-rotate-left" inert></i> {{localize "STONEQUILL.SketchUndo"}}</button>
+      <button type="button" data-action="itemReset" data-tooltip="{{localize 'STONEQUILL.ItemResetTip'}}"><i class="fa-solid fa-arrows-rotate" inert></i> {{localize "STONEQUILL.ItemReset"}}</button>
+      <button type="button" data-action="itemPad"><i class="fa-solid fa-check" inert></i> {{localize "STONEQUILL.SketchDone"}}</button>
+      <span class="sq-pad-hint sq-item-name" aria-live="polite"></span>
     </div>
     {{/if}}
     <div class="sq-room" hidden>

@@ -1,11 +1,12 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { allLights, ROUGH, WEATHERS, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { allLights, planOf, planPoint, itemAt, itemFits, drawItemMark, ROUGH, WEATHERS, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
 import { placeTraits, findPlace } from './places.mjs';
 import { SK, SKETCH_TYPES, sketchUsed, packSketch, unpackSketch, fitSketch, paintRect, paintLine, sketchFromMap } from './sketch.mjs';
+import { ITEM_KINDS, itemId, editsFit, editsUsed, editItem, addItem, newItem, turnItem } from './items.mjs';
 import { eventDialog, endEvents, activeEvents } from './events.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
 
@@ -40,6 +41,7 @@ const DEFAULT_DESIGN = () => ({
 
 // Luonnoksen siveltimet: [tunnus, kuvake, ruudun arvo]; värit samassa järjestyksessä kuin arvot
 const PAD_TOOLS = [['hall', 'fa-vector-square', SK.hall], ['round', 'fa-circle', SK.round], ['cave', 'fa-mountain', SK.cave], ['corridor', 'fa-route', SK.corridor], ['water', 'fa-water', SK.water], ['erase', 'fa-eraser', SK.none]];
+const itemName = k => { const s = t(`Desc.Furn.${k}`).split('|')[0]; return s.charAt(0).toUpperCase() + s.slice(1); };
 const PAD_COLORS = [null, 'rgba(214,140,52,.55)', 'rgba(222,186,70,.55)', 'rgba(106,126,92,.55)', 'rgba(150,92,60,.6)', 'rgba(52,128,190,.55)'], PAD_SIZES = [1, 2, 3, 5, 7];
 const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['sewer'], ['mine'], ['inn'], ['encounter'], ['area']].map(([v, dis]) => [v, `Type.${v}`, dis]);
 const keyed = (prefix, vals) => vals.map(v => [v, `${prefix}.${String(v).replace('.', '_')}`]);   // piste on käännösavaimissa erotin
@@ -245,6 +247,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       rerollFolk: StonequillApp.#onRerollFolk, rerollRoom: StonequillApp.#onRerollRoom, restoreRoom: StonequillApp.#onRestoreRoom, closeRoom: StonequillApp.#onCloseRoom,
       rerollStairs: StonequillApp.#onRerollStairs,
       resetDefaults: StonequillApp.#onResetDefaults,
+      itemPad: StonequillApp.#onItemPad, itemTurn: StonequillApp.#onItemTurn, itemDrop: StonequillApp.#onItemDrop, itemUndo: StonequillApp.#onItemUndo, itemReset: StonequillApp.#onItemReset,
       sketchPad: StonequillApp.#onSketchPad, sketchTool: StonequillApp.#onSketchTool, sketchUndo: StonequillApp.#onSketchUndo, sketchClear: StonequillApp.#onSketchClear, sketchBase: StonequillApp.#onSketchBase, sketchRemove: StonequillApp.#onSketchRemove,
       tokenLibrary: StonequillApp.#onTokenLibrary,
       copyCode: StonequillApp.#onCopyCode,
@@ -305,9 +308,9 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   get #floor() { return this.#design.floors[this.#design.current]; }
 
   async _prepareContext() {
-    const d = this.#design, f = this.#floor, canSketch = SKETCH_TYPES.includes(f.type), sk = canSketch && sketchUsed(f.sketch); this.#padSync();
+    const d = this.#design, f = this.#floor, canSketch = SKETCH_TYPES.includes(f.type), sk = canSketch && sketchUsed(f.sketch); this.#padSync(); if (this.#moves && (this.#moves.f !== f || f.type === 'area' || d.furniture === false)) this.#moves = null;
     return {
-      canSketch, sketch: sk, sketchFill: !!f.sketchFill, showAmounts: f.type !== 'area' && (!sk || f.sketchFill), padOn: !!this.#pad, padTools: PAD_TOOLS.map(([id, icon]) => ({ id, icon, label: t(`SketchTool.${id}`), tip: t(`SketchToolTip.${id}`), on: this.#pad?.tool === id })), padSizes: PAD_SIZES.map(v => ({ value: v, label: t('SketchSize', { n: v }), selected: v === this.#pad?.size })),
+      canSketch, sketch: sk, sketchFill: !!f.sketchFill, showAmounts: f.type !== 'area' && (!sk || f.sketchFill), canMove: f.type !== 'area' && d.furniture !== false, movesOn: !!this.#moves, itemKinds: this.#moves ? Object.keys(ITEM_KINDS).map(k => ({ value: k, label: itemName(k) })).sort((a, b) => a.label.localeCompare(b.label, game.i18n.lang)) : [], padOn: !!this.#pad, padTools: PAD_TOOLS.map(([id, icon]) => ({ id, icon, label: t(`SketchTool.${id}`), tip: t(`SketchToolTip.${id}`), on: this.#pad?.tool === id })), padSizes: PAD_SIZES.map(v => ({ value: v, label: t('SketchSize', { n: v }), selected: v === this.#pad?.size })),
       d, f, isMainFloor: d.current === mainIndex(d),
       multi: d.floors.length > 1,
       floorTabs: d.floors.map((fl, i) => ({ index: i, name: fl.name, active: i === d.current, main: i === mainIndex(d), lv: levelOf(d, i) }))
@@ -406,8 +409,9 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const wrap = this.element.querySelector('.sq-canvas-wrap'), cv = wrap?.querySelector('canvas.sq-preview'); if (!cv) return;
     this.#resize?.disconnect(); this.#resize = new ResizeObserver(() => this.#layoutView()); this.#resize.observe(wrap);
     wrap.addEventListener('wheel', ev => { ev.preventDefault(); this.#zoomBy(Math.exp(-Math.max(-240, Math.min(240, ev.deltaMode ? ev.deltaY * 40 : ev.deltaY)) * 0.0018), ev.clientX, ev.clientY); }, { passive: false });
-    wrap.addEventListener('dblclick', () => { if (!this.#pad) this.#fitView(); });
-    const brush = this.element.querySelector('.sq-pad select'); brush?.addEventListener('input', ev => ev.stopPropagation()); brush?.addEventListener('change', ev => { ev.stopPropagation(); if (this.#pad) this.#pad.size = Number(brush.value); });
+    wrap.addEventListener('dblclick', () => { if (!this.#pad && !this.#moves) this.#fitView(); });
+    if (this.#moves) this.#bindItems(wrap);
+    const brush = this.element.querySelector('.sq-pad select.sq-brush'); brush?.addEventListener('input', ev => ev.stopPropagation()); brush?.addEventListener('change', ev => { ev.stopPropagation(); if (this.#pad) this.#pad.size = Number(brush.value); });
     wrap.classList.toggle('sketching', !!this.#pad);
     const pick = this.element.querySelector('.sq-room select');
     pick?.addEventListener('input', ev => ev.stopPropagation());
@@ -415,6 +419,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     wrap.addEventListener('contextmenu', ev => ev.preventDefault());
     wrap.addEventListener('pointerdown', ev => {
       if (this.#pad && ev.button === 0) return this.#padStroke(ev, wrap, cv);   // luonnostila: vasen painike maalaa, muut siirtävät karttaa
+      if (this.#moves && ev.button === 0) return this.#itemDown(ev, wrap);   // kalustetila: vasen painike siirtää kalusteita
       // Napsautus valitsee huoneen, raahaus siirtää suurennettua karttaa
       const sx = ev.clientX, sy = ev.clientY; let far = false;
       const click = e => { if (!far && ev.button === 0 && Math.hypot(e.clientX - sx, e.clientY - sy) < 5) this.#pickRoom(e.clientX, e.clientY); };
@@ -468,7 +473,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const view = this.element.querySelector('canvas.sq-preview'); stairWords(); const cv = render(m, opt, P);
     view.width = cv.width; view.height = cv.height;
     const ctx = view.getContext('2d'); ctx.drawImage(cv, 0, 0);
-    this.#shown = { m, opt, P }; this.#showRoom(); this.#padDraw(); this.#layoutView();
+    this.#shown = { m, opt, P }; this.#showRoom(); this.#padDraw(); this.#itemDraw(); this.#layoutView();
     if (m.area) { drawAreaGrid(ctx, cv.width, cv.height, P, opt.areaGrid); return 0; }   // esikatselussa näkyy Foundryn ruudukko
     const walls = opt.showWalls ? drawFoundryOverlay(ctx, m, opt, P).filter(w => w.type === 'wall').length : 0;
     drawHidden(ctx, m, P, t('Desc.trapCode')); return walls;
@@ -585,7 +590,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const { m, opt, P } = this.#shown, mark = this.element.querySelector('canvas.sq-mark'), bar = this.element.querySelector('.sq-room'); if (!mark || !bar) return;
     const r = this.#room, s = r && r.sign === m.planSign && r.floor === this.#design.current ? roomByKey(m, r.key) : null; if (!s) this.#room = null;
     const src = this.element.querySelector('canvas.sq-preview'); mark.width = s ? src.width : 1; mark.height = s ? src.height : 1; if (s) drawRoomMark(mark.getContext('2d'), m, s, P);
-    bar.hidden = !!this.#pad || m.area || m.encounter || !(m.roomKinds?.length || m.labels.length); bar.classList.toggle('picked', !!s);
+    bar.hidden = !!this.#pad || !!this.#moves || m.area || m.encounter || !(m.roomKinds?.length || m.labels.length); bar.classList.toggle('picked', !!s);
     for (const b of bar.querySelectorAll('button, select')) b.hidden = !s;
     const kind = s && (s.kind ? t(`RoomKind.${s.kind}`) : t('RoomCave')), name = s?.label?.text ? `${s.label.text} · ${kind}` : kind;
     bar.querySelector('.sq-room-name').textContent = s ? name : t('RoomHint'); if (!s) return;
@@ -624,7 +629,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   // Luonnoksen ruudut läpikuultavina valmiin kartan päällä
   #padDraw() {
     const cv = this.element.querySelector('canvas.sq-draw'), src = this.element.querySelector('canvas.sq-preview'); if (!cv) return;
-    this.#padSync(); const p = this.#pad; if (!p) { cv.width = cv.height = 1; return; }
+    this.#padSync(); const p = this.#pad; if (!p) { if (!this.#moves) cv.width = cv.height = 1; return; }
     const { cols, rows, grid } = p.q, k = Math.max(4, Math.min(24, Math.floor(src.width / cols))), ctx = cv.getContext('2d'), used = grid.some(v => v); cv.width = cols * k; cv.height = rows * k;
     ctx.fillStyle = `rgba(250,247,240,${used ? 0.35 : 0.88})`; ctx.fillRect(0, 0, cv.width, cv.height);
     for (let i = 0; i < grid.length; i++) if (grid[i]) { ctx.fillStyle = PAD_COLORS[grid[i]]; ctx.fillRect(i % cols * k, Math.floor(i / cols) * k, k, k); }
@@ -650,7 +655,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#save(); if (was !== sketchUsed(f.sketch)) this.render(); else this.#drawPreview();   // ensimmäinen veto piilottaa arvonnan valinnat
   }
   static #onSketchPad() {
-    this.#readForm(); this.#room = null; this.#pad = this.#pad ? null : { f: null, q: {}, cells: null, tool: 'hall', size: 3, undo: [] }; this.render();
+    this.#readForm(); this.#room = null; this.#moves = null; this.#pad = this.#pad ? null : { f: null, q: {}, cells: null, tool: 'hall', size: 3, undo: [] }; this.render();
   }
   static #onSketchTool(ev, target) {
     if (!this.#pad) return; this.#pad.tool = target.dataset.tool;
@@ -666,6 +671,66 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const ok = await foundry.applications.api.DialogV2.confirm({ window: { title: t('SketchRemove') }, content: `<p>${t('SketchRemoveAsk')}</p>` }); if (!ok) return;
     this.#readForm(); delete this.#floor.sketch; this.#pad = null; this.#save(); this.render();
   }
+
+  // ---------- Kalusteiden siirtely ----------
+  // moves = { f: kerros, sel: valitun kalusteen tunnus, add: lisättävä laji, undo: [furnEdits], drag }
+  #moves = null;
+  #point(e) { const q = this.#shown, b = this.element.querySelector('canvas.sq-preview').getBoundingClientRect(); return planPoint(q.m, (e.clientX - b.left) / b.width * q.m.cols, (e.clientY - b.top) / b.height * q.m.rows); }
+  #itemList() { return planOf(this.#shown.m).furniture ?? []; }
+  #picked() { const s = this.#moves?.sel; return s ? this.#itemList().find(f => itemId(f) === s) ?? null : null; }
+  #edits() { const { m, opt } = this.#shown, e = this.#floor.furnEdits, sign = m.planSign; return editsFit(e, sign, opt.seed) ? e : { sign, seed: opt.seed, out: [], put: [] }; }
+  #fits(f, but = null) { return itemFits(planOf(this.#shown.m), f, this.#itemList().filter(q => q !== but)); }
+  // ghost = raahattava tai lisättävä kaluste hiiren kohdalla
+  #itemDraw(ghost = null, ok = true) {
+    const mv = this.#moves, cv = this.element.querySelector('canvas.sq-draw'), src = this.element.querySelector('canvas.sq-preview'); if (!mv || !cv || !this.#shown) return;
+    const { m, opt } = this.#shown, P = src.width / m.cols, f = this.#picked(); if (!f) mv.sel = null; cv.width = src.width; cv.height = src.height;
+    const ctx = cv.getContext('2d'); if (f && !ghost) drawItemMark(ctx, m, f, P); if (ghost) drawItemMark(ctx, m, ghost, P, { ghost: true, ok, color: !!opt.colors && opt.colors !== 'off' });
+    const q = a => this.element.querySelector(`[data-action="${a}"]`), name = this.element.querySelector('.sq-item-name'); if (!name) return;
+    for (const a of ['itemTurn', 'itemDrop']) q(a).disabled = !f; q('itemUndo').disabled = !mv.undo.length; q('itemReset').disabled = !editsFit(this.#floor.furnEdits, m.planSign, opt.seed);
+    name.textContent = mv.add ? t('ItemPlace', { name: itemName(mv.add) }) : f ? itemName(f.t) : t('ItemHint');
+  }
+  #itemSave(e, sel) {
+    const mv = this.#moves, f = this.#floor; this.#readForm(); if (this.#floor !== f) return;
+    mv.undo.push(f.furnEdits ?? null); if (mv.undo.length > 50) mv.undo.shift();
+    if (editsUsed(e)) f.furnEdits = e; else delete f.furnEdits; mv.sel = sel; this.#save(); this.#drawPreview();
+  }
+  // Vaihtaa kalusteen paikan tai asennon ja pitää sen valittuna
+  #itemChange(f, to) { const e = editItem(this.#edits(), f, to); this.#itemSave(e, to ? `put:${f.put ?? e.put.length - 1}` : null); }
+  #bindItems(wrap) {
+    wrap.tabIndex = 0; const pick = this.element.querySelector('.sq-pad select.sq-item-add');
+    pick?.addEventListener('input', ev => ev.stopPropagation());
+    pick?.addEventListener('change', ev => { ev.stopPropagation(); this.#moves.add = pick.value || null; this.#moves.sel = null; this.#itemDraw(); wrap.focus(); });
+    wrap.addEventListener('pointermove', ev => { const mv = this.#moves; if (!mv?.add || mv.drag) return; const g = newItem(mv.add, ...this.#point(ev)); this.#itemDraw(g, this.#fits(g)); });
+    wrap.addEventListener('pointerleave', () => { if (this.#moves?.add && !this.#moves.drag) this.#itemDraw(); });
+    // Näppäimet eivät saa mennä Foundrylle: siellä Delete poistaisi valitun tokenin ja Esc sulkisi ikkunan
+    wrap.addEventListener('keydown', ev => {
+      const key = ev.key.toLowerCase(), mv = this.#moves, go = key === 'r' ? StonequillApp.#onItemTurn : key === 'delete' || key === 'backspace' ? StonequillApp.#onItemDrop : key === 'z' && (ev.ctrlKey || ev.metaKey) ? StonequillApp.#onItemUndo : null;
+      if (!mv || (!go && key !== 'escape')) return; ev.preventDefault(); ev.stopPropagation(); if (mv.drag) return;
+      if (go) go.call(this); else { mv.add = mv.sel = null; if (pick) pick.value = ''; this.#itemDraw(); }
+    });
+  }
+  #itemDown(ev, wrap) {
+    const mv = this.#moves, [x, y] = this.#point(ev), id = ev.pointerId; ev.preventDefault(); wrap.focus({ preventScroll: true }); if (mv.drag) return;
+    if (mv.add) {
+      const g = { ...newItem(mv.add, x, y), ci: this.#itemList().length }; if (!this.#fits(g)) return void ui.notifications.warn(t('ItemNoRoom'));
+      const e = addItem(this.#edits(), g); mv.add = null; const pick = this.element.querySelector('.sq-item-add'); if (pick) pick.value = ''; return this.#itemSave(e, `put:${e.put.length - 1}`);
+    }
+    const f = itemAt(this.#shown.m, x, y); mv.sel = f && itemId(f); this.#itemDraw(); if (!f) return;
+    wrap.setPointerCapture(id); mv.drag = true; let to = f, ok = true;
+    const move = e => { if (e.pointerId !== id) return; const [u, v] = this.#point(e), dx = Math.round((u - x) * 2) / 2, dy = Math.round((v - y) * 2) / 2; to = dx || dy ? { ...f, x: f.x + dx, y: f.y + dy } : f; ok = to === f || this.#fits(to, f); if (to === f) this.#itemDraw(); else this.#itemDraw(to, ok); };
+    const end = e => { if (e.pointerId !== id) return; for (const [n, h] of [['pointermove', move], ['pointerup', end], ['pointercancel', end]]) wrap.removeEventListener(n, h); mv.drag = false; if (e.type === 'pointercancel' || to === f || !ok) return this.#itemDraw(); this.#itemChange(f, to); };
+    wrap.addEventListener('pointermove', move); wrap.addEventListener('pointerup', end); wrap.addEventListener('pointercancel', end);
+  }
+  static #onItemPad() { this.#readForm(); this.#room = null; this.#pad = null; this.#moves = this.#moves ? null : { f: this.#floor, sel: null, add: null, undo: [], drag: false }; this.render(); }
+  static #onItemTurn() {
+    const f = this.#picked(); if (!f) return; let to = f;
+    // Seuraava asento, joka mahtuu; tarvittaessa puoli ruutua tai ruudun sivummalla
+    for (let n = 0; n < 3; n++) { to = turnItem(to); for (const [dx, dy] of [[0, 0], [0.5, 0], [0, 0.5], [0.5, 0.5], [-0.5, 0], [0, -0.5], [1, 0], [0, 1], [-1, 0], [0, -1]]) { const q = { ...to, x: to.x + dx, y: to.y + dy }; if (this.#fits(q, f)) return this.#itemChange(f, q); } }
+    ui.notifications.warn(t('ItemNoTurn'));
+  }
+  static #onItemDrop() { const f = this.#picked(); if (f) this.#itemChange(f, null); }
+  static #onItemUndo() { const mv = this.#moves; if (!mv?.undo.length) return; const e = mv.undo.pop(); this.#readForm(); if (e) this.#floor.furnEdits = e; else delete this.#floor.furnEdits; mv.sel = null; this.#save(); this.#drawPreview(); }
+  static #onItemReset() { if (this.#moves) this.#itemSave(null, null); }
 
   #updateTabNames() {
     this.element.querySelectorAll('.sq-floor-name').forEach(b => { b.textContent = this.#design.floors[Number(b.dataset.index)]?.name ?? ''; });

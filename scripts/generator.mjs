@@ -3,6 +3,7 @@
 // ja Foundryn seinät/ovet. Foundry-integraatio on tiedostoissa main.mjs ja app.mjs.
 import { AREA_ISLES, areaTerrain, drawArea, drawAreaGrid, AREA_K } from './area.mjs';
 import { SK, SKETCH_TYPES, sketchUsed, sketchType, unpackSketch, fitSketch } from './sketch.mjs';
+import { itemKey, editsFit } from './items.mjs';
 
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
 const TAU = Math.PI * 2;
@@ -311,7 +312,7 @@ const stairHitsWall = (m, q) => { if (!m.classify) return false;
 function designLinks(design) {
   if (LINKS_OVERRIDE) return LINKS_OVERRIDE;
   if (design.floors.length < 2 || !mixedStack(design)) return rawDesignLinks(design);
-  const key = JSON.stringify({ ...design, title: undefined, current: undefined, floors: design.floors.map(f => ({ ...f, name: undefined, roomDice: undefined })) });
+  const key = JSON.stringify({ ...design, title: undefined, current: undefined, floors: design.floors.map(f => ({ ...f, name: undefined, roomDice: undefined, furnEdits: undefined })) });
   if (linksCache.has(key)) return linksCache.get(key);
   // Tornin tai linnoituksen muurit tunnetaan jo suunnitelmasta: portaat eivät saa osua niihin.
   const [cols, rows] = designDims(design), ff = design.floors.find(f => f.type === 'fortress');
@@ -8024,6 +8025,7 @@ function buildMapLocal(opt) {
   conceal(m, opt);
   regroup?.();
   rerollRooms(m, opt);
+  arrangeItems(m, opt);
   addGrates(m, opt);
   stageEncounter(m, opt);
   if (m.inhabitants === 'locals') localRoles(m, opt);
@@ -8145,11 +8147,59 @@ function rerollRooms(m, opt) {
     }
   }
 }
+// ================= Siirretyt kalusteet =================
+// Kalusteet siinä järjestyksessä ja niillä väreillä kuin kartta ne piirtää (ci = värin järjestysnumero)
+function colorOrder(m) { const list = m.furniture ?? []; let fk = 0; for (const q of [...list].sort((a, b) => (b.t === 'rug') - (a.t === 'rug'))) q.ci ??= fk++; return list; }
+// Mahtuuko kaluste: koko ala samaa lattiaa, ei seinässä, portailla, pylvään tai toisen kalusteen päällä. Matto voi olla muiden alla.
+function itemFits(m, f, others) {
+  const C = m.cols, hit = (q, a) => a.x < q.x + q.w - 0.01 && a.x + a.w > q.x + 0.01 && a.y < q.y + q.h - 0.01 && a.y + a.h > q.y + 0.01;
+  if (f.t !== 'rug' && others.some(q => q !== f && q.t !== 'rug' && hit(q, f))) return false;
+  if (m.stairs.some(s => hit(s, f)) || (f.t !== 'rug' && f.t !== 'pews' && (m.pillars ?? []).some(([x, y]) => hit({ x: Math.floor(x), y: Math.floor(y), w: 1, h: 1 }, f)))) return false;
+  const post = new Set((m.pillars ?? []).map(([x, y]) => Math.floor(y) * C + Math.floor(x))); let room;
+  const nx = Math.max(3, Math.ceil(f.w * 3)), ny = Math.max(3, Math.ceil(f.h * 3));
+  for (let b = 0; b < ny; b++) for (let a = 0; a < nx; a++) {
+    const x = f.x + 0.14 + (f.w - 0.28) * a / (nx - 1), y = f.y + 0.14 + (f.h - 0.28) * b / (ny - 1), i = Math.floor(x), j = Math.floor(y), k = j * C + i;
+    if (!inb(m, i, j)) return false; if (post.has(k)) continue;
+    if (!walkable(m.grid[k]) || (m.wet?.[k] && !m.crossings?.some(c => c.cells.some(q => q[0] === i && q[1] === j)))) return false;
+    const r = m.room[k]; if (room === undefined) room = r; else if (r !== room) return false;
+    if (m.classify && m.grid[k] !== CAVE) { const c = m.classify(x, y); if (c === M_MASONRY || c === 0 || c === M_AIR) return false; }
+  }
+  return true;
+}
+function arrangeItems(m, opt) {
+  const e = opt.furnEdits; if (opt.furniture === false || !editsFit(e, m.planSign, opt.seed)) return;
+  const base = colorOrder(m), by = new Map(base.map(f => [itemKey(f), f])), gone = new Set([...e.out, ...e.put.map(f => f.from)]), list = base.filter(f => !gone.has(itemKey(f)));
+  m.beforeMoves = base; m.moves = new Map(e.out.filter(k => by.has(k)).map(k => [k, null]));
+  e.put.forEach((f, n) => {
+    const old = f.from && by.get(f.from); if (f.from && !old) return;   // alkuperäinen on hävinnyt, esim. huone arvottiin uudelleen
+    const now = { ...f, put: n }; if (itemFits(m, now, list)) { list.push(now); if (old) m.moves.set(f.from, now); } else if (old) list.push(old);
+  });
+  // Arkussa tai haudassa oleva aarre kulkee mukana ja katoaa poistetun mukana
+  if (m.hidden?.treasure) m.hidden.treasure = m.hidden.treasure.filter(t => { if (t.where === 'cache') return true;
+    for (const [k, to] of m.moves) { const f = by.get(k); if (f.t !== t.where || t.x < f.x || t.x > f.x + f.w || t.y < f.y || t.y > f.y + f.h) continue; if (!to) return false; t.x = to.x + to.w / 2; t.y = to.y + to.h / 2; const c = Math.floor(t.y) * m.cols + Math.floor(t.x), l = m.room[c] >= 0 ? m.labels.findIndex(q => q.anchor && m.room[q.anchor[1] * m.cols + q.anchor[0]] === m.room[c]) : -1; if (l >= 0) t.label = l; break; }
+    return true; });
+  m.furniture = list;
+}
+// Editorin työkalut: piste ja kalusteet kartan omassa asennossa (satama voi olla käännetty)
+const planOf = m => m.orientOf?.m ?? m;
+function planPoint(m, x, y) {
+  const q = m.orientOf, C = planOf(m).cols, R = planOf(m).rows;
+  return !q ? [x, y] : q.X.side === 'top' ? [C - x, R - y] : q.X.side === 'left' ? [y, R - x] : q.X.side === 'right' ? [C - y, x] : [x, y];
+}
+function itemAt(m, x, y) { const on = colorOrder(planOf(m)).filter(f => x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h); return on.filter(f => f.t !== 'rug').pop() ?? on.pop() ?? null; }
+// Valittu tai raahattava kaluste esikatselun päällä; ok = mahtuuko paikalle
+function drawItemMark(ctx, m, f, P, { ghost = false, ok = true, color = true } = {}) {
+  ctx.save(); if (m.orientOf) ctx.transform(...m.orientOf.X.canvas(P));
+  if (ghost) { ctx.globalAlpha = 0.85; drawFurniture(ctx, { furniture: [f] }, P, color, color); ctx.globalAlpha = 1; }
+  ctx.fillStyle = ok ? 'rgba(214,120,20,0.18)' : 'rgba(200,20,20,0.35)'; ctx.strokeStyle = ok ? 'rgba(200,90,10,0.95)' : 'rgba(190,10,10,0.95)'; ctx.lineWidth = Math.max(2, P * 0.1);
+  ctx.fillRect(f.x * P, f.y * P, f.w * P, f.h * P); ctx.strokeRect(f.x * P, f.y * P, f.w * P, f.h * P); ctx.restore();
+}
+
 const inStairs = (m, k) => { const x = k % m.cols, y = (k / m.cols) | 0; return m.stairs.some(s => x >= s.x - 1 && x <= s.x + s.w && y >= s.y - 1 && y <= s.y + s.h); };
 // Editorin huonevalinta: tila kartan kohdassa (ruutuina näkyvällä kartalla) ja sen korostus
 function roomAtPoint(m, x, y) {
   if (m.area || m.encounter) return null;
-  const q = m.orientOf, M = q?.m ?? m, C = M.cols, R = M.rows, [u, v] = !q ? [x, y] : q.X.side === 'top' ? [C - x, R - y] : q.X.side === 'left' ? [y, R - x] : q.X.side === 'right' ? [C - y, x] : [x, y];
+  const M = planOf(m), C = M.cols, R = M.rows, [u, v] = planPoint(m, x, y);
   const i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= C || j >= R) return null;
   const k = j * C + i; if (M.room[k] >= 0) return roomSpot(M, `r${M.room[k]}`);
   if (M.grid[k] !== CAVE) return null;
@@ -8231,11 +8281,12 @@ function nightLights(m, opt) {
     if (n >= max) break;
     const x = f.x + f.w / 2, y = f.y + f.h / 2, id = m.room[at(x, y)]; if (!TABLES.includes(f.t) || id < 0 || done.has(id)) continue;
     done.add(id); if ((m.lights ?? []).some(l => m.room[at(l.x, l.y)] === id) || dice(id) > (night ? 0.3 : 0.8)) continue;
-    n++; if (!skip?.has(id)) { const [cx, cy] = furnSpot(f); glow.push({ kind: 'candle', x: cx, y: cy }); }
+    const to = m.moves?.has(itemKey(f)) ? m.moves.get(itemKey(f)) : f;   // siirretyn pöydän kynttilä kulkee mukana
+    n++; if (to && !skip?.has(id)) { const [cx, cy] = furnSpot(to); glow.push({ kind: 'candle', x: cx, y: cy }); }
   } };
   if (!underground({ floors: [opt] })) {
-    const re = m.rerolled; candles(re?.base ?? m.furniture ?? [], re?.rooms, () => rng.f());
-    if (re) { for (const id of re.rooms.keys()) done.delete(id); candles(m.furniture.filter(f => re.rooms.has(m.room[at(f.x + f.w / 2, f.y + f.h / 2)])), null, id => makeRng((re.rooms.get(id) ^ 0x6109) >>> 0).f()); }
+    const re = m.rerolled, orig = m.beforeMoves ?? m.furniture ?? []; candles(re?.base ?? orig, re?.rooms, () => rng.f());
+    if (re) { for (const id of re.rooms.keys()) done.delete(id); candles(orig.filter(f => re.rooms.has(m.room[at(f.x + f.w / 2, f.y + f.h / 2)])), null, id => makeRng((re.rooms.get(id) ^ 0x6109) >>> 0).f()); }
   }
   if (glow.length) m.glow = glow;
 }
@@ -9769,6 +9820,7 @@ const FURN_COL = {
 };
 const RUG_COLS = ['#cf7464', '#6d93bd', '#c49656', '#9a78b5', '#5f9a86'], BLANKET_COLS = ['#c46a5e', '#6a8db5', '#87a768', '#cfa555', '#a77fb0'];
 function furnColor(f, k) {
+  if (f.cx !== undefined) f = { t: f.t, x: f.cx, y: f.cy };   // siirretty kaluste säilyttää värinsä
   if (f.t === 'rug') return RUG_COLS[(k * 7 + (f.x | 0) * 3 + (f.y | 0)) % RUG_COLS.length];
   if (f.t === 'bed' || f.t === 'bunk' || f.t === 'pallet' || f.t === 'campsite') return BLANKET_COLS[(k * 5 + (f.x | 0) + (f.y | 0) * 3) % BLANKET_COLS.length];
   if (f.t === 'orepile') return rgb(MINE_TINT ?? [190, 180, 168]);
@@ -10471,5 +10523,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { eventGround, makeRng, makeNoise, lightConfig, ROUGH, roughKind, WEATHERS, weatherOf, dryRects, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { planOf, planPoint, itemAt, itemFits, drawItemMark, eventGround, makeRng, makeNoise, lightConfig, ROUGH, roughKind, WEATHERS, weatherOf, dryRects, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };
