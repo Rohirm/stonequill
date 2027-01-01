@@ -1243,6 +1243,25 @@
       "hex": "Kuusikulmiot",
       "square": "Neliöt"
     },
-    "StatusArea": "Aluekartta {cols} × {rows} ruutua · {places} paikkaa · {roads} tieosuutta · {ms} ms"
+    "StatusArea": "Aluekartta {cols} × {rows} ruutua · {places} paikkaa · {roads} tieosuutta · {ms} ms",
+    "PlaceCreate": "Tee paikan oma kartta",
+    "PlaceView": "Avaa paikan kartta",
+    "PlaceEdit": "Muokkaa Stonequillissa",
+    "PlaceMissing": "Paikkaa ei löydy enää aluekartalta. Avaa aluekartan scene Stonequillissa ja päivitä se.",
+    "PlaceFor": "Kartta paikalle: {name}",
+    "PlaceDetachTip": "Irrota paikasta (luotua sceneä ei linkitetä aluekarttaan)",
+    "RenamePlaces": "Vaihda nimiä",
+    "RenamePlacesTip": "Kirjoita paikoille, joille ja alueille omat nimet.",
+    "RenamePlacesText": "Kirjoita oma nimi haluamiisi kohtiin. Tyhjä kenttä pitää arvotun nimen. Nimet säilyvät niin kauan kuin kartan siemen on sama.",
+    "RenamePlacesOk": "Käytä nimiä",
+    "NameRiver": "Joki",
+    "NameRegion": "Alue tai metsä",
+    "RerollNames": "Arvo nimet",
+    "RerollNamesTip": "Arpoo kaikki nimet uudelleen. Maasto, paikat, paikkojen omat kartat ja itse kirjoittamasi nimet eivät muutu.",
+    "ZoomIn": "Suurenna",
+    "ZoomOut": "Pienennä",
+    "ZoomFit": "Näytä koko kartta",
+    "ZoomTip": "Näytä koko kartta (tai kaksoisnapsauta karttaa). Zoomaa hiiren rullalla ja siirrä karttaa raahaamalla.",
+    "MapSeed": "Kartan siemen"
   }
 }

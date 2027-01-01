@@ -1243,6 +1243,25 @@
       "hex": "Hexes",
       "square": "Squares"
     },
-    "StatusArea": "Area map {cols} × {rows} spaces · {places} places · {roads} road sections · {ms} ms"
+    "StatusArea": "Area map {cols} × {rows} spaces · {places} places · {roads} road sections · {ms} ms",
+    "PlaceCreate": "Make a map of this place",
+    "PlaceView": "Open the map of this place",
+    "PlaceEdit": "Edit in Stonequill",
+    "PlaceMissing": "This place is no longer on the area map. Open the area map scene in Stonequill and update it.",
+    "PlaceFor": "Map for: {name}",
+    "PlaceDetachTip": "Detach from the place (the new scene will not be linked to the area map)",
+    "RenamePlaces": "Change names",
+    "RenamePlacesTip": "Give places, rivers and regions names of your own.",
+    "RenamePlacesText": "Type your own name where you want one. An empty field keeps the random name. The names last as long as the map keeps its seed.",
+    "RenamePlacesOk": "Use names",
+    "NameRiver": "River",
+    "NameRegion": "Region or forest",
+    "RerollNames": "Randomize names",
+    "RerollNamesTip": "Gives everything a new random name. The terrain, the places, their own maps and the names you typed do not change.",
+    "ZoomIn": "Zoom in",
+    "ZoomOut": "Zoom out",
+    "ZoomFit": "Show the whole map",
+    "ZoomTip": "Show the whole map (or double-click the map). Zoom with the mouse wheel and drag to move around.",
+    "MapSeed": "Map seed"
   }
 }

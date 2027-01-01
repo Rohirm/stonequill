@@ -143,3 +143,13 @@ test('turning tokens on in an existing scene removes the inhabitant markers', as
   const w = world(), d = o => design([{ type: 'dungeon', seed: 3, inhabitants: 'orcs' }], { starts: 'npc', ...o }), own = () => w.scene.notes.contents.filter(n => /orc/i.test(n.text ?? '')).length;
   await w.sync(d()); assert.ok(own() > 3); await w.sync(d({ tokens: true })); assert.equal(own(), 0);
 });
+
+test('area map: renaming a place renames its page, and a page with its own scene is never deleted', async () => {
+  const w = world(), d = design([{ type: 'area', seed: 3 }]); await w.sync(d);
+  const key = buildAll(d)[0].m.area.places[0].key, page = w.pages().find(p => p.flags.stonequill.place === key), id = page.id; assert.match(page.name, new RegExp(`^${key} – `));
+  page.flags.stonequill.placeScene = 'X';
+  await w.sync(design([{ type: 'area', seed: 3, renames: { seed: 3, names: { [key]: 'Oma Nimi' } } }]));
+  assert.match(w.pages().find(p => p.id === id).name, /^Oma Nimi – /);
+  await w.sync(design([{ type: 'area', seed: 44 }]));
+  assert.ok(w.pages().find(p => p.id === id), 'the linked page is kept');
+});

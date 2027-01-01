@@ -48,7 +48,9 @@ function checkDesign(raw) {
   if (!Object.hasOwn(SIZES, d.size) || !Object.hasOwn(SCALES, d.scale)) throw new Error('bad size');
   d.floors = raw.floors.map(f => {
     const o = scalars(f); if (!TYPES.includes(o.type)) throw new Error('bad type');
-    return { ...o, seed: seed(o.seed), density: range(o.density, 0, 5, 3), loops: range(o.loops, 0, 1, 0.4) };
+    // Aluekartan vaihdetut nimet: { seed, names: { arvottu nimi: oma nimi } }
+    const own = o.type === 'area' && plainObject(f.renames) && plainObject(f.renames.names) ? { renames: { seed: seed(f.renames.seed), names: Object.fromEntries(Object.entries(f.renames.names).filter(([k, v]) => /^[A-Za-z]{1,30}$/.test(k) && typeof v === 'string').slice(0, 400).map(([k, v]) => [k, v.slice(0, 40)])) } } : {};
+    return { ...o, ...own, seed: seed(o.seed), density: range(o.density, 0, 5, 3), loops: range(o.loops, 0, 1, 0.4) };
   });
   d.stairSeed = seed(d.stairSeed); d.stairsPerLink = Math.round(range(d.stairsPerLink, 1, 3, 1)); d.floorHeight = range(d.floorHeight, 1, 1000, 10);
   d.direction = d.direction === 'up' ? 'up' : 'down';

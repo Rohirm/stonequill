@@ -7338,7 +7338,7 @@ function genArea(opt) {
   const roll = (key, list, n) => list.includes(opt[key]) ? opt[key] : makeRng((opt.seed ^ (0x6a09e667 + n * 0x1f35)) >>> 0).pick(list), amount = (key, n) => AREA_AMOUNTS[roll(key, Object.keys(AREA_AMOUNTS), n)];
   m.grid.fill(OUT);
   const T = m.area = areaTerrain({ seed: opt.seed, w: cols * AREA_K, h: rows * AREA_K, coast: roll('areaCoast', AREA_COASTS, 1), river: roll('areaRiver', AREA_RIVERS, 2) === 'river', mountains: amount('areaMountains', 3), hills: amount('areaHills', 4),
-    forest: amount('areaForest', 5), marsh: amount('areaMarsh', 6), settle: amount('areaSettle', 7), names: AREA_NAMES.includes(opt.areaNames) ? opt.areaNames : 'main', title: opt.title, cell, unit });
+    forest: amount('areaForest', 5), marsh: amount('areaMarsh', 6), settle: amount('areaSettle', 7), names: AREA_NAMES.includes(opt.areaNames) ? opt.areaNames : 'main', title: opt.title, cell, unit, nameSeed: opt.nameSeed || 0, renames: opt.renames?.seed === opt.seed ? opt.renames.names : null });   // vaihdetut nimet koskevat vain sitä siementä, jolle ne annettiin
   m.labels = T.places.map(p => ({ text: p.name, kind: `area_${p.kind}`, x: p.x / AREA_K, y: p.y / AREA_K, place: p }));
   return m;
 }
@@ -9290,7 +9290,7 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
   const name = design.title || N.sceneDefault(design.floors[0].seed);
   const levels = floors.map((f, i) => {
     const bottom = levelOf(design, i) * h;
-    return { _id: ids[i], name: f.opt.floorName || name, sort: i, elevation: { bottom, top: bottom + h },
+    return { _id: ids[i], name: (!area && f.opt.floorName) || name, sort: i, elevation: { bottom, top: bottom + h },
       background: { src: f.src, color: '#ffffff' } };
   });
   // Katot (kylä): seinät estävät liikkumisen ja valon mutta eivät näkyvyyttä; katto peittää sisätilat.

@@ -34,3 +34,11 @@ test('English and Finnish have the same translation keys', () => {
   const load = l => keys(JSON.parse(readFileSync(new URL(`../lang/${l}.json`, import.meta.url), 'utf8')));
   assert.deepEqual(load('fi'), load('en'));
 });
+
+test('no form field hides a property of the window element', async () => {
+  // The window is a <form>: a field called "style" would replace form.style, and Foundry could no longer move or resize the window.
+  const { readFileSync } = await import('node:fs'), html = readFileSync(new URL('../templates/stonequill.hbs', import.meta.url), 'utf8');
+  const taken = new Set('style title id name hidden dir lang action method target elements length attributes children parentElement parentNode ownerDocument classList className dataset tabIndex offsetWidth offsetHeight clientWidth clientHeight scrollTop scrollLeft innerHTML innerText textContent isConnected closest matches remove append prepend before after animate focus blur click submit reset contains autocomplete noValidate enctype rel slot part role draggable translate nonce popover inert'.split(' '));
+  const names = [...html.matchAll(/\s(?:name|id)="([^"{]+)"/g)].map(m => m[1]); assert.ok(names.length > 20);
+  assert.deepEqual(names.filter(n => taken.has(n)), []);
+});

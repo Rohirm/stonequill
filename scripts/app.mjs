@@ -3,6 +3,7 @@
 import { drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
+import { placeTraits, findPlace } from './places.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
 
 const MODULE_ID = 'stonequill';
@@ -48,6 +49,8 @@ const canBattle = (d, i) => d.floors[i].type === 'tower' && (d.floors.length ===
 // Portaiden ylös/alas-sanat käyttäjän kielellä ennen piirtoa
 const stairWords = () => setStairWords({ up: t('StairsUp'), down: t('StairsDown'), legend: Object.fromEntries(['T', 'I', 'MH', 'SP', 'WH', 'HM', 'N', 'BS', 'MI', 'H', 'SH'].map(c => [c, t('LegendName.' + c)])) });
 const EXPORT_P = [[50, '50'], [70, '70'], [100, 'ExportDefault']];
+// Esikatselun tarkkuus: enintään 16 Mpx, jotta zoomaus pysyy sujuvana
+const previewP = (m, want) => Math.max(10, Math.floor(Math.min(want, 100, Math.sqrt(16e6 / (m.cols * m.rows)))));
 const MAX_SIDE = 8192, MAX_AREA = 70e6;
 const DIRECTIONS = keyed('DirectionChoice', ['down', 'up']);
 const STAIRS = [[1, '1'], [2, '2'], [3, '3']];
@@ -184,6 +187,16 @@ function defaultStack(type) {
   return { floors: d.floors, current: d.current, direction: d.direction, main: mainIndex(d) };
 }
 
+// Aluekartan paikan oma kartta: tyylin asetukset nykyisestä suunnitelmasta, sisältö paikasta
+const PLACE_PREFS = ['style', 'doorStyle', 'colors', 'scale', 'letters', 'numbers', 'frame', 'grid', 'showWalls', 'exportP', 'lights', 'lightsOn', 'tokens', 'roofs', 'treeWalls', 'notes', 'descriptions', 'furniture', 'floorTex', 'starts', 'traps', 'locks', 'treasure', 'time', 'season', 'floorHeight'];
+function placeDesign(T, p, prefs = {}) {
+  const q = placeTraits(T, p), d = { ...DEFAULT_DESIGN(), ...Object.fromEntries(PLACE_PREFS.filter(k => prefs[k] !== undefined).map(k => [k, prefs[k]])), ...defaultStack(q.type) };
+  Object.assign(d, { title: p.name, size: q.size, terrain: q.terrain, condition: q.condition, stairSeed: q.seed('stairs') });
+  d.floors.forEach((f, i) => { f.seed = q.seed(i); if (q.folk) f.inhabitants = q.folk; });
+  Object.assign(d.floors[mainIndex(d)], q.fields);
+  return d;
+}
+
 export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: 'stonequill-app',
@@ -206,6 +219,12 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       tokenLibrary: StonequillApp.#onTokenLibrary,
       copyCode: StonequillApp.#onCopyCode,
       openCode: StonequillApp.#onOpenCode,
+      renamePlaces: StonequillApp.#onRenamePlaces,
+      rerollNames: StonequillApp.#onRerollNames,
+      zoomIn: StonequillApp.#onZoomIn,
+      zoomOut: StonequillApp.#onZoomOut,
+      zoomFit: StonequillApp.#onZoomFit,
+      detachPlace: StonequillApp.#onDetachPlace,
     },
   };
 
@@ -219,6 +238,22 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     return this.#instance.render({ force: true });
   }
 
+  // Aluekartan scene, johon journalsivu kuuluu, tai null
+  static areaSceneOf(page) {
+    const sc = game.scenes.get(page?.parent?.flags?.[MODULE_ID]?.scene), fl = page?.flags?.[MODULE_ID];
+    return sc?.flags?.[MODULE_ID]?.design?.floors?.[0]?.type === 'area' && fl && !fl.overview && fl.auto !== undefined ? sc : null;
+  }
+  // Paikan kartta editoriin. Luotu scene linkitetään journalsivuun.
+  static openPlace(page) {
+    const sc = this.areaSceneOf(page); if (!sc) return;
+    const ad = loadDesign(foundry.utils.deepClone(sc.flags[MODULE_ID].design)), T = buildMap(floorOptions(ad, 0)).area, p = findPlace(T, { key: page.flags[MODULE_ID].place, name: page.name });
+    if (!p) return ui.notifications.warn(t('PlaceMissing'));
+    this.#instance ??= new StonequillApp();
+    const app = this.#instance; app.#design = placeDesign(T, p, app.#design); app.#target = null; app.#place = { page: page.uuid, name: p.name };
+    app.#save(); return app.render({ force: true });
+  }
+
+  #place = null;                                        // aluekartan paikka, jolle karttaa tehdään: { page, name }
   #design;
   #target = null;                                       // muokattavan scenen tunnus
 
@@ -227,7 +262,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!fl?.design) return ui.notifications.warn(t('NotStonequill'));
     this.#design = loadDesign(foundry.utils.deepClone(fl.design));
     if (fl.gridPx) this.#design.exportP = fl.gridPx;
-    this.#target = scene.id;
+    this.#target = scene.id; this.#place = null;
   }
   #timer = 0;
 
@@ -275,7 +310,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       loopsPct: Math.round(f.loops * 100), showRoofs: d.floors.some(x => ['inn', 'village', 'camp', 'harbor', 'city', 'mansion', 'castle'].includes(x.type)), roofs: d.roofs ?? true, treeWalls: d.treeWalls ?? true, showTrees: d.floors.some(x => ['inn', 'village', 'camp', 'harbor', 'city', 'mansion', 'castle', 'barrow', 'encounter'].includes(x.type)), notes: d.notes ?? true, descriptions: d.descriptions ?? true, furniture: d.furniture ?? true, colorModes: choices(COLOR_MODES, colorModeOf(d)), letters: d.letters ?? true, floorTex: d.floorTex ?? true,
       heightUnit: t(d.scale.endsWith('m') ? 'UnitMeters' : 'UnitFeet'),
       folderHint: t('FolderHint', { folder: foundry.utils.escapeHTML(this.#folder()) }),
-      target: game.scenes.get(this.#target)?.name ?? null,
+      target: game.scenes.get(this.#target)?.name ?? null, place: this.#place?.name ?? null,
     };
   }
 
@@ -298,7 +333,79 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   _onRender(context, options) {
     super._onRender?.(context, options);
+    this.#bindView();
     this.#drawPreview();
+  }
+
+  _onClose(options) { super._onClose?.(options); this.#resize?.disconnect(); clearTimeout(this.#sharpTimer); }
+
+  // ---------- Esikatselun zoomaus ja panorointi ----------
+  // z = suurennos (1 = koko kartta näkyvissä), x/y = näkymän keskikohta kartan osuutena. Säilyy, kun ikkuna piirretään uudelleen.
+  #view = { z: 1, x: 0.5, y: 0.5 };
+  #shown = null;                                        // esikatselussa oleva kartta: { m, opt, P }
+  #sharpTimer = 0;
+  #resize = null;
+
+  #bindView() {
+    const wrap = this.element.querySelector('.sq-canvas-wrap'), cv = wrap?.querySelector('canvas.sq-preview'); if (!cv) return;
+    this.#resize?.disconnect(); this.#resize = new ResizeObserver(() => this.#layoutView()); this.#resize.observe(wrap);
+    wrap.addEventListener('wheel', ev => { ev.preventDefault(); this.#zoomBy(Math.exp(-Math.max(-240, Math.min(240, ev.deltaMode ? ev.deltaY * 40 : ev.deltaY)) * 0.0018), ev.clientX, ev.clientY); }, { passive: false });
+    wrap.addEventListener('dblclick', () => this.#fitView());
+    wrap.addEventListener('contextmenu', ev => ev.preventDefault());
+    wrap.addEventListener('pointerdown', ev => {
+      if (this.#view.z <= 1) return; ev.preventDefault(); wrap.setPointerCapture(ev.pointerId); wrap.classList.add('dragging');
+      let px = ev.clientX, py = ev.clientY; const r = () => cv.getBoundingClientRect();
+      const move = e => { const q = r(); this.#view.x -= (e.clientX - px) / q.width; this.#view.y -= (e.clientY - py) / q.height; px = e.clientX; py = e.clientY; this.#layoutView(); };
+      const end = () => { wrap.classList.remove('dragging'); wrap.removeEventListener('pointermove', move); };
+      wrap.addEventListener('pointermove', move); wrap.addEventListener('pointerup', end, { once: true }); wrap.addEventListener('pointercancel', end, { once: true });
+    });
+  }
+
+  // Montako näytön pikseliä ruutu saa, kun koko kartta näkyy (ohuet viivat piirretään suoraan oikeaan kokoon)
+  #fitP(m) { const w = this.element.querySelector('.sq-canvas-wrap'); return Math.min((w.clientWidth - 24) / m.cols, (w.clientHeight - 24) / m.rows) * (window.devicePixelRatio || 1) || 24; }
+
+  // Asettaa kuvan koon ja paikan; kartta ei karkaa näkyvistä
+  #layoutView() {
+    const wrap = this.element?.querySelector('.sq-canvas-wrap'), cv = wrap?.querySelector('canvas.sq-preview'); if (!cv || !wrap.clientWidth || !cv.width) return;
+    const v = this.#view, W = wrap.clientWidth, H = wrap.clientHeight, s = Math.min((W - 24) / cv.width, (H - 24) / cv.height) * v.z, w = cv.width * s, h = cv.height * s;
+    const keep = (c, size, room) => size <= room ? 0.5 : Math.min(1 - (room / 2 - 12) / size, Math.max((room / 2 - 12) / size, c));
+    v.x = keep(v.x, w, W); v.y = keep(v.y, h, H);
+    Object.assign(cv.style, { width: `${w}px`, height: `${h}px`, left: `${W / 2 - v.x * w}px`, top: `${H / 2 - v.y * h}px` });
+    wrap.classList.toggle('zoomed', v.z > 1);
+    const pct = this.element.querySelector('.sq-zoom-pct'); if (pct) pct.textContent = `${Math.round(v.z * 100)} %`;
+  }
+
+  // Suurentaa niin, että osoittimen alla oleva kohta pysyy paikallaan (ilman osoitinta näkymän keskikohta)
+  #zoomBy(k, cx, cy) {
+    const wrap = this.element.querySelector('.sq-canvas-wrap'), cv = wrap.querySelector('canvas.sq-preview'), v = this.#view, b = wrap.getBoundingClientRect(), a = cv.getBoundingClientRect(), z = Math.min(8, Math.max(1, v.z * k));
+    if (z === v.z || !a.width) return; const g = z / v.z, dx = (cx ?? b.left + b.width / 2) - b.left - b.width / 2, dy = (cy ?? b.top + b.height / 2) - b.top - b.height / 2;
+    v.x += dx / a.width * (1 - 1 / g); v.y += dy / a.height * (1 - 1 / g); v.z = z;
+    this.#layoutView(); this.#sharpen();
+  }
+  #fitView() { this.#view = { z: 1, x: 0.5, y: 0.5 }; this.#layoutView(); }
+  static #onZoomIn() { this.#zoomBy(1.5); }
+  static #onZoomOut() { this.#zoomBy(1 / 1.5); }
+  static #onZoomFit() { this.#fitView(); }
+
+  // Suurennettu kartta piirretään hetken päästä tarkempana, kun zoomaus on pysähtynyt
+  #sharpen() {
+    clearTimeout(this.#sharpTimer);
+    this.#sharpTimer = setTimeout(() => {
+      const q = this.#shown, cv = this.element?.querySelector('canvas.sq-preview'); if (!q || !cv) return;
+      const want = previewP(q.m, cv.getBoundingClientRect().width * (window.devicePixelRatio || 1) / q.m.cols); if (want <= q.P * 1.2) return;
+      try { this.#paint(q.m, q.opt, want); } catch (err) { console.warn('Stonequill: tarkempi esikatselu ei onnistunut', err); }
+    }, 350);
+  }
+
+  // Piirtää kartan esikatseluun tarkkuudella P ja palauttaa seinien määrän
+  #paint(m, opt, P) {
+    const view = this.element.querySelector('canvas.sq-preview'); stairWords(); const cv = render(m, opt, P);
+    view.width = cv.width; view.height = cv.height;
+    const ctx = view.getContext('2d'); ctx.drawImage(cv, 0, 0);
+    this.#shown = { m, opt, P }; this.#layoutView();
+    if (m.area) { drawAreaGrid(ctx, cv.width, cv.height, P, opt.areaGrid); return 0; }   // esikatselussa näkyy Foundryn ruudukko
+    const walls = opt.showWalls ? drawFoundryOverlay(ctx, m, opt, P).filter(w => w.type === 'wall').length : 0;
+    drawHidden(ctx, m, P, t('Desc.trapCode')); return walls;
   }
 
   #folder() {
@@ -367,7 +474,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     f.loops = num('f-loops', f.loops * 100) / 100;
     f.seed = Math.max(0, Math.floor(num('f-seed', f.seed) || 0));
     Object.assign(d, {
-      style: str('style', d.style), doorStyle: str('doorStyle', d.doorStyle ?? 'swing'), condition: str('condition', d.condition ?? 'intact'), size: str('size', d.size), scale: str('scale', d.scale), title: str('title', d.title).trim(),
+      style: str('mapStyle', d.style), doorStyle: str('doorStyle', d.doorStyle ?? 'swing'), condition: str('condition', d.condition ?? 'intact'), size: str('size', d.size), scale: str('scale', d.scale), title: str('mapTitle', d.title).trim(),
       numbers: bool('numbers', d.numbers), frame: bool('frame', d.frame), grid: bool('grid', d.grid),
       showWalls: bool('showWalls', d.showWalls), time: str('time', timeOf(d)), season: str('season', seasonChoice(d)), terrain: str('terrain', terrainChoice(d)), exportP: num('exportP', d.exportP),
       lights: bool('lights', d.lights), lightsOn: bool('lightsOn', d.lightsOn),
@@ -410,17 +517,13 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const status = this.element.querySelector('.sq-status');
     try {
       const d = this.#design, opt = floorOptions(d, d.current), t0 = performance.now(), m = buildMap(opt);
-      const P = Math.max(10, Math.min(24, Math.floor(1300 / m.cols)));
-      stairWords(); const cv = render(m, opt, P);
-      view.width = cv.width; view.height = cv.height;
-      const ctx = view.getContext('2d'); ctx.drawImage(cv, 0, 0);
+      const walls = this.#paint(m, opt, m.area ? previewP(m, this.#fitP(m) * 1.3) : Math.max(10, Math.min(24, Math.floor(1300 / m.cols))));
+      if (this.#view.z > 1) this.#sharpen();
       if (m.area) {
-        drawAreaGrid(ctx, cv.width, cv.height, P, opt.areaGrid);   // esikatselussa näkyy Foundryn ruudukko
         status.textContent = t('StatusArea', { cols: m.cols, rows: m.rows, places: m.area.places.length, roads: m.area.roads.length, ms: Math.round(performance.now() - t0) }); return;
       }
       let extra = '';
-      if (opt.showWalls) extra = t('StatusWalls', { n: drawFoundryOverlay(ctx, m, opt, P).filter(w => w.type === 'wall').length });
-      drawHidden(ctx, m, P, t('Desc.trapCode'));
+      if (opt.showWalls) extra = t('StatusWalls', { n: walls });
       const doors = m.doors.filter(x => x.type !== 'open').length;
       const floorInfo = d.floors.length > 1 ? t('StatusFloor', { name: opt.floorName, i: d.current + 1, n: d.floors.length, stairs: opt.anchors.length }) : '';
       if (opt.lights !== false && m.lights.length) extra += t('StatusLights', { n: m.lights.length });
@@ -499,9 +602,29 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       return ui.notifications.error(t('CodeInvalid'));
     }
     const { exportP, showWalls } = this.#design;
-    this.#design = { ...d, exportP, showWalls };
+    this.#design = { ...d, exportP, showWalls }; this.#place = null;
     if (generation !== MAP_GENERATION) ui.notifications.warn(t('CodeOtherVersion'));
     this.#save(); this.render();
+  }
+
+  static #onDetachPlace() { this.#place = null; this.render(); }
+
+  // Nimien noppa: vain nimet vaihtuvat; maasto, paikat ja itse kirjoitetut nimet säilyvät
+  static async #onRerollNames() { this.#readForm(); this.#floor.nameSeed = Math.max(1, randomSeed()); this.#save(); this.#drawPreview(); }
+
+  // Aluekartan nimet omiksi: tyhjä kenttä palauttaa arvotun nimen
+  static async #onRenamePlaces() {
+    const d = this.#readForm(), f = this.#floor, T = buildMap(floorOptions(d, d.current)).area; if (!T) return;
+    const esc = foundry.utils.escapeHTML, shown = new Set(T.texts.map(q => q.text)), isPlace = q => !['river', 'region'].includes(q.kind);
+    const kind = q => isPlace(q) ? t(`RoomKind.area_${q.kind}`) : t(q.kind === 'river' ? 'NameRiver' : 'NameRegion');
+    const rows = T.names.filter(q => isPlace(q) || shown.has(q.name)).sort((a, b) => isPlace(a) - isPlace(b)).map(q => `<div class="form-group"><label>${esc(q.base)} (${esc(kind(q).toLowerCase())})</label><input type="text" name="${q.key}" maxlength="40" placeholder="${esc(q.base)}" value="${q.name === q.base ? '' : esc(q.name)}"></div>`);
+    const names = await foundry.applications.api.DialogV2.prompt({
+      window: { title: t('RenamePlaces') }, position: { width: 480 }, rejectClose: false,
+      content: `<p>${t('RenamePlacesText')}</p><div style="max-height:55vh;overflow-y:auto;padding-right:8px">${rows.join('')}</div>`,
+      ok: { label: t('RenamePlacesOk'), callback: (event, button) => Object.fromEntries([...button.form.querySelectorAll('input[type="text"]')].map(i => [i.name, i.value.trim()]).filter(([, v]) => v)) },
+    });
+    if (!names) return;
+    f.renames = { seed: f.seed, names }; this.#save(); this.#drawPreview();
   }
 
   static async #onSelectFloor(event, target) {
@@ -544,8 +667,9 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     try {
       const floors = await this.#buildFloors(d, P, target);
       target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('CreatingScene')}`;
-      const data = sceneData(floors, d, P);
+      const data = sceneData(floors, d, P), place = this.#place; if (place) data.flags[MODULE_ID].place = place.page;
       const scene = await Scene.create(data);
+      if (place) { this.#place = null; await linkPlace(place.page, scene); }
       if (d.notes !== false) await syncRoomNotes(scene, data, floors, P, d);
       await this.#addTokens(scene, data, floors, d, P, target);
       try { const t = await scene.createThumbnail(); if (t?.thumb) await scene.update({ thumb: t.thumb }); } catch (e) { console.warn('Stonequill: pikkukuvaa ei voitu luoda', e); }
@@ -648,6 +772,11 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 }
 
+// Paikan journalsivu muistaa oman scenensä. Poistettu sivu ei saa kaataa scenen luontia.
+export async function linkPlace(uuid, scene) {
+  try { const page = await fromUuid(uuid); if (page) await page.setFlag(MODULE_ID, 'placeScene', scene.id); } catch (e) { console.warn('Stonequill: paikan sivua ei voitu linkittää', e); }
+}
+
 // Luo kansiopolun osa kerrallaan, jos sitä ei vielä ole.
 // Huoneiden muistiinpanot: journal, jossa on sivu jokaiselle huonenumerolle, ja karttamerkinnät numeroiden viereen.
 // Journalin oletusoikeus on "ei mitään", joten merkinnät ja sivut näkyvät vain pelinjohtajalle.
@@ -656,7 +785,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
 // Sivulla on valmis kuvaus (tallessa myös sivun flagissa "auto"), viiva ja pelinjohtajan omat tekstit. Kuvaus uusitaan
 // päivityksessä vain, jos sitä ei ole muokattu; viivan alla oleva teksti säilyy aina.
 const autoOf = p => p.flags?.[MODULE_ID]?.auto ?? '';
-const hasText = p => ownText(p.text?.content ?? '', autoOf(p)) !== '';
+const hasText = p => ownText(p.text?.content ?? '', autoOf(p)) !== '' || !!p.flags?.[MODULE_ID]?.placeScene;   // paikan oma scene on säilyttämisen arvoinen
 const MARK_ICONS = { trap: 'trap', treasure: 'chest', party: 'wingfoot', leader: 'sword', guard: 'shield', folk: 'mystery-man', beasts: 'pawprint', undead: 'skull', prisoner: 'padlock' };
 export async function syncRoomNotes(scene, data, floors, P, design) {
   const multi = floors.length > 1, off = 0.42 * P, specs = [], overviews = [], marks = [];
@@ -671,13 +800,13 @@ export async function syncRoomNotes(scene, data, floors, P, design) {
       // Huonetyyppi sivun nimeen: "12 – Varasto"
       const nm = l.kind ? t('RoomTitle', { n: l.text, kind: t(`RoomKind.${l.kind}`) }) : l.text;
       specs.push({
-      i, level: L._id, base: multi ? `${floorName} ${l.text}` : l.text, auto: full ? desc.rooms[k] : '', elevation: L.elevation?.bottom ?? 0, name: multi ? `${floorName} ${nm}` : nm,
+      i, level: L._id, place: l.place?.key, base: multi ? `${floorName} ${l.text}` : l.text, auto: full ? desc.rooms[k] : '', elevation: L.elevation?.bottom ?? 0, name: multi ? `${floorName} ${nm}` : nm,
       x: Math.round(l.x * P + off), y: Math.round(l.y * P - off),   // kuvake numeron oikealle yläpuolelle
       });
     });
   });
   // Sama huone: sama paikka ja numero. Huonetyyppi nimen perässä saa vaihtua (asukkaat).
-  const sameRoom = (n, s) => { const nm = n.flags[MODULE_ID].room; return n.x === s.x && n.y === s.y && (nm === s.base || nm.startsWith(`${s.base} – `)); };
+  const sameRoom = (n, s) => { const nm = n.flags[MODULE_ID].room; return n.x === s.x && n.y === s.y && ((s.place && (n.flags[MODULE_ID].place ?? s.place) === s.place) || nm === s.base || nm.startsWith(`${s.base} – `)); };
   let entry = game.journal.get(scene.getFlag(MODULE_ID, 'journal'));
   const oldNotes = scene.notes.filter(n => n.flags?.[MODULE_ID]?.room !== undefined);
   const keep = new Set();
@@ -694,13 +823,13 @@ export async function syncRoomNotes(scene, data, floors, P, design) {
     // Kuvaus vaihtuu sivulla, jota ei poisteta (sama huone tai kerroksen yleiskuva)
     const refresh = (p, s) => {
       const content = refreshContent(p.text?.content ?? '', autoOf(p), s.auto);
-      if (content !== null && (s.auto !== autoOf(p) || s.name !== p.name)) upd.push({ _id: p.id, name: s.name, text: { content }, flags: { [MODULE_ID]: { auto: s.auto } } });
+      if (content !== null && (s.auto !== autoOf(p) || s.name !== p.name)) upd.push({ _id: p.id, name: s.name, text: { content }, flags: { [MODULE_ID]: { auto: s.auto, ...(s.place ? { place: s.place } : {}) } } });
     };
     for (const n of oldNotes) {
       if (!n.levels.some(id => keep.has(id))) continue;
       const s = specs.find(q => n.levels.has(q.level) && sameRoom(n, q)), p = entry.pages.get(n.pageId); if (!s || !p) continue;
       const was = n.flags[MODULE_ID].room;
-      if (was !== s.name) { moved.push({ _id: n.id, flags: { [MODULE_ID]: { room: s.name } } }); }
+      if (was !== s.name) { moved.push({ _id: n.id, flags: { [MODULE_ID]: { room: s.name, ...(s.place ? { place: s.place } : {}) } } }); }
       const name = p.name === was ? s.name : p.name, n0 = upd.length;
       if (s.auto) refresh(p, { ...s, name });
       if (upd.length === n0 && name !== p.name) upd.push({ _id: p.id, name });
@@ -742,7 +871,7 @@ export async function syncRoomNotes(scene, data, floors, P, design) {
   const sort0 = entry ? Math.max(0, ...entry.pages.map(p => p.sort)) : 0;
   const pages = fresh.map((s, k) => ({ name: s.name, type: 'text', sort: sort0 + (k + 1) * 100,
     title: { show: true, level: 2 }, text: { content: pageContent(s.auto), format: 1 },
-    flags: { [MODULE_ID]: { auto: s.auto, ...(s.overview ? { overview: s.level } : {}) } } }));
+    flags: { [MODULE_ID]: { auto: s.auto, ...(s.overview ? { overview: s.level } : {}), ...(s.place ? { place: s.place } : {}) } } }));
   let made;
   if (entry) made = await entry.createEmbeddedDocuments('JournalEntryPage', pages);
   else {
@@ -756,7 +885,7 @@ export async function syncRoomNotes(scene, data, floors, P, design) {
   if (pins.length) await scene.createEmbeddedDocuments('Note', pins.map(s => ({
     entryId: entry.id, pageId: s.page, x: s.x, y: s.y, elevation: s.elevation, levels: [s.level],
     texture: { src: 'icons/svg/book.svg' }, iconSize: Math.max(32, Math.round(P * 0.36)),
-    text: '', fontSize: 24, flags: { [MODULE_ID]: { room: s.name } },
+    text: '', fontSize: 24, flags: { [MODULE_ID]: { room: s.name, ...(s.place ? { place: s.place } : {}) } },
   })));
   return { renamed, kept: keep.size };
 }

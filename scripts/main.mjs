@@ -36,6 +36,18 @@ Hooks.on('getSceneContextOptions', (app, options) => {
   });
 });
 
+// Aluekartan paikan journalsivu: painike, joka avaa paikan oman kartan (vain pelinjohtajalle, vain katselutilassa).
+Hooks.on('renderJournalEntryPageSheet', (app, element) => {
+  if (!game.user.isGM || !app.isView) return;
+  const page = app.document; element.querySelector('.stonequill-place')?.remove();
+  if (!StonequillApp.areaSceneOf(page)) return;
+  const scene = game.scenes.get(page.flags[MODULE_ID].placeScene), box = document.createElement('div'); box.className = 'stonequill-place';
+  const add = (icon, label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `<i class="fa-solid ${icon}" inert></i> ${game.i18n.localize(`STONEQUILL.${label}`)}`; b.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); fn(); }); box.append(b); };
+  if (scene) { add('fa-map', 'PlaceView', () => scene.view()); add('fa-pen-to-square', 'PlaceEdit', () => StonequillApp.open(scene)); }
+  else add('fa-feather-pointed', 'PlaceCreate', () => StonequillApp.openPlace(page));
+  const head = element.querySelector('.journal-page-header'); if (head) head.after(box); else element.prepend(box);
+});
+
 // Nappi Scenes-välilehden yläreunaan (vain pelinjohtajalle).
 Hooks.on('renderSceneDirectory', (app, html) => {
   if (!game.user.isGM) return;

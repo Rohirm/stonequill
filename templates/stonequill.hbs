@@ -1,24 +1,28 @@
 <div class="sq-body">
   <aside class="sq-controls">
     <div class="sq-floors">
-      <div class="sq-floors-head">{{localize "STONEQUILL.FloorsHead" n=d.floors.length max=maxFloors}}
+      <div class="sq-floors-head">{{#if isArea}}{{localize "STONEQUILL.Type.area"}}{{else}}{{localize "STONEQUILL.FloorsHead" n=d.floors.length max=maxFloors}}{{/if}}
         <a class="sq-reset" data-action="resetDefaults" data-tooltip="{{localize 'STONEQUILL.ResetDefaultsTip'}}"><i class="fa-solid fa-rotate-left"></i> {{localize "STONEQUILL.ResetDefaults"}}</a></div>
       <div class="sq-floors-head sq-code">
         <a class="sq-reset" data-action="copyCode" data-tooltip="{{localize 'STONEQUILL.CopyCodeTip'}}"><i class="fa-solid fa-copy"></i> {{localize "STONEQUILL.CopyCode"}}</a>
         <a class="sq-reset" data-action="openCode" data-tooltip="{{localize 'STONEQUILL.OpenCodeTip'}}"><i class="fa-solid fa-paste"></i> {{localize "STONEQUILL.OpenCode"}}</a></div>
+      {{#unless isArea}}
       <div class="sq-floor-tabs">
         <button type="button" class="sq-floor-add" data-action="addFloor" data-where="up" {{#unless canAddUp}}disabled{{/unless}} data-tooltip="{{localize 'STONEQUILL.AddFloorUpTip'}}"><i class="fa-solid fa-plus"></i> <i class="fa-solid fa-arrow-up"></i> {{localize "STONEQUILL.AddFloorUp"}}</button>
         {{#each floorTabs}}<button type="button" class="sq-floor-tab {{#if active}}active{{/if}} {{#if main}}main{{/if}}" data-action="selectFloor" data-index="{{index}}" {{#if main}}data-tooltip="{{localize 'STONEQUILL.MainFloorTip'}}"{{/if}}><span class="sq-lv">{{lvText}}</span>{{#if main}}<i class="fa-solid fa-star"></i>{{/if}} <span class="sq-floor-name" data-index="{{index}}">{{name}}</span></button>{{/each}}
         <button type="button" class="sq-floor-add" data-action="addFloor" data-where="down" {{#unless canAddDown}}disabled{{/unless}} data-tooltip="{{localize 'STONEQUILL.AddFloorDownTip'}}"><i class="fa-solid fa-plus"></i> <i class="fa-solid fa-arrow-down"></i> {{localize "STONEQUILL.AddFloorDown"}}</button>
       </div>
+      {{/unless}}
     </div>
 
     <fieldset class="sq-fieldset">
-      <legend class="sq-floor-legend">{{f.name}}</legend>
+      <legend class="{{#unless isArea}}sq-floor-legend{{/unless}}">{{#if isArea}}{{localize "STONEQUILL.Type.area"}}{{else}}{{f.name}}{{/if}}</legend>
+      {{#unless isArea}}
       <div class="form-group stacked">
         <label>{{localize "STONEQUILL.FloorName"}}</label>
         <input type="text" name="f-name" value="{{f.name}}">
       </div>
+      {{/unless}}
       <div class="form-group stacked">
         <label>{{#if isMainFloor}}{{localize "STONEQUILL.MapType"}}{{else}}{{localize "STONEQUILL.FloorType"}}{{/if}}</label>
         <select name="f-type">
@@ -45,6 +49,8 @@
         <select name="{{name}}">{{#each list}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
       </div>
       {{/each}}
+      {{#if isArea}}<a class="sq-reset" data-action="renamePlaces" data-tooltip="{{localize 'STONEQUILL.RenamePlacesTip'}}"><i class="fa-solid fa-signature"></i> {{localize "STONEQUILL.RenamePlaces"}}</a>
+      <a class="sq-reset" data-action="rerollNames" data-tooltip="{{localize 'STONEQUILL.RerollNamesTip'}}"><i class="fa-solid fa-dice"></i> {{localize "STONEQUILL.RerollNames"}}</a>{{/if}}
       {{#if isEncounter}}
       <fieldset class="sq-enc"><legend data-tooltip="{{localize 'STONEQUILL.EncounterTip'}}">{{localize "STONEQUILL.EncounterHead"}}</legend>
         <label class="sq-check"><input type="checkbox" name="f-encForest" {{checked encForest}}> {{localize "STONEQUILL.EncForest"}}</label>
@@ -249,7 +255,7 @@
         </select>
       </div>
       <div class="form-group stacked">
-        <label>{{localize "STONEQUILL.Seed"}}</label>
+        <label>{{#if isArea}}{{localize "STONEQUILL.MapSeed"}}{{else}}{{localize "STONEQUILL.Seed"}}{{/if}}</label>
         <div class="sq-row">
           <input type="number" name="f-seed" min="0" value="{{f.seed}}">
           <button type="button" data-action="reroll" data-tooltip="{{localize 'STONEQUILL.SeedTip'}}"><i class="fa-solid fa-dice"></i></button>
@@ -272,12 +278,12 @@
       <legend>{{localize "STONEQUILL.WholeMap"}}</legend>
       <div class="form-group stacked">
         <label>{{localize "STONEQUILL.MapTitle"}}</label>
-        <input type="text" name="title" value="{{d.title}}" placeholder="{{localize 'STONEQUILL.MapTitlePlaceholder'}}">
+        <input type="text" name="mapTitle" value="{{d.title}}" placeholder="{{localize 'STONEQUILL.MapTitlePlaceholder'}}">
       </div>
       {{#unless isArea}}
       <div class="form-group stacked">
         <label>{{localize "STONEQUILL.RockStyle"}}</label>
-        <select name="style">
+        <select name="mapStyle">
           {{#each styles}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
         </select>
       </div>
@@ -407,6 +413,10 @@
       <p class="hint">{{{folderHint}}}</p>
     </fieldset>
 
+    {{#if place}}
+    <p class="sq-target"><i class="fa-solid fa-location-dot"></i> {{localize "STONEQUILL.PlaceFor" name=place}}
+      <a data-action="detachPlace" data-tooltip="{{localize 'STONEQUILL.PlaceDetachTip'}}"><i class="fa-solid fa-xmark"></i></a></p>
+    {{/if}}
     {{#if target}}
     <p class="sq-target"><i class="fa-solid fa-pen-to-square"></i> {{localize "STONEQUILL.Editing" name=target}}
       <a data-action="detachScene" data-tooltip="{{localize 'STONEQUILL.DetachTip'}}"><i class="fa-solid fa-xmark"></i></a></p>
@@ -418,6 +428,12 @@
   </aside>
   <section class="sq-view">
     <div class="sq-canvas-wrap"><canvas class="sq-preview"></canvas></div>
+    <div class="sq-zoom">
+      <button type="button" data-action="zoomOut" aria-label="{{localize 'STONEQUILL.ZoomOut'}}" data-tooltip><i class="fa-solid fa-minus" inert></i></button>
+      <span class="sq-zoom-pct">100 %</span>
+      <button type="button" data-action="zoomIn" aria-label="{{localize 'STONEQUILL.ZoomIn'}}" data-tooltip><i class="fa-solid fa-plus" inert></i></button>
+      <button type="button" data-action="zoomFit" aria-label="{{localize 'STONEQUILL.ZoomFit'}}" data-tooltip="{{localize 'STONEQUILL.ZoomTip'}}"><i class="fa-solid fa-expand" inert></i></button>
+    </div>
     <div class="sq-status"></div>
   </section>
 </div>
