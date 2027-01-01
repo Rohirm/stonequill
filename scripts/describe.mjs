@@ -174,7 +174,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     rows.push(row('type', (part ? tr(`${{ mansion: 'Mansion', castle: 'Castle' }[opt.type] ?? 'Tavern'}PartChoice.${part}`) : tr(`Type.${opt.type}`)) + (cond && cond !== 'intact' ? ` (${tr(`ConditionChoice.${cond}`).toLowerCase()})` : '')));
     const W = m.cols, H = m.rows; rows.push(row('area', D('rect', { w: size(W), h: size(H), unit: U })));
     if (C0.condition && opt.type !== 'encounter') {
-      const n = { breach: C0.falls ?? 0, brokenDoor: C0.doors.filter(q => q.broken).length + C0.openings.filter(q => q.kind === 'door' && q.broken).length, noRoof: (C0.houses ?? []).filter(q => q.noRoof).length, barricade: C0.features.filter(q => q.kind === 'barricade').length };
+      const n = { breach: C0.tunnel ? 0 : C0.falls ?? 0, tunnel: C0.tunnel ? 1 : 0, brokenDoor: C0.doors.filter(q => q.broken).length + C0.openings.filter(q => q.kind === 'door' && q.broken).length, noRoof: (C0.houses ?? []).filter(q => q.noRoof).length, barricade: C0.features.filter(q => q.kind === 'barricade').length };
       const bits = Object.entries(n).filter(([, v]) => v).map(([k, v]) => count(`Damage.${k}`, v)); if (C0.growth?.length && cond === 'ruin') bits.push(D('Damage.growth')); if (bits.length) rows.push(row('damage', cap(list(bits))));
       if (C0.siegeCamp) rows.push(row('siegeCamp', D('siegeCampAt', { dir: dir((C0.siegeCamp.x - C / 2) / C, (C0.siegeCamp.y - R / 2) / R) })));
     }

@@ -89,6 +89,7 @@
       "castle": "Castle (residence, walls, floors)",
       "ship": "Ship",
       "temple": "Temple (crypt below)",
+      "barrow": "Barrow",
       "encounter": "Encounter (outdoor battle site)"
     },
     "Style": {
@@ -182,6 +183,7 @@
     "BehaviorChangeLevel": "Change level",
     "RegionWater": "Water",
     "BehaviorWater": "Water (slow movement)",
+    "RegionTomb": "Tomb darkness",
     "Colors": "Colours",
     "ColorsTip": "Colours. Simple: muted flat tints by area. Advanced: textured materials (planks, flagstones, bricks, grass, soil), water depth and shore foam, wall and tree shadows, warm light glows and coloured furniture. Ink lines stay black. Roofs are tinted as thatch or tile.",
     "ColorsChoice": {
@@ -243,7 +245,11 @@
       "loot": "Loot store",
       "leader": "Leader's room",
       "lair": "Lair",
-      "empty": "Empty chamber"
+      "empty": "Empty chamber",
+      "kingtomb": "King's tomb",
+      "treasury": "Treasury",
+      "antechamber": "Antechamber",
+      "tombhall": "Hall of tombs"
     },
     "DoorStyle": "Door style",
     "DoorStyleChoice": {
@@ -269,7 +275,7 @@
     "Battlements": "Battlements (open roof)",
     "BattlementsTip": "The top floor of the tower as an open roof: a thin parapet with merlons (in Foundry a railing that blocks movement but not sight), no interior walls. Offered for the top tower floor when floors go up.",
     "Condition": "Condition",
-    "ConditionTip": "Worn: some doors broken, rubble and cracks, less furniture, weeds along the walls. Besieged: breached walls, scorch marks and barricades, but the people and the lights are still there; a siege camp stands outside the walls if there is room. Ruin: collapsed walls, half the doors broken, some roofs gone, ivy and moss, no lights. Walls, rooms and stairs otherwise stay the same, so you can make a scene of the same place in each condition. Caves and encounters are not affected.",
+    "ConditionTip": "Worn: some doors broken, rubble and cracks, less furniture, weeds along the walls. Besieged: breached walls, scorch marks and barricades, but the people and the lights are still there; a siege camp stands outside the walls if there is room. Ruin: collapsed walls, half the doors broken, some roofs gone, ivy and moss, no lights. Walls, rooms and stairs otherwise stay the same, so you can make a scene of the same place in each condition. In a barrow, a tunnel dug by grave robbers takes the place of collapsed walls. Caves and encounters are not affected.",
     "ConditionChoice": {
       "random": "Random",
       "intact": "Intact",
@@ -402,6 +408,15 @@
       "random": "Random",
       "ground": "Above ground",
       "cave": "In a cave"
+    },
+    "BarrowShape": "Barrow shape",
+    "BarrowShapeTip": "Passage grave: a round chamber with side cells. Long barrow: chambers along a passage. Royal barrow: antechamber, pillared hall, treasuries and the king's tomb. Barrow field: a large mound with smaller ones around it. Tomb floors below the barrow have a shape of their own. The number of chambers follows density. Inside the barrow it is always dark; outside, the chosen time of day applies.",
+    "BarrowShapeChoice": {
+      "random": "Random",
+      "passage": "Passage grave",
+      "long": "Long barrow",
+      "royal": "Royal barrow",
+      "field": "Barrow field"
     },
     "TempleShape": "Temple plan",
     "TempleShapeTip": "Plan of the temple hall. A cruciform temple has a transept before the sanctuary, with vestries at the transept ends. The crypt is always rectangular. Applies to all temple floors.",
@@ -591,7 +606,8 @@
         "above": "The floor creaks, and muffled sounds drift up from below.|It is quieter up here, and every step can be heard downstairs.",
         "encounter": "The birds fall silent, and for a moment everything is still.|It is a good place to rest, and just as good for an ambush.",
         "night": "The windows are dark, and your own footsteps sound too loud.|Somewhere a dog barks, and then it is quiet again.",
-        "siege": "Smoke hangs over the walls, and hammering carries in from outside.|Everyone is waiting for the next assault."
+        "siege": "Smoke hangs over the walls, and hammering carries in from outside.|Everyone is waiting for the next assault.",
+        "barrow": "The grass on the mounds sways, though there is no wind.|Standing stones guard the entrance as if they were waiting for someone."
       },
       "Mood": {
         "hall": "Footsteps echo in the high hall, and the ceiling is lost in shadow.|The hall was built to impress: every sound comes back from the walls a moment late.|Years of footsteps have worn a smooth path across the floor.",
@@ -648,7 +664,11 @@
         "leader": "This room is better than the rest, and is meant to be noticed.|Here the decisions are made that others only hear about.",
         "lair": "The hollow in the floor is just the size for something large to sleep in.|Whatever lives here is not at home.",
         "empty": "The space is empty, and your own voice comes back from the walls.|There is nothing here, which is a little odd in itself.",
-        "siege": "The air smells of smoke.|There is a fresh mark on the wall where something heavy struck.|Ash and broken arrows litter the floor.|Blows sound from far away, and dust drifts from the ceiling."
+        "siege": "The air smells of smoke.|There is a fresh mark on the wall where something heavy struck.|Ash and broken arrows litter the floor.|Blows sound from far away, and dust drifts from the ceiling.",
+        "kingtomb": "A great stone coffin rules the room, a carved figure lying on its lid.|The echo of footsteps returns more slowly than it should.",
+        "treasury": "No gold is in plain sight, but something glints in the dust.|The grave goods are stacked with care, as if for a journey.",
+        "antechamber": "Drawings on the walls tell of a funeral procession.|A warning is cut into the threshold stone, its ending worn away.",
+        "tombhall": "A whole lineage rests between the pillars.|Each tomb lid bears a different mark."
       },
       "Folk": {
         "Name": {
@@ -855,7 +875,8 @@
         "brokenDoor": "a broken door|{n} broken doors",
         "noRoof": "a building without a roof|{n} buildings without roofs",
         "barricade": "a barricade|{n} barricades",
-        "growth": "overgrowth"
+        "growth": "overgrowth",
+        "tunnel": "a grave robbers' tunnel through the side of the mound"
       }
     },
     "Descriptions": "Room descriptions in the notes",

@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { CONDITION_LIST, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
@@ -33,7 +33,7 @@ const DEFAULT_DESIGN = () => ({
   floors: [newFloor(1)], current: 0,
 });
 
-const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['encounter']].map(([v, dis]) => [v, `Type.${v}`, dis]);
+const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['encounter']].map(([v, dis]) => [v, `Type.${v}`, dis]);
 const keyed = (prefix, vals) => vals.map(v => [v, `${prefix}.${String(v).replace('.', '_')}`]);   // piste on käännösavaimissa erotin
 const STYLES = keyed('Style', ['stipple', 'hatch', 'solid', 'grey']);
 const SIZE_LABELS = keyed('SizeChoice', ['s', 'm', 'l']);
@@ -68,7 +68,7 @@ const HARBOR_SIDES = keyed('HarborSideChoice', ['random', 'bottom', 'top', 'left
 const ALEHOUSES = keyed('AlehouseChoice', ['random', 'none', 'yes']);
 const FOLKS = keyed('InhabitantsChoice', ['none', 'random', ...INHABITANTS]);
 const TRAPS = keyed('TrapsChoice', ['none', 'few', 'many']);
-const SEASON_LIST = keyed('SeasonChoice', ['random', ...SEASONS]), TERRAIN_LIST = keyed('TerrainChoice', ['random', ...TERRAINS]), OUTDOOR = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'encounter'];
+const SEASON_LIST = keyed('SeasonChoice', ['random', ...SEASONS]), TERRAIN_LIST = keyed('TerrainChoice', ['random', ...TERRAINS]), OUTDOOR = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'barrow', 'encounter'];
 const TIME_LIST = keyed('TimeChoice', TIMES);
 const STARTS = keyed('StartsChoice', ['none', 'npc', 'all']), startsValue = d => d.starts === true ? 'all' : d.starts || 'none';
 const DW_RIVERS = keyed('DwRiverChoice', ['random', 'none', 'river']);
@@ -93,6 +93,7 @@ const TOWER_SHAPES = keyed('TowerShapeChoice', ['random', 'round', 'oval', 'squa
 const KEEP_SHAPES = keyed('TowerShapeChoice', ['random', 'round', 'oval', 'square', 'oct', 'twin', 'tri']);
 const COLOR_MODES = keyed('ColorsChoice', ['off', 'simple', 'advanced']);
 const colorModeOf = d => d.colors === false || d.colors === 'off' ? 'off' : d.colors === 'simple' ? 'simple' : 'advanced';
+const BARROW_SHAPE_LIST = keyed('BarrowShapeChoice', ['random', ...Object.keys(BARROW_SHAPES)]);
 const TEMPLE_SHAPES = keyed('TempleShapeChoice', ['random', 'rect', 'cross']);
 const TEMPLE_SITES = keyed('TempleSiteChoice', ['random', 'ground', 'cave']);
 const WALL_TOWERS = keyed('TowerShapeChoice', ['random', 'round', 'square', 'oct']);
@@ -146,7 +147,7 @@ function floorTemplate(d, where) {
     if (e.type === 'fortress' || e.type === 'tower') return { ...base, type: 'tower', layout: e.layout };
     return ['dungeon', 'cave', 'mixed'].includes(e.type) ? { ...base, type: e.type, layout: e.layout } : null;
   }
-  if (e.type === 'temple' || e.type === 'tower' || ['dungeon', 'cave', 'mixed'].includes(e.type)) return { ...base, type: e.type, layout: e.layout };
+  if (['temple', 'tower', 'barrow'].includes(e.type) || ['dungeon', 'cave', 'mixed'].includes(e.type)) return { ...base, type: e.type, layout: e.layout };
   return { ...base, type: 'dungeon' };
 }
 
@@ -157,7 +158,7 @@ function defaultStack(type) {
   const f = newFloor(1, tavern ? { type, part: 'ground' } : { type });
   f.density = 5; f.loops = 1; f.layout = 'random'; delete f.deck;
   Object.assign(f, { variant: 'random', caveShape: 'random', water: 'random', towerShape: 'random', fortShape: 'random', wallTowers: 'random', keepShape: 'random',
-    templeShape: 'random', templeSite: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', alehouse: 'random', harborSide: 'random' });
+    templeShape: 'random', templeSite: 'random', barrowShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', alehouse: 'random', harborSide: 'random' });
   const d = { floors: [f], current: 0, direction: 'down', main: 0 };
   if (type === 'ship') {
     f.deck = 'deck'; f.layout = 'random';
@@ -165,7 +166,7 @@ function defaultStack(type) {
     const below = newFloor(3, { type: 'ship', density: 5, loops: 1 }); below.deck = 'below'; below.layout = 'random';
     d.floors = [poop, f, below]; d.main = 1;
   } else {
-    const dirs = tavern ? ['up', 'down'] : type === 'temple' ? ['down'] : ['tower', 'fortress'].includes(type) ? ['up'] : [];
+    const dirs = tavern ? ['up', 'down'] : ['temple', 'barrow'].includes(type) ? ['down'] : ['tower', 'fortress'].includes(type) ? ['up'] : [];
     for (const w of dirs) addFloorTo(d, w);
   }
   d.floors.forEach((x, i) => { x.name = autoFloorName(x, d, i); });
@@ -255,11 +256,11 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
       shipStairsChoices: choices(SHIP_STAIRS, d.shipStairs ?? 'ends'), showPerLink: !isShipDesign(d) || d.shipStairs === 'random',
       layoutLabel: t(f.type === 'fortress' ? 'LayoutKeep' : f.type === 'ship' ? 'LayoutBelow' : 'Layout'),
-      layouts: choices(f.type === 'ship' ? SHIP_LAYOUTS : LAYOUTS, f.layout ?? 'random'), isTowerType: f.type === 'tower' && !d.floors.some(x => x.type === 'fortress'), towerShapes: choices(TOWER_SHAPES, d.floors.find(x => x.type === 'tower')?.towerShape ?? 'random'), isTemple: f.type === 'temple', templeShapes: choices(TEMPLE_SHAPES, d.floors.find(x => x.type === 'temple')?.templeShape ?? 'rect'), templeSites: choices(TEMPLE_SITES, d.floors.find(x => x.type === 'temple')?.templeSite ?? 'ground'), isFortress: f.type === 'fortress', fortShapes: choices(FORT_SHAPES, f.fortShape ?? 'random'), wallTowerShapes: choices(WALL_TOWERS, f.wallTowers ?? 'random'), keepShapes: choices(KEEP_SHAPES, f.keepShape ?? 'random'),
+      layouts: choices(f.type === 'ship' ? SHIP_LAYOUTS : LAYOUTS, f.layout ?? 'random'), isTowerType: f.type === 'tower' && !d.floors.some(x => x.type === 'fortress'), towerShapes: choices(TOWER_SHAPES, d.floors.find(x => x.type === 'tower')?.towerShape ?? 'random'), isBarrow: f.type === 'barrow', barrowShapes: choices(BARROW_SHAPE_LIST.filter(([v]) => v !== 'field' || levelOf(d, d.current) >= 0), f.barrowShape ?? 'random'), isTemple: f.type === 'temple', templeShapes: choices(TEMPLE_SHAPES, d.floors.find(x => x.type === 'temple')?.templeShape ?? 'rect'), templeSites: choices(TEMPLE_SITES, d.floors.find(x => x.type === 'temple')?.templeSite ?? 'ground'), isFortress: f.type === 'fortress', fortShapes: choices(FORT_SHAPES, f.fortShape ?? 'random'), wallTowerShapes: choices(WALL_TOWERS, f.wallTowers ?? 'random'), keepShapes: choices(KEEP_SHAPES, f.keepShape ?? 'random'),
       isDungeon: f.type === 'dungeon', showVariant: f.type === 'dungeon' || f.type === 'mixed', isCave: f.type === 'cave' || f.type === 'mixed', isMixed: f.type === 'mixed', mixLayouts: choices(MIX_LAYOUTS, f.mixLayout ?? 'split'),
       variants: choices(VARIANTS, f.variant ?? 'random'), showEntry: !!ENTRY_TYPES[f.type], entries: choices(ENTRIES.filter(([v]) => ENTRY_TYPES[f.type]?.includes(v)), floorAccess(f, d.current === mainIndex(d) && (f.type !== 'dungeon' || d.floors.length === 1 || topLevel(d) === 0))),
       showMixStairs: f.type === 'mixed' && (f.mixLayout ?? 'split') === 'split' && d.floors.length > 1, mixStairsList: choices(MIX_STAIRS, f.mixStairs ?? 'built'), caveShapes: choices(CAVE_SHAPES, f.caveShape ?? 'random'), waters: choices(WATERS, f.water ?? 'random'),
-      loopsPct: Math.round(f.loops * 100), showRoofs: d.floors.some(x => ['village', 'camp', 'harbor', 'city', 'mansion', 'castle'].includes(x.type)), roofs: d.roofs ?? true, treeWalls: d.treeWalls ?? true, showTrees: d.floors.some(x => ['village', 'camp', 'harbor', 'city', 'mansion', 'castle', 'encounter'].includes(x.type)), notes: d.notes ?? true, descriptions: d.descriptions ?? true, furniture: d.furniture ?? true, colorModes: choices(COLOR_MODES, colorModeOf(d)), letters: d.letters ?? true, floorTex: d.floorTex ?? true,
+      loopsPct: Math.round(f.loops * 100), showRoofs: d.floors.some(x => ['village', 'camp', 'harbor', 'city', 'mansion', 'castle'].includes(x.type)), roofs: d.roofs ?? true, treeWalls: d.treeWalls ?? true, showTrees: d.floors.some(x => ['village', 'camp', 'harbor', 'city', 'mansion', 'castle', 'barrow', 'encounter'].includes(x.type)), notes: d.notes ?? true, descriptions: d.descriptions ?? true, furniture: d.furniture ?? true, colorModes: choices(COLOR_MODES, colorModeOf(d)), letters: d.letters ?? true, floorTex: d.floorTex ?? true,
       heightUnit: t(d.scale.endsWith('m') ? 'UnitMeters' : 'UnitFeet'),
       folderHint: t('FolderHint', { folder: foundry.utils.escapeHTML(this.#folder()) }),
       target: game.scenes.get(this.#target)?.name ?? null,
@@ -339,6 +340,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (canBattle(d, d.current)) f.battlements = bool('f-battlements', f.battlements ?? false);
     if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random');
       const fresh = prevType !== 'encounter'; f.encCover = bool('f-encCover', f.encCover ?? fresh); f.encSite = str('f-encSite', f.encSite ?? (fresh ? 'random' : 'none')); f.encRuins = str('f-encRuins', f.encRuins ?? (fresh ? 'random' : '1')); }
+    if (f.type === 'barrow') f.barrowShape = str('f-barrowShape', f.barrowShape ?? 'random');   // jokaisella hautakerroksella oma muoto
     if (f.type === 'temple') { const ts = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeShape) ? 'random' : str('f-templeShape', null); if (ts) for (const x of d.floors) if (x.type === 'temple') x.templeShape = ts;
       const tsite = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeSite) ? 'random' : str('f-templeSite', null); if (tsite) for (const x of d.floors) if (x.type === 'temple') x.templeSite = tsite; }
     if (f.type === 'tower') { const ts = str('f-towerShape', null); if (ts) for (const x of d.floors) if (x.type === 'tower') x.towerShape = ts; }
@@ -743,7 +745,7 @@ export const createRoomNotes = syncRoomNotes;
 function sceneData(floors, d, P, levelIds = []) {
   return foundryScene(floors, d, P, {
     sceneDefault: seed => t('SceneDefault', { seed }), stairs: t('RegionStairs'), changeLevel: t('BehaviorChangeLevel'),
-    water: t('RegionWater'), waterBehavior: t('BehaviorWater'),
+    water: t('RegionWater'), waterBehavior: t('BehaviorWater'), dark: t('RegionTomb'),
   }, levelIds);
 }
 

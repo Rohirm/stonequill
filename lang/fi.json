@@ -89,6 +89,7 @@
       "castle": "Linna (asuinlinna, muuri, kerrokset)",
       "ship": "Laiva",
       "temple": "Temppeli (krypta alla)",
+      "barrow": "Hautakumpu",
       "encounter": "Kohtaaminen (taistelupaikka ulkona)"
     },
     "Style": {
@@ -182,6 +183,7 @@
     "BehaviorChangeLevel": "Kerroksen vaihto",
     "RegionWater": "Vesi",
     "BehaviorWater": "Vesi (hidas liike)",
+    "RegionTomb": "Haudan pimeys",
     "Colors": "Värit",
     "ColorsTip": "Värit. Yksinkertainen: vaimeat tasaiset sävyt alueittain. Edistynyt: materiaalit tekstuureineen (lankut, kivilaatat, tiilet, ruoho, multa), veden syvyys ja rantavaahto, seinien ja puiden varjot, valojen lämmin hehku ja värilliset kalusteet. Mustat viivat säilyvät. Katot sävytetään oljeksi tai tiileksi.",
     "ColorsChoice": {
@@ -243,7 +245,11 @@
       "loot": "Saalisvarasto",
       "leader": "Johtajan huone",
       "lair": "Pesä",
-      "empty": "Tyhjä tila"
+      "empty": "Tyhjä tila",
+      "kingtomb": "Kuninkaan hauta",
+      "treasury": "Aarrekammio",
+      "antechamber": "Esikammio",
+      "tombhall": "Hautasali"
     },
     "DoorStyle": "Ovityyli",
     "DoorStyleChoice": {
@@ -269,7 +275,7 @@
     "Battlements": "Vallituskerros (avoin katto)",
     "BattlementsTip": "Tornin ylin kerros avoimena kattona: ohut harjamuuri hammaskivineen (Foundryssa kaide, joka estää liikkumisen mutta ei näkyvyyttä), ei väliseiniä. Tarjolla ylimmälle tornikerrokselle, kun kerrokset etenevät ylöspäin.",
     "Condition": "Kunto",
-    "ConditionTip": "Rapistunut: osa ovista rikki, kivikasoja ja halkeamia, kalusteita vähemmän, seinustoilla rikkaruohoja. Piiritetty: murtumia seinissä, palojälkiä ja barrikadeja, mutta väki ja valot ovat paikoillaan; muurien ulkopuolella on piirittäjien leiri, jos sille on tilaa. Raunio: sortuneita seiniä, puolet ovista rikki, osa katoista poissa, köynnöksiä ja sammalta, ei valoja. Seinät, huoneet ja portaat ovat muuten samat, joten samasta paikasta voi tehdä oman scenen jokaisessa kunnossa. Ei vaikuta luoliin eikä kohtaamisiin.",
+    "ConditionTip": "Rapistunut: osa ovista rikki, kivikasoja ja halkeamia, kalusteita vähemmän, seinustoilla rikkaruohoja. Piiritetty: murtumia seinissä, palojälkiä ja barrikadeja, mutta väki ja valot ovat paikoillaan; muurien ulkopuolella on piirittäjien leiri, jos sille on tilaa. Raunio: sortuneita seiniä, puolet ovista rikki, osa katoista poissa, köynnöksiä ja sammalta, ei valoja. Seinät, huoneet ja portaat ovat muuten samat, joten samasta paikasta voi tehdä oman scenen jokaisessa kunnossa. Hautakummussa sortuneiden seinien tilalla on haudanryöstäjien kaivama tunneli. Ei vaikuta luoliin eikä kohtaamisiin.",
     "ConditionChoice": {
       "random": "Satunnainen",
       "intact": "Ehjä",
@@ -402,6 +408,15 @@
       "random": "Satunnainen",
       "ground": "Maan päällä",
       "cave": "Luolassa"
+    },
+    "BarrowShape": "Kummun muoto",
+    "BarrowShapeTip": "Käytävähauta: pyöreä kammio ja sivukomerot. Pitkäkumpu: kammioita käytävän varrella. Kuninkaan kumpu: esikammio, pylvässali, aarrekammioita ja kuninkaan hauta. Kumpukenttä: iso kumpu ja pienempiä ympärillä. Kummun alla olevilla hautakerroksilla on oma muotonsa. Kammioiden määrä seuraa tiheyttä. Haudan sisällä on aina pimeää, ulkona vallitsee valittu vuorokaudenaika.",
+    "BarrowShapeChoice": {
+      "random": "Satunnainen",
+      "passage": "Käytävähauta",
+      "long": "Pitkäkumpu",
+      "royal": "Kuninkaan kumpu",
+      "field": "Kumpukenttä"
     },
     "TempleShape": "Temppelin pohja",
     "TempleShapeTip": "Temppelisalin pohja. Ristikirkossa poikkilaiva kuorin edessä ja sakaristot poikkilaivan päissä. Krypta on aina suorakaide. Koskee kaikkia temppelin kerroksia.",
@@ -591,7 +606,8 @@
         "above": "Lattia narahtelee, ja alhaalta kantautuu vaimeita ääniä.|Täällä ylhäällä on hiljaisempaa, ja jokainen askel kuuluu alakertaan.",
         "encounter": "Linnut vaikenevat, ja hetken ajan on aivan hiljaista.|Paikka on sopiva levähdykselle, ja yhtä sopiva väijytykselle.",
         "night": "Ikkunat ovat pimeinä, ja omat askeleet kuulostavat liian äänekkäiltä.|Jossain haukkuu koira, ja sitten on taas hiljaista.",
-        "siege": "Savu leijuu muurien yllä, ja ulkoa kuuluu vasaroiden kalke.|Kaikki odottavat seuraavaa hyökkäystä."
+        "siege": "Savu leijuu muurien yllä, ja ulkoa kuuluu vasaroiden kalke.|Kaikki odottavat seuraavaa hyökkäystä.",
+        "barrow": "Ruoho kumpujen päällä huojuu, vaikka ei tuule.|Pystykivet vartioivat suuaukkoa kuin ne odottaisivat jotakuta."
       },
       "Mood": {
         "hall": "Askeleet kaikuvat korkeassa salissa, ja katto katoaa varjoihin.|Sali on rakennettu tekemään vaikutus: jokainen ääni palaa seinistä hetken myöhässä.|Vuosien askeleet ovat hioneet lattiaan sileän uran salin poikki.",
@@ -648,7 +664,11 @@
         "leader": "Tämä huone on muita parempi, ja se on tarkoitus huomata.|Täällä tehdään päätökset, joista muut vain kuulevat.",
         "lair": "Painauma lattialla on juuri sen kokoinen, että siinä nukkuu jokin iso.|Pesän asukas ei ole nyt paikalla.",
         "empty": "Tila on tyhjä, ja oma ääni palaa seinistä takaisin.|Täällä ei ole mitään, mikä on jo itsessään hieman outoa.",
-        "siege": "Ilmassa on savun haju.|Seinässä on tuore jälki, johon jokin raskas on osunut.|Lattialla on tuhkaa ja katkenneita nuolia.|Jostain kaukaa kuuluu iskuja, ja pöly varisee katosta."
+        "siege": "Ilmassa on savun haju.|Seinässä on tuore jälki, johon jokin raskas on osunut.|Lattialla on tuhkaa ja katkenneita nuolia.|Jostain kaukaa kuuluu iskuja, ja pöly varisee katosta.",
+        "kingtomb": "Suuri kiviarkku hallitsee huonetta, ja sen kannessa makaa kiveen hakattu hahmo.|Askelten kaiku palaa hitaammin kuin sen pitäisi.",
+        "treasury": "Kultaa ei näy heti, mutta pölyssä kiiltää jotakin.|Hautalahjat on ladottu huolella, kuin matkaa varten.",
+        "antechamber": "Seinien piirrokset kertovat hautajaissaatosta.|Kynnyksen kiveen on hakattu varoitus, jonka loppu on kulunut pois.",
+        "tombhall": "Pylväiden välissä lepää kokonainen suku.|Jokaisen haudan kannessa on eri merkki."
       },
       "Folk": {
         "Name": {
@@ -855,7 +875,8 @@
         "brokenDoor": "rikottu ovi|{n} rikottua ovea",
         "noRoof": "rakennus ilman kattoa|{n} rakennusta ilman kattoa",
         "barricade": "barrikadi|{n} barrikadia",
-        "growth": "kasvillisuutta"
+        "growth": "kasvillisuutta",
+        "tunnel": "haudanryöstäjien tunneli kummun kyljestä"
       }
     },
     "Descriptions": "Huonekuvaukset muistiinpanoihin",

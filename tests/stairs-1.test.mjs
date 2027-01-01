@@ -1,2 +1,2 @@
 import { stairTests } from './stairs.mjs';
-stairTests(['tower', 'fortress', 'temple']);
+stairTests(['tower', 'fortress', 'temple', 'barrow']);
