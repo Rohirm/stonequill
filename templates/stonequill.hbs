@@ -140,6 +140,13 @@
         </select>
       </div>
       {{/if}}
+      {{#if canSketch}}
+      <button type="button" class="sq-sketch {{#if padOn}}active{{/if}}" data-action="sketchPad" aria-pressed="{{#if padOn}}true{{else}}false{{/if}}" data-tooltip="{{localize 'STONEQUILL.SketchTip'}}"><i class="fa-solid fa-pencil" inert></i> {{#if padOn}}{{localize "STONEQUILL.SketchDone"}}{{else if sketch}}{{localize "STONEQUILL.SketchEdit"}}{{else}}{{localize "STONEQUILL.SketchStart"}}{{/if}}</button>
+      {{#if sketch}}
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.SketchFillTip'}}"><input type="checkbox" name="f-sketchFill" {{checked sketchFill}}> {{localize "STONEQUILL.SketchFill"}}</label>
+      <a class="sq-reset" data-action="sketchRemove"><i class="fa-solid fa-trash" inert></i> {{localize "STONEQUILL.SketchRemove"}}</a>
+      {{/if}}
+      {{/if}}
       {{#if showVariant}}
       <div class="form-group stacked"{{#if isMixed}} data-tooltip="{{localize 'STONEQUILL.MixVariantTip'}}"{{/if}}>
         <label>{{localize "STONEQUILL.DungeonLayout"}}</label>
@@ -256,18 +263,16 @@
         </select>
       </div>
       {{/if}}
-      {{#unless isArea}}
+      {{#if showAmounts}}
       <div class="form-group stacked">
         <label>{{localize "STONEQUILL.Density"}}</label>
         <input type="range" name="f-density" min="0" max="5" step="0.25" value="{{f.density}}">
       </div>
-      {{/unless}}
-      {{#unless isArea}}
       <div class="form-group stacked">
         <label>{{localize "STONEQUILL.Loops"}}</label>
         <input type="range" name="f-loops" min="0" max="100" step="1" value="{{loopsPct}}">
       </div>
-      {{/unless}}
+      {{/if}}
       <div class="form-group stacked">
         <label>{{#if multi}}{{localize "STONEQUILL.SizeAll"}}{{else}}{{localize "STONEQUILL.Size"}}{{/if}}</label>
         <select name="size">
@@ -460,7 +465,18 @@
     <button type="button" class="sq-create sq-secondary" data-action="playerMap" data-tooltip="{{localize 'STONEQUILL.PlayerMapTip'}}"><i class="fa-solid fa-scroll"></i> {{localize "STONEQUILL.PlayerMapMake"}}</button>
   </aside>
   <section class="sq-view">
-    <div class="sq-canvas-wrap"><canvas class="sq-preview"></canvas><canvas class="sq-mark"></canvas></div>
+    <div class="sq-canvas-wrap"><canvas class="sq-preview"></canvas><canvas class="sq-mark"></canvas><canvas class="sq-draw"></canvas></div>
+    {{#if padOn}}
+    <div class="sq-pad" role="toolbar" aria-label="{{localize 'STONEQUILL.SketchStart'}}">
+      {{#each padTools}}<button type="button" data-action="sketchTool" data-tool="{{id}}" class="{{#if on}}active{{/if}}" aria-pressed="{{#if on}}true{{else}}false{{/if}}" data-tooltip="{{tip}}"><i class="fa-solid {{icon}}" inert></i> {{label}}</button>{{/each}}
+      <select aria-label="{{localize 'STONEQUILL.SketchBrush'}}" data-tooltip="{{localize 'STONEQUILL.SketchBrush'}}">{{#each padSizes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      <button type="button" data-action="sketchUndo"><i class="fa-solid fa-rotate-left" inert></i> {{localize "STONEQUILL.SketchUndo"}}</button>
+      <button type="button" data-action="sketchClear"><i class="fa-solid fa-trash" inert></i> {{localize "STONEQUILL.SketchClear"}}</button>
+      <button type="button" data-action="sketchBase" data-tooltip="{{localize 'STONEQUILL.SketchBaseTip'}}"><i class="fa-solid fa-map" inert></i> {{localize "STONEQUILL.SketchBase"}}</button>
+      <button type="button" data-action="sketchPad"><i class="fa-solid fa-check" inert></i> {{localize "STONEQUILL.SketchDone"}}</button>
+      <span class="sq-pad-hint">{{localize "STONEQUILL.SketchHint"}}</span>
+    </div>
+    {{/if}}
     <div class="sq-room" hidden>
       <span class="sq-room-name"></span>
       <select aria-label="{{localize 'STONEQUILL.RoomKindPick'}}" data-tooltip="{{localize 'STONEQUILL.RoomKindPick'}}"></select>

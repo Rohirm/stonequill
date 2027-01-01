@@ -1,6 +1,7 @@
 // Stonequill – karttakoodi: kartan asetukset lyhyenä tekstinä, jolla toinen käyttäjä saa saman kartan.
 // Muoto: SQ<generaattorin versio>-<base64url(deflate(JSON))>. Koodi voi tulla keneltä tahansa, joten purku hyväksyy
 // vain tavalliset arvot (teksti, luku, kyllä/ei) ja rajaa koon; mitään koodista ei ajeta.
+import { sketchOk } from './sketch.mjs';
 import { SIZES, SCALES, MAX_FLOORS, MAP_GENERATION } from './generator.mjs';
 
 const TYPES = ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'sewer', 'mine', 'inn', 'encounter', 'area'];
@@ -53,6 +54,7 @@ function checkDesign(raw) {
     const dice = f.roomDice;   // yksittäin arvotut huoneet
     if (plainObject(dice) && plainObject(dice.rooms) && /^[0-9a-z]{1,8}$/.test(dice.sign)) own.roomDice = { sign: dice.sign, rooms: Object.fromEntries(Object.entries(dice.rooms).filter(([k]) => /^[rc]\d{1,6}$/.test(k)).slice(0, 400).map(([k, v]) => [k, seed(v)])),
       ...(plainObject(dice.kinds) ? { kinds: Object.fromEntries(Object.entries(dice.kinds).filter(([k, v]) => /^[rc]\d{1,6}$/.test(k) && typeof v === 'string' && /^[a-z]{1,20}$/.test(v)).slice(0, 400)) } : {}) };
+    delete o.sketch; if (sketchOk(f.sketch)) own.sketch = { cols: f.sketch.cols, rows: f.sketch.rows, cells: f.sketch.cells };   // oma luonnos
     return { ...o, ...own, seed: seed(o.seed), density: range(o.density, 0, 5, 3), loops: range(o.loops, 0, 1, 0.4) };
   });
   d.stairSeed = seed(d.stairSeed); d.stairsPerLink = Math.round(range(d.stairsPerLink, 1, 3, 1)); d.floorHeight = range(d.floorHeight, 1, 1000, 10);

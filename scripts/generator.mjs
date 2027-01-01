@@ -2,6 +2,7 @@
 // Puhdas JavaScript ilman Foundry-riippuvuuksia: tuottaa karttadatan, mustetyylisen kuvan
 // ja Foundryn seinät/ovet. Foundry-integraatio on tiedostoissa main.mjs ja app.mjs.
 import { AREA_ISLES, areaTerrain, drawArea, drawAreaGrid, AREA_K } from './area.mjs';
+import { SK, SKETCH_TYPES, sketchUsed, sketchType, unpackSketch, fitSketch } from './sketch.mjs';
 
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
 const TAU = Math.PI * 2;
@@ -525,7 +526,7 @@ function floorOptions(design, i) {
   const lv = multi ? levelOf(design, i) : 0, isTop = multi && lv > 0 && lv === topLevel(design);
   const acc = floorAccess(f, lv === 0 && (f.type !== 'dungeon' || !multi || topLevel(design) === 0));
   return {
-    ...design, ...f, condition: conditionOf(design, i), time: timeOf(design), darkness: darknessOf(design), floors: undefined, floorIndex: i, floorLevel: lv, floorName: f.name, multiFloor: multi,
+    ...design, ...f, ...(sketched(f) ? { type: sketchType(f.sketch, f.type), sketchBase: f.type } : {}), condition: conditionOf(design, i), time: timeOf(design), darkness: darknessOf(design), floors: undefined, floorIndex: i, floorLevel: lv, floorName: f.name, multiFloor: multi,
     anchors: multi ? floorAnchors(design, i) : [], entrance: acc ? acc !== 'none' : lv === 0 && !(multi && f.type === 'sewer' && topLevel(design) > 0), entry: acc === 'gate' ? 'gate' : acc ? 'stairs' : f.entry,
     zoneSeed: multi ? design.stairSeed : f.seed,
     battlements: !!f.battlements && f.type === 'tower' && (!multi || isTop),
@@ -1038,14 +1039,14 @@ function riverF(Rv, u, v) {
 }
 // Vesikenttä hienossa ruudukossa (q näytettä/ruutu): f < 0 = vettä. Portaiden ja sisäänkäynnin ympärys pidetään kuivana.
 function computeWater(m, noise) {
-  if (!m.lake && !m.river) return;
-  const C = m.cols, R = m.rows, q = 4, NX = C * q + 1, NY = R * q + 1, F = new Float32Array(NX * NY), FR = m.river ? new Float32Array(NX * NY) : null;
+  if (!m.lake && !m.river && !m.waterF) return;
+  const C = m.cols, R = m.rows, q = 4, NX = C * q + 1, NY = R * q + 1, F = new Float32Array(NX * NY), FR = m.river || m.waterFlow ? new Float32Array(NX * NY) : null;
   const dry = m.stairs.map(s => [s.x - 1, s.y - 1, s.x + s.w + 1, s.y + s.h + 1]);
   if (m.entrance) dry.push([m.entrance[0] - 1, m.entrance[1] - 1, m.entrance[0] + 2, m.entrance[1] + 2]);
   for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) {
     const u = i / q, v = j / q, k = j * NX + i; let f = 9;
     if (m.lake) f = lakeF(m.lake, noise, u, v);
-    if (FR) { FR[k] = riverF(m.river, u, v); f = Math.min(f, FR[k]); }
+    if (m.waterF) { f = m.waterF(u, v); if (FR) FR[k] = f; } else if (FR) { FR[k] = riverF(m.river, u, v); f = Math.min(f, FR[k]); }
     for (const [x0, y0, x1, y1] of dry) {
       const dx = Math.max(x0 - u, u - x1), dy = Math.max(y0 - v, v - y1), sd = dx > 0 || dy > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy);
       f = Math.max(f, -sd);
@@ -2002,6 +2003,184 @@ function genMixedSplit(m, rng, noise, opt) {
   for (const r of m.rooms) m.labels.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, anchor: centerCell(r) });
   numberLabels(m, start);
 }
+// ================= Oma luonnos kartan pohjana =================
+// Käyttäjän maalaama ruudukko (sketch.mjs) antaa salit, luolat, käytävät ja veden. Generaattori siistii muodot, yhdistää irralliset osat,
+// lisää ovet, portaat, sisäänkäynnin, sillat ja pylväät; kalusteet, väki ja ansat tulevat kuten muissakin kartoissa.
+const sketched = o => SKETCH_TYPES.includes(o.type) && sketchUsed(o.sketch);
+// Yhtenäinen maalattu sali suorakaiteiksi: suurin antaa huoneen paikan, muut liitetään siihen (esim. L-muoto)
+function sketchHalls(m, grid) {
+  const C = m.cols, left = new Uint8Array(C * m.rows), seen = new Uint8Array(C * m.rows);
+  for (let y = 2; y < m.rows - 2; y++) for (let x = 2; x < C - 2; x++) if (grid[y * C + x] === SK.hall) left[y * C + x] = 1;
+  const biggest = cells => {   // suurin täysi suorakaide annetuissa ruuduissa
+    let best = null; const set = new Set(cells), run = new Map();
+    for (const k of cells) run.set(k, 0);
+    for (const k of cells.slice().sort((a, b) => b - a)) run.set(k, 1 + (set.has(k + 1) && (k + 1) % C ? run.get(k + 1) : 0));
+    for (const k of cells) { let w = Infinity; for (let h = 1, q = k; set.has(q); h++, q += C) { w = Math.min(w, run.get(q)); if (!best || w * h > best.w * best.h) best = { x: k % C, y: (k / C) | 0, w, h }; } }
+    return best;
+  };
+  for (let s = 0; s < left.length; s++) {
+    if (!left[s] || seen[s]) continue; let comp = [s]; seen[s] = 1;
+    for (const k of comp) for (const n of [k + 1, k - 1, k + C, k - C]) if (left[n] && !seen[n]) { seen[n] = 1; comp.push(n); }
+    let hall = null;
+    for (let i = 0; i < 12 && comp.length; i++) {
+      const b = biggest(comp); if (!b) break; if (Math.min(b.w, b.h) < 2) { if (!i) for (const k of comp) grid[k] = SK.corridor; break; }
+      if (!hall) hall = addRoom(m, b.x, b.y, b.w, b.h, 'rect');
+      else for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) { m.grid[y * C + x] = BUILT; m.room[y * C + x] = hall.id; hall.cells.push([x, y]); }
+      comp = comp.filter(k => { const x = k % C, y = (k / C) | 0; return x < b.x || y < b.y || x >= b.x + b.w || y >= b.y + b.h; });
+    }
+  }
+}
+// Pyöreät salit: neliön muotoinen alue on ympyrä, muu kahdeksankulmio
+function sketchRounds(m, grid) {
+  const C = m.cols, seen = new Uint8Array(C * m.rows), list = [];
+  for (let s = 0; s < grid.length; s++) {
+    if (grid[s] !== SK.round || seen[s]) continue; const comp = [s]; seen[s] = 1;
+    for (const k of comp) for (const n of [k % C < C - 1 ? k + 1 : k, k % C ? k - 1 : k, k + C, k - C]) if (grid[n] === SK.round && !seen[n]) { seen[n] = 1; comp.push(n); }
+    const xs = comp.map(k => k % C), ys = comp.map(k => (k / C) | 0), x0 = Math.max(2, Math.min(...xs)), y0 = Math.max(2, Math.min(...ys)), w = Math.min(C - 3, Math.max(...xs)) - x0 + 1, h = Math.min(m.rows - 3, Math.max(...ys)) - y0 + 1; list.push({ comp, x0, y0, w, h });
+  }
+  for (const o of list) {
+    const { comp, x0, y0, w, h } = o, free = () => { for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) if (m.room[y * C + x] >= 0) return false; return true; }, touch = () => { for (let y = y0 - 1; y <= y0 + h; y++) for (let x = x0 - 1; x <= x0 + w; x++) if (m.room[y * C + x] >= 0) return true; return list.some(p => p !== o && p.x0 <= x0 + w && p.y0 <= y0 + h && p.x0 + p.w >= x0 && p.y0 + p.h >= y0); };   // kiinni toisessa salissa: suorakulmainen
+    if (w < 3 || h < 3 || !free()) { for (const k of comp) grid[k] = SK.corridor; continue; }
+    addRoom(m, x0, y0, w, h, touch() ? 'rect' : Math.abs(w - h) <= 1 && Math.min(w, h) >= 4 ? (w === h ? 'round' : 'oct') : Math.min(w, h) >= 5 ? 'oct' : 'rect');
+  }
+}
+function genSketch(m, rng, noise, opt) {
+  const C = m.cols, R = m.rows, N = C * R, anchors = opt.anchors || [], base = opt.sketchBase ?? opt.type, { grid } = fitSketch(unpackSketch(opt.sketch), C, R);
+  const near = (k, r, ok) => { const x = k % C, y = (k / C) | 0; for (let b = -r; b <= r; b++) for (let a = -r; a <= r; a++) if (inb(m, x + a, y + b) && ok((y + b) * C + x + a)) return true; return false; };
+  m.sketch = true;
+  // Kapeat luolan ja veden vedot vähintään kahden ruudun levyisiksi, jotta hahmo mahtuu
+  for (const v of [SK.cave, SK.water]) for (let k = 0; k < N; k++) {
+    if (grid[k] !== v) continue; const x = k % C, y = (k / C) | 0, sq = (a, b) => [[0, 0], [1, 0], [0, 1], [1, 1]].map(([p, q]) => inb(m, x + a + p, y + b + q) ? (y + b + q) * C + x + a + p : -1), all = [[0, 0], [-1, 0], [0, -1], [-1, -1]].map(([a, b]) => sq(a, b));
+    if (all.some(s => s.every(n => n >= 0 && grid[n] === v))) continue;
+    const s = all.find(q => q.every(n => n >= 0 && (grid[n] === v || !grid[n]))); if (s) for (const n of s) grid[n] = v;
+  }
+  // Kartan reunaan asti maalattu luola tai käytävä on sisäänkäynti
+  let door = null, mouthCave = false; if (opt.entrance !== false) { const seen = new Set();
+    for (let k = 0; k < N; k++) { const edge = q => { const x = q % C, y = (q / C) | 0; return (x === 0 || y === 0 || x === C - 1 || y === R - 1) && (grid[q] === SK.cave || grid[q] === SK.corridor); };
+      if (seen.has(k) || !edge(k)) continue; const run = [k]; seen.add(k);
+      for (const q of run) for (const n of [q % C < C - 1 ? q + 1 : q, q % C ? q - 1 : q, q + C, q - C]) if (n >= 0 && n < N && !seen.has(n) && edge(n)) { seen.add(n); run.push(n); }
+      if (!door || run.length > door.length) door = run; } }
+  if (door) { mouthCave = grid[door[door.length >> 1]] === SK.cave; const e = door[door.length >> 1], x = e % C, y = (e / C) | 0, side = x === 0 || x === C - 1; door = side ? [x, clamp(y, 3, R - 4)] : [clamp(x, 3, C - 4), y]; }   // ei kartan kulmassa
+  const inside = k => { const x = k % C, y = (k / C) | 0; return x >= 2 && y >= 2 && x < C - 2 && y < R - 2; };   // reunalle asti tulee vain sisäänkäynti ja vesi
+  sketchHalls(m, grid); sketchRounds(m, grid);
+  // Vesi: kivetön ranta ympärille; veden reuna pehmennetään maalatusta alueesta
+  const wet = new Uint8Array(N); let any = false;
+  for (let k = 0; k < N; k++) if (grid[k] === SK.water && m.grid[k] === ROCK) { m.grid[k] = CAVE; wet[k] = 1; any = true; }
+  if (any) {
+    for (let k = 0; k < N; k++) if (m.grid[k] === ROCK && grid[k] !== SK.corridor && near(k, 1, n => wet[n])) m.grid[k] = CAVE;
+    sketchWater(m, wet, noise);
+  }
+  for (let k = 0; k < N; k++) if (grid[k] === SK.cave && m.grid[k] === ROCK && inside(k)) m.grid[k] = CAVE;
+  // Luolan reuna elää siemenen mukaan, mutta ei kasva kiinni muihin alueisiin
+  const grown = []; for (let k = 0; k < N; k++) { const x = k % C, y = (k / C) | 0;
+    if (m.grid[k] === ROCK && x > 2 && y > 2 && x < C - 3 && y < R - 3 && noise.fbm(x * 0.45 + 7, y * 0.45 + 3, 2) > 0.55 && near(k, 1, n => grid[n] === SK.cave && m.grid[n] === CAVE) && !near(k, 2, n => m.grid[n] === BUILT || grid[n] === SK.corridor)) grown.push(k); }
+  for (const k of grown) m.grid[k] = CAVE;
+  for (let k = 0; k < N; k++) if (grid[k] === SK.corridor && m.grid[k] === ROCK && inside(k)) m.grid[k] = BUILT;
+  if (door) {
+    const [x, y] = door, far = [x, C - 1 - x, y, R - 1 - y], d = far.indexOf(Math.min(...far)), dx = [1, -1, 0, 0][d], dy = [0, 0, 1, -1][d], cave = mouthCave && !near((y + dy * 2) * C + x + dx * 2, 2, k => m.room[k] >= 0);   // salin seinään avautuva suu on käytävä
+    for (let n = 0; n < 3; n++) for (const o of cave ? [-1, 0, 1] : [0]) { const a = x + dx * n + (dy ? o : 0), b = y + dy * n + (dx ? o : 0), k = b * C + a; if (inb(m, a, b) && m.grid[k] === ROCK) m.grid[k] = cave ? CAVE : BUILT; }
+  }
+  sketchWalls(m);
+  // Käytävän pää, joka jää ruudun tai parin päähän toisesta alueesta, jatketaan perille
+  for (let k = 0; k < N; k++) {
+    if (grid[k] !== SK.corridor || m.grid[k] !== BUILT || m.room[k] >= 0) continue;
+    const x = k % C, y = (k / C) | 0, open = [0, 1, 2, 3].filter(d => walkable(get(m, x + DX4[d], y + DY4[d]))); if (open.length !== 1) continue;
+    const dx = -DX4[open[0]], dy = -DY4[open[0]], gap = [1, 2, 3].find(n => walkable(get(m, x + dx * n, y + dy * n))); if (gap > 1) for (let n = 1; n < gap; n++) m.grid[(y + dy * n) * C + x + dx * n] = BUILT;
+  }
+  for (const s of anchors) sketchStair(m, rng, s);
+  sketchWalls(m);
+  const drawn = m.rooms.length;
+  if (opt.sketchFill) placeRooms(m, rng, drawn + Math.max(1, Math.round(C * R / (150 - 20 * opt.density) * Math.min(1, opt.density))), true);
+  sketchChambers(m, wet);
+  // Sisäänkäynti: maalattu aukko, portti, luolan suu tai portaat
+  if (door && walkable(get(m, ...door))) m.entrance = door;
+  else if (opt.entrance !== false && opt.entry === 'gate') dungeonGate(m, makeRng((opt.seed ^ 0x6a7e) >>> 0));
+  const mouth = () => { const e = sketchMouth(m, rng); if (e) { m.entrance = e; sketchWalls(m); } };
+  if (opt.entrance !== false && !m.entrance && base !== 'dungeon' && m.chambers.length) mouth();
+  joinSketch(m, rng, opt, drawn);
+  if (m.waterF) computeWater(m, noise);
+  findDoors(m, rng);
+  if (opt.entrance !== false && !m.entrance) { const n = m.stairs.length; addStairs(m, rng, 1); if (m.stairs.length > n) { if (anchors.length) m.stairs.at(-1).goes = 'up'; } else { mouth(); joinSketch(m, rng, opt, m.rooms.length); m.doors = []; findDoors(m, rng); } if (m.waterF) computeWater(m, noise); }
+  addPillars(m, makeRng((opt.seed ^ 0x4b1d) >>> 0));
+  if (m.chambers.length) addRubble(m, rng, rng.ri(1, 3));
+  const own = m.stairs.find(s => s.link === undefined) ?? m.stairs[0], any1 = () => { const k = m.grid.findIndex((v, i) => walkable(v) && !(m.wet && m.wet[i])); return [k % C, (k / C) | 0]; };
+  const start = m.entrance ?? (own ? [own.x, own.y] : m.rooms[0] ? centerCell(m.rooms[0]) : any1());
+  connectDry(m, start, 'bridge'); ensureHallsReachable(m, start);
+  chamberLabels(m);
+  for (const r of m.rooms) if (!r.corridor) m.labels.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, anchor: centerCell(r) });
+  numberLabels(m, start);
+}
+// Luolan ja salin välissä on aina seinä; yhteys on käytävä tai ovi kuten muissakin kartoissa (luolan reuna piirretään epätasaisena)
+function sketchWalls(m) {
+  for (let i = 0; i < 3; i++) { if (i) fixDiagonals(m); for (const r of m.rooms) for (const [x, y] of r.cells) for (let d = 0; d < 4; d++) { const k = (y + DY4[d]) * m.cols + x + DX4[d]; if (m.grid[k] === CAVE) m.grid[k] = ROCK; } }
+}
+// Vesikenttä maalatuista ruuduista: reunalla pehmennetty keskiarvo, syvemmällä etäisyys rannasta
+function sketchWater(m, wet, noise) {
+  const C = m.cols, R = m.rows, at = (x, y) => wet[clamp(y, 0, R - 1) * C + clamp(x, 0, C - 1)], dist = new Float32Array(C * R).fill(99), q = [];
+  for (let k = 0; k < wet.length; k++) if (!wet[k]) { dist[k] = 0; q.push(k); }
+  for (let h = 0; h < q.length; h++) { const x = q[h] % C, y = (q[h] / C) | 0; for (let d = 0; d < 4; d++) { const nx = x + DX4[d], ny = y + DY4[d], n = ny * C + nx; if (inb(m, nx, ny) && dist[n] > dist[q[h]] + 1) { dist[n] = dist[q[h]] + 1; q.push(n); } } }
+  m.waterFlow = !dist.some(v => v > 3 && v < 99);   // kapea vesi virtaa, laaja lainehtii
+  m.waterF = (u, v) => {
+    const cx = Math.floor(u), cy = Math.floor(v); let s = 0, n = 0;
+    for (let b = -2; b <= 2; b++) for (let a = -2; a <= 2; a++) { const w = Math.exp(-((cx + a + 0.5 - u) ** 2 + (cy + b + 0.5 - v) ** 2) / 0.9); n += w; s += w * at(cx + a, cy + b); }
+    if (!s) return 2; const deep = dist[clamp(cy, 0, R - 1) * C + clamp(cx, 0, C - 1)];
+    return (0.45 - s / n) * 1.5 - (deep < 99 ? Math.max(0, deep - 2) * 0.5 : 2) + (noise.fbm(u * 0.8 + 31, v * 0.8 + 17, 2) - 0.5) * 0.35;
+  };
+}
+// Portaat toisesta kerroksesta: salin sisään, luolaan tai omaan pieneen huoneeseen, jos kohdalle ei ole piirretty mitään
+function sketchStair(m, rng, s) {
+  const C = m.cols, ring = [], own = []; for (let y = s.y - 1; y <= s.y + s.h; y++) for (let x = s.x - 1; x <= s.x + s.w; x++) { ring.push(y * C + x); if (x >= s.x && y >= s.y && x < s.x + s.w && y < s.y + s.h) own.push(y * C + x); }
+  const room = m.room[own[0]], whole = room >= 0 && own.every(k => m.room[k] === room) && !m.rooms[room].corridor;
+  if (!whole && ring.every(k => m.grid[k] === ROCK)) return anchorRooms(m, rng, [s]);
+  const kind = ring.some(k => m.grid[k] === CAVE) && !ring.some(k => m.grid[k] === BUILT) ? CAVE : BUILT;
+  if (!whole) for (const k of ring) if (m.grid[k] === ROCK || (kind === BUILT && own.includes(k))) m.grid[k] = kind;
+  m.stairs.push({ x: s.x, y: s.y, w: s.w, h: s.h, dir: s.dir, link: s.link, goes: s.goes, spiral: s.spiral, ...(whole ? { room } : {}) });
+}
+// Luolan kammiot: väljimmät kohdat, joihin numero, kalusteet ja väki tulevat
+function sketchChambers(m, wet) {
+  const C = m.cols, dist = new Int32Array(m.grid.length).fill(-1), q = [], dry = k => m.grid[k] === CAVE && !wet[k];
+  for (let k = 0; k < dist.length; k++) if (!dry(k)) { dist[k] = 0; q.push(k); }
+  for (let h = 0; h < q.length; h++) for (let d = 0; d < 4; d++) { const x = q[h] % C + DX4[d], y = ((q[h] / C) | 0) + DY4[d], n = y * C + x; if (inb(m, x, y) && dist[n] < 0) { dist[n] = dist[q[h]] + 1; q.push(n); } }
+  const list = []; for (let k = 0; k < dist.length; k++) if (dist[k] >= 2) list.push(k);
+  list.sort((a, b) => dist[b] - dist[a] || a - b);
+  for (const k of list) { const c = { x: k % C + 0.5, y: ((k / C) | 0) + 0.5, r: dist[k] + 0.5, asp: 1 }; if (m.chambers.every(o => Math.hypot(o.x - c.x, o.y - c.y) > Math.max(5, (o.r + c.r) * 1.15))) m.chambers.push(c); }
+  // Pieni tai kapea luola ilman väljää kohtaa saa silti yhden kammion
+  const seen = new Uint8Array(dist.length); for (const c of m.chambers) seen[Math.floor(c.y) * C + Math.floor(c.x)] = 2;
+  const done = new Uint8Array(dist.length); for (let s = 0; s < dist.length; s++) { if (!dry(s) || done[s]) continue; const comp = [s]; done[s] = 1; for (const k of comp) for (const n of [k + 1, k - 1, k + C, k - C]) if (n >= 0 && n < dist.length && dry(n) && !done[n]) { done[n] = 1; comp.push(n); }
+    if (comp.length >= 6 && !comp.some(k => seen[k] === 2) && !comp.some(k => [k + 1, k - 1, k + C, k - C].some(n => wet[n]))) { const k = comp.reduce((a, b) => dist[b] > dist[a] ? b : a); m.chambers.push({ x: k % C + 0.5, y: ((k / C) | 0) + 0.5, r: 1.5, asp: 1 }); } }
+}
+// Sisäänkäyntitunneli lähimmältä reunalta niin, ettei se puhkaise muita tiloja
+function sketchMouth(m, rng) {
+  const C = m.cols, R = m.rows, from = m.chambers.length ? m.chambers.map(c => [Math.floor(c.x), Math.floor(c.y)]) : m.rooms.filter(r => !r.corridor).map(centerCell), cand = [];
+  if (!from.length) for (let k = 0; k < m.grid.length; k++) if (walkable(m.grid[k]) && (k % 7 === 0 || from.length < 2)) from.push([k % C, (k / C) | 0]);   // pelkkä käytävä tai vesi
+  for (const [x, y] of from) for (let d = 0; d < 4; d++) {
+    const dx = DX4[d], dy = DY4[d], home = m.room[y * C + x]; let i = x, j = y, left = false, hits = 0, n = 0;
+    for (; inb(m, i, j); i += dx, j += dy, n++) for (const o of [-2, -1, 0, 1, 2]) { const a = i + (dy ? o : 0), b = j + (dx ? o : 0), v = get(m, a, b); if (o === 0 && v === ROCK) left = true; if (left && v !== ROCK && !(home >= 0 && m.room[b * C + a] === home)) hits++; }
+    cand.push({ x, y, ex: i - dx, ey: j - dy, n: n + hits * 20, cave: home < 0 });
+  }
+  if (!cand.length) return null; cand.sort((a, b) => a.n - b.n); const c = cand[0].n >= 20 ? cand[0] : cand[Math.min(cand.filter(q => q.n < 20).length - 1, rng.ri(0, 2))];
+  if (c.cave) { tunnel(m, rng, c.x + 0.5, c.y + 0.5, c.ex + 0.5, c.ey + 0.5, 1.25, true); fixDiagonals(m); }
+  else for (let x = c.x, y = c.y; ; x += Math.sign(c.ex - x), y += Math.sign(c.ey - y)) { const k = y * C + x; if (m.grid[k] === ROCK) m.grid[k] = BUILT; if (x === c.ex && y === c.ey) break; }
+  return [c.ex, c.ey];
+}
+// Käytävä jokaiseen osaan, johon ei muuten pääse: lähin ensin. Täytettyjen alueiden huoneille myös vaihtoehtoisia reittejä.
+function joinSketch(m, rng, opt, drawn) {
+  const C = m.cols, N = m.grid.length, skip = new Set();   // kartan kulman irralliset rantaruudut, joihin ei voi kaivaa
+  for (let it = 0; it < 200; it++) {
+    const comp = new Int32Array(N).fill(-1), list = [];
+    for (let s = 0; s < N; s++) if (walkable(m.grid[s]) && comp[s] < 0) { const q = [s]; comp[s] = list.length; for (const k of q) for (let d = 0; d < 4; d++) { const x = k % C + DX4[d], y = ((k / C) | 0) + DY4[d], n = y * C + x; if (inb(m, x, y) && walkable(m.grid[n]) && comp[n] < 0) { comp[n] = list.length; q.push(n); } } list.push(q); }
+    if (list.length < 2) break;
+    const mid = list.map(q => { const k = q.reduce((a, b) => (m.room[b] >= 0) > (m.room[a] >= 0) ? b : a), r = m.rooms[m.room[k]]; return r ? centerCell(r) : [q[q.length >> 1] % C, (q[q.length >> 1] / C) | 0]; });
+    const main = m.entrance ? comp[m.entrance[1] * C + m.entrance[0]] : comp[list.reduce((a, b) => b.length > a.length ? b : a)[0]];
+    let best = -1, bd = Infinity; for (let i = 0; i < list.length; i++) if (i !== main && !list[i].some(k => skip.has(k))) { let d = Infinity; for (const k of list[main]) d = Math.min(d, Math.hypot(k % C - mid[i][0], ((k / C) | 0) - mid[i][1])); if (d < bd) { bd = d; best = i; } }
+    if (best < 0) break; const [sx, sy] = mid[best], p = findPath(m, sx, sy, (x, y) => comp[y * C + x] === main, corridorCost(m, m.room[sy * C + sx] >= 0 ? m.room[sy * C + sx] : -2, -2), () => 0);
+    if (!p?.some(([x, y]) => comp[y * C + x] < 0)) { skip.add(list[best][0]); continue; } carvePath(m, p);
+  }
+  for (const r of m.rooms.slice(drawn)) if (!r.anchor && !r.corridor && rng.f() < opt.loops * 0.5) {
+    const near = m.rooms.filter(o => o !== r && !o.corridor).sort((a, b) => Math.hypot(a.x - r.x, a.y - r.y) - Math.hypot(b.x - r.x, b.y - r.y))[1]; if (!near) continue;
+    const [sx, sy] = centerCell(r), p = findPath(m, sx, sy, (x, y) => m.room[y * C + x] === near.id, corridorCost(m, r.id, near.id), () => 0); if (p) carvePath(m, p);
+  }
+}
 // ---------- Torni ----------
 // Pohja: pyöreä, neliö tai kahdeksankulmio kartan keskellä. ri = sisäseinän säde, R = ulkoseinän säde.
 // pick: 'round' / 'oval' / 'square' / 'oct'; muuten (satunnainen, vanhat tallennukset) arvotaan kuten ennen.
@@ -2453,7 +2632,7 @@ function nudgeLabels(m) {
     const [ai, aj] = l.anchor || [Math.floor(l.x), Math.floor(l.y)], rid = m.room && inb(m, ai, aj) ? m.room[aj * C + ai] : undefined, g0 = inb(m, ai, aj) ? m.grid[aj * C + ai] : null;
     let best = null, bd = Infinity;
     for (let j = Math.max(0, aj - 5); j <= Math.min(R - 1, aj + 5); j++) for (let i = Math.max(0, ai - 5); i <= Math.min(C - 1, ai + 5); i++) {
-      const k = j * C + i; if (!walkable(m.grid[k]) || m.grid[k] !== g0 || (rid !== undefined && rid >= 0 && m.room[k] !== rid)) continue;
+      const k = j * C + i; if (!walkable(m.grid[k]) || m.grid[k] !== g0 || (rid !== undefined && rid >= 0 && m.room[k] !== rid) || (m.sketch && m.dryReach && !m.dryReach[k])) continue;   // vanhat kartat ennallaan
       const x = i + 0.5, y = j + 0.5, d = Math.hypot(x - l.x, y - l.y); if (d >= bd || hitStairs(x, y)) continue;
       if (m.labels.some(o => o !== l && Math.abs(o.x - x) < 1.1 && Math.abs(o.y - y) < 0.9)) continue;
       best = [i, j]; bd = d;
@@ -7811,7 +7990,8 @@ function buildMap(opt) {
 function buildMapLocal(opt) {
   const [cols, rows] = opt.dims || SIZES[opt.size], m = makeMap(cols, rows);
   const rng = makeRng(opt.seed), noise = makeNoise(opt.seed * 7 + 1);
-  if (opt.type === 'dungeon') genDungeon(m, rng, opt);
+  if (sketched(opt)) genSketch(m, rng, noise, opt);
+  else if (opt.type === 'dungeon') genDungeon(m, rng, opt);
   else if (opt.type === 'mixed') genMixed(m, rng, noise, opt);
   else if (opt.type === 'tower') genTower(m, rng, { ...opt, tower: opt.tower || towerShape(cols, rows, opt.seed, opt.towerShape) });
   else if (opt.type === 'ship') genShip(m, rng, { ...opt, ship: opt.ship || shipPlan(cols, rows, opt.seed) });
