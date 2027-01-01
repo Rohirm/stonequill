@@ -1,5 +1,5 @@
 // Stonequill – Foundry-integraatio: asetukset, sivupalkin nappi ja API.
-import { StonequillApp } from './app.mjs';
+import { StonequillApp, clearStrayRegions } from './app.mjs';
 import * as generator from './generator.mjs';
 import { registerFlames } from './flames.mjs';
 
@@ -25,10 +25,13 @@ Hooks.once('init', () => {
 Hooks.on('refreshTile', tile => {
   if (game.user.isGM || !tile.mesh) return;
   // Merkintä tai (vanhemmissa sceneissä) Stonequillin kattokuvan nimi
-  const roof = tile.document.flags?.[MODULE_ID]?.roof || /-katto-\d+\.\w+$/.test(tile.document.texture?.src ?? '');
+  const roof = tile.document.flags?.[MODULE_ID]?.roof || /-katto-\d+(-\w+)?\.\w+$/.test(tile.document.texture?.src ?? '');
   if (!roof) return;
   tile.mesh.hoverFade = false;
 });
+
+// Valkoiset laikut pois, jos scene päivitettiin kesken piirron (myös pelaajilta)
+Hooks.on('canvasReady', () => { try { clearStrayRegions(); } catch (e) { console.warn('Stonequill: alueiden korostuksia ei voitu siivota', e); } });
 
 // Scenes-välilehden valikko: "Avaa Stonequillissa" Stonequillin tekemille sceneille.
 Hooks.on('getSceneContextOptions', (app, options) => {

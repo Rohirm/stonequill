@@ -348,6 +348,9 @@
       "none": "Ei jokea",
       "river": "Joki ja sillat"
     },
+    "CityStreets": "Kadut",
+    "CityStreetsTip": "Suorat kadut muodostavat ruutukaavan. Mutkittelevat kadut kaartelevat, ja talot seuraavat niitä. Katu on suora portin, torin, kapakan, temppelin, linnan ja siltojen kohdalla, ja rantakadut kulkevat suoraan joen vartta. Pienellä kartalla mutkia mahtuu vähemmän.",
+    "CityStreetsChoice": {"random": "Satunnainen", "straight": "Suorat", "winding": "Mutkittelevat"},
     "CityMark": "Temppeli ja linna",
     "CityMarkTip": "Kaupungin suuri rakennus. Temppelissä on eteinen, laiva, kuori alttareineen ja isommissa sakaristot. Linnalla on oma muuri, portti, piha, päärakennus ja kasarmi. Ne tulevat poikkikadun varrelle, ja kuja voi väistyä niiden tieltä. Pienellä kartalla kumpikaan ei aina mahdu.",
     "CityMarkChoice": {"random": "Satunnainen", "none": "Ei kumpaakaan", "temple": "Temppeli", "castle": "Linna", "both": "Temppeli ja linna"},
@@ -572,6 +575,7 @@
       },
       "Env": {
         "moatIce": "jäätynyt vallihauta",
+        "winding": "mutkittelevia katuja",
         "cityTemple": "temppeli kaupungissa",
         "cityCastle": "linna kaupungissa",
         "riverIsle": "saari joen keskellä",

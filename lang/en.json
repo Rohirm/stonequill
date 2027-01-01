@@ -348,6 +348,9 @@
       "none": "No river",
       "river": "River and bridges"
     },
+    "CityStreets": "Streets",
+    "CityStreetsTip": "Straight streets form a grid. Winding streets curve, and the houses follow them. A street runs straight by the gate, the square, the tavern, the temple, the castle and the bridges, and the quays follow the river. A small map has room for fewer bends.",
+    "CityStreetsChoice": {"random": "Random", "straight": "Straight", "winding": "Winding"},
     "CityMark": "Temple and castle",
     "CityMarkTip": "The city's great building. The temple has a narthex, a nave, a sanctuary with an altar and, when larger, vestries. The castle has its own wall, gate, yard, keep and barracks. They stand along a cross street, and an alley may give way to them. On a small map they do not always fit.",
     "CityMarkChoice": {"random": "Random", "none": "Neither", "temple": "Temple", "castle": "Castle", "both": "Temple and castle"},
@@ -572,6 +575,7 @@
       },
       "Env": {
         "moatIce": "a frozen moat",
+        "winding": "winding streets",
         "cityTemple": "a temple in the city",
         "cityCastle": "a castle in the city",
         "riverIsle": "an island in the river",

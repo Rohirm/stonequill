@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { ROUGH, WEATHERS, underground, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { ROUGH, WEATHERS, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
@@ -77,6 +77,7 @@ const HARBOR_SIDES = keyed('HarborSideChoice', ['random', 'bottom', 'top', 'left
 const ALEHOUSES = keyed('AlehouseChoice', ['random', 'none', 'yes']);
 const FOLKS = keyed('InhabitantsChoice', ['none', 'random', ...INHABITANTS]);
 const TRAPS = keyed('TrapsChoice', ['none', 'few', 'many']);
+const STREET_LIST = keyed('CityStreetsChoice', ['random', ...CITY_STREETS]);
 const WEATHER_LIST = keyed('WeatherChoice', ['clear', 'random', ...Object.keys(WEATHERS).slice(1)]), ENC_ROUGH = keyed('EncRoughChoice', ['random', 'none', 'mix', ...ROUGH]);
 const SEASON_LIST = keyed('SeasonChoice', ['random', ...SEASONS]), TERRAIN_LIST = keyed('TerrainChoice', ['random', ...TERRAINS]), OUTDOOR = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'inn', 'barrow', 'encounter'];
 const TIME_LIST = keyed('TimeChoice', TIMES);
@@ -180,7 +181,7 @@ function defaultStack(type) {
   const f = newFloor(1, tavern ? { type, part: 'ground' } : { type });
   f.density = 5; f.loops = 1; f.layout = 'random'; delete f.deck;
   Object.assign(f, { variant: 'random', caveShape: 'random', water: 'random', towerShape: 'random', fortShape: 'random', wallTowers: 'random', keepShape: 'random',
-    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', innShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', riverLife: 'random', cityMark: 'random', alehouse: 'random', harborSide: 'random' });
+    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', innShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', riverLife: 'random', cityMark: 'random', cityStreets: 'random', alehouse: 'random', harborSide: 'random' });
   const d = { floors: [f], current: 0, direction: 'down', main: 0 };
   if (type === 'ship') {
     f.deck = 'deck'; f.layout = 'random';
@@ -312,7 +313,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       showCondition: d.floors.some(x => x.type !== 'encounter' && CONDITION_TYPES.includes(x.type)), conditions: choices(CONDITIONS, d.condition ?? 'intact'),
       isHarbor: TAVERN_TYPES.includes(f.type), harborParts: choices(f.type === 'mansion' ? MANSION_PARTS : f.type === 'castle' ? CASTLE_PARTS : HARBOR_PARTS, partOf(f)),
       showTavernShape: isHarborDesign(d) && !d.floors.some(x => ['mansion', 'castle'].includes(x.type)), tavernShapes: choices(TAVERN_SHAPES, d.tavernShape ?? 'wide'),
-      showRiver: f.type === 'city' && partOf(f) === 'ground', riverList: choices(RIVERS, f.river ?? 'none'), cityMarkList: choices(CITY_MARK_LIST, f.cityMark ?? 'none'), riverLifeList: choices(RIVER_LIVES, f.riverLife ?? 'none'), alehouseList: choices(ALEHOUSES, f.alehouse ?? 'none'),
+      showRiver: f.type === 'city' && partOf(f) === 'ground', riverList: choices(RIVERS, f.river ?? 'none'), cityStreetsList: choices(STREET_LIST, f.cityStreets ?? 'straight'), cityMarkList: choices(CITY_MARK_LIST, f.cityMark ?? 'none'), riverLifeList: choices(RIVER_LIVES, f.riverLife ?? 'none'), alehouseList: choices(ALEHOUSES, f.alehouse ?? 'none'),
       showHidden: d.floors.some(x => FOLK_TYPES.includes(x.type)), trapList: choices(TRAPS, d.traps ?? 'none'), locks: !!d.locks, treasure: !!d.treasure, startList: choices(startOptions(d), startsValue(d)), lightList: choices(LIGHT_MODES, lightsValue(d)), timeList: choices(TIME_LIST, timeOf(d)), showLand: d.floors.some(x => OUTDOOR.includes(x.type)), seasonList: choices(SEASON_LIST, seasonChoice(d)), showWeather: d.floors[0].type !== 'area' && !underground(d), weatherList: choices(WEATHER_LIST, d.weather ?? 'clear'), terrainList: choices(TERRAIN_LIST, terrainChoice(d)), tokens: !!d.tokens, hideFoes: d.hideFoes ?? true,
       showFolk: FOLK_TYPES.includes(f.type), folkAmount: f.folkAmount ?? 5, folkList: choices(FOLKS, f.inhabitants ?? 'none'),
       showDwRiver: f.type === 'dungeon' && ['dwarf', 'random'].includes(f.variant ?? 'random'), dwRiverList: choices(DW_RIVERS, f.dwRiver ?? 'none'),
@@ -494,6 +495,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (f.type === 'city' && f.part === 'ground') f.river = prevType !== 'city' && f.river == null ? 'random' : str('f-river', f.river ?? 'none');
       if (f.type === 'city' && f.part === 'ground') f.riverLife = prevType !== 'city' && f.riverLife == null ? 'random' : str('f-riverlife', f.riverLife ?? 'none');
       if (f.type === 'city' && f.part === 'ground') f.cityMark = prevType !== 'city' && f.cityMark == null ? 'random' : str('f-citymark', f.cityMark ?? 'none');
+      if (f.type === 'city' && f.part === 'ground') f.cityStreets = prevType !== 'city' && f.cityStreets == null ? 'random' : str('f-citystreets', f.cityStreets ?? 'straight');
       if (f.type === 'city' && f.part === 'ground') f.alehouse = prevType !== 'city' && f.alehouse == null ? 'random' : str('f-alehouse', f.alehouse ?? 'none');
       if (f.type === 'castle' && f.part === 'ground') f.castleKeep = prevType !== 'castle' && f.castleKeep == null ? 'random' : str('f-castleKeep', f.castleKeep ?? 'rect');
       if (f.type === 'castle' && f.part === 'ground') f.moat = prevType !== 'castle' && f.moat == null ? 'random' : str('f-moat', f.moat ?? 'none');
@@ -845,7 +847,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       try { const th = await scene.createThumbnail(); if (th?.thumb) await scene.update({ thumb: th.thumb }); } catch (e) { console.warn('Stonequill: pikkukuvaa ei voitu luoda', e); }
       ui.notifications.info(t('Updated', { name: scene.name, walls: scene.walls.size }));
       if (res.renamed) ui.notifications.warn(t('NotesKept', { n: res.renamed }), { permanent: true });
-      if (canvas.scene?.id === scene.id) await canvas.draw();
+      if (canvas.scene?.id === scene.id) { await canvasSettled(scene); await canvas.draw(); clearStrayRegions(); }
     } catch (err) {
       console.error(err);
       ui.notifications.error(`Stonequill: ${err.message}`);
@@ -888,7 +890,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
         // Häviötön WebP (laatu 1): samat pikselit kuin PNG, noin kolmannes koosta. Jos selain ei osaa WebP:tä, tulee PNG.
         const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 1));
         const ext = blob.type === 'image/webp' ? 'webp' : 'png';
-        const fileName = `${exportFileName(opt, P)}${d.floors.length > 1 ? `-k${i + 1}` : ''}.${ext}`;
+        const base = `${exportFileName(opt, P)}${d.floors.length > 1 ? `-k${i + 1}` : ''}`, fileName = `${base}-${await contentMark(blob)}.${ext}`;
         const res = await FP.upload('data', folder, new File([blob], fileName, { type: blob.type }), {}, { notify: false });
         if (!res || res.status === 'error') throw new Error(res?.message ?? t('SaveFailed'));
         // Kylän talojen katot omiksi kuvikseen (Foundryn kattotiilet)
@@ -896,7 +898,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
         if (m.houses && d.roofs !== false) for (let k = 0; k < m.houses.length; k++) {
           if (m.houses[k].noRoof) continue;   // raunio: katto sortunut
           const rc = renderRoof(m.houses[k], P, opt.seed * 31 + k, m.openings, colorModeOf(d) === 'simple' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? '#d6a184' : '#e3c78c') : null, colorModeOf(d) === 'advanced' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? 'tile' : 'thatch') : null, snowy(m)), rb = await new Promise(r => rc.toBlob(r, 'image/webp', 1));
-          const rn = `${fileName.replace(/\.\w+$/, '')}-katto-${k + 1}.${rb.type === 'image/webp' ? 'webp' : 'png'}`;
+          const rn = `${base}-katto-${k + 1}-${await contentMark(rb)}.${rb.type === 'image/webp' ? 'webp' : 'png'}`;
           const rr = await FP.upload('data', folder, new File([rb], rn, { type: rb.type }), {}, { notify: false });
           if (!rr || rr.status === 'error') throw new Error(rr?.message ?? t('SaveFailed'));
           roofs.push({ ...roofRect(m.houses[k]), src: rr.path ?? `${folder}/${rn}` });
@@ -1069,8 +1071,33 @@ export async function replaceSceneContent(scene, data) {
   const moved = scene.tokens.filter(tk => gone.includes(tk.level)).map(tk => ({ _id: tk.id, level: data.initialLevel }));
   if (moved.length) await scene.updateEmbeddedDocuments('Token', moved);
   if (gone.length) await scene.deleteEmbeddedDocuments('Level', gone);
+  await canvasSettled(scene);   // kuvan vaihto piirtää kartan uudelleen; alueet lisätään vasta sen jälkeen
   for (const [type, key] of [['Wall', 'walls'], ['Region', 'regions'], ['AmbientLight', 'lights'], ['Tile', 'tiles']])
     if (data[key]?.length) await scene.createEmbeddedDocuments(type, data[key]);
+}
+
+// Odottaa, että katseltavan scenen käynnissä olevat ja jonossa olevat piirrot ovat valmiit (enintään limit ms).
+export async function canvasSettled(scene, { step = 60, calm = 4, limit = 60000 } = {}) {
+  if (globalThis.canvas?.scene?.id !== scene.id) return;
+  for (let t = 0, still = 0; t < limit && still < calm; t += step) { await new Promise(r => setTimeout(r, step)); still = canvas.loading ? 0 : still + 1; }
+}
+// Jos kartta piirretään uudelleen kesken alueen piirtymisen, Foundry jättää alueen korostuksen kartalle valkoisena laikkuna
+// sivun lataukseen asti. Poistetaan korostukset, joiden aluetta ei enää ole piirrettynä.
+export function clearStrayRegions(layer = globalThis.canvas?.regions) {
+  let n = 0;
+  for (const mesh of [...(layer?._highlights?.children ?? [])]) {
+    const r = mesh.region; if (!r || r.isPreview) continue;
+    if (r.destroyed || (r.document?._object && r.document._object !== r)) { mesh.destroy({ children: true }); n++; }
+  }
+  return n;
+}
+
+// Kuvan sisällöstä laskettu tunnus tiedostonimeen. Samalla nimellä tallennettu uusi kuva näkyisi vanhana
+// (Foundry ja selain muistavat kuvat nimen mukaan) ja vaihtuisi myös muihin sceneihin, jotka käyttävät samaa tiedostoa.
+export async function contentMark(blob) {
+  const b = new Uint8Array(await blob.arrayBuffer()); let h = 0x811c9dc5, k = 0x9e3779b9;
+  for (let i = 0; i < b.length; i++) { h = Math.imul(h ^ b[i], 0x01000193); k = Math.imul(k ^ b[i], 0x85ebca6b) ^ (k >>> 15); }
+  return ((h >>> 0).toString(36) + (k >>> 0).toString(36)).slice(0, 12);
 }
 
 async function ensureFolder(path) {
