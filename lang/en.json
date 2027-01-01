@@ -1277,6 +1277,7 @@
     "PlayerLook": "Look",
     "PlayerParchment": "Old parchment",
     "PlayerSame": "Same as the map",
+    "PlayerTornTip": "The corner is rolled every time you tick the box. Untick and tick it again to burn another corner.",
     "PlayerTorn": "Part of the map has burnt away",
     "PlayerNumbers": "Numbers and letter codes",
     "PlayerSecrets": "Secret rooms",

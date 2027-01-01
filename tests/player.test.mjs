@@ -37,3 +37,10 @@ test('area map: unknown places lose their mark, name and path', () => {
     assert.equal(T.roads.filter(r => ['high', 'road'].includes(r.kind)).length, main);
   }
 });
+
+test('ticking the burnt corner again always moves it, and every corner comes up', async () => {
+  const { nextCorner } = await import('../scripts/player.mjs'), seen = new Set(); let c = null;
+  for (let i = 0; i < 200; i++) { const n = nextCorner(c); assert.ok(n >= 0 && n < 4 && n !== c); c = n; seen.add(n); }
+  assert.equal(seen.size, 4);
+  assert.deepEqual([0, 0.3, 0.6, 0.99].map(v => nextCorner(null, () => v)), [0, 1, 2, 3]);
+});

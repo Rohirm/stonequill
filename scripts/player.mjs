@@ -68,16 +68,20 @@ export function hidePlaces(T, known) {
 // Pehmeä kohina 0–1 pienestä satunnaisruudukosta
 const noiseOf = seed => { const r = rngOf(seed), N = 64, g = Float32Array.from({ length: N * N }, () => r.f()), s = t => t * t * (3 - 2 * t), v = (x, y) => { const i = Math.floor(x), j = Math.floor(y), u = s(x - i), w = s(y - j), q = (a, b) => g[((b % N + N) % N) * N + ((a % N + N) % N)]; return (q(i, j) * (1 - u) + q(i + 1, j) * u) * (1 - w) + (q(i, j + 1) * (1 - u) + q(i + 1, j + 1) * u) * w; }; return (x, y) => v(x, y) * 0.55 + v(x * 2.1 + 9, y * 2.1 + 5) * 0.28 + v(x * 4.3 + 3, y * 4.3 + 17) * 0.17; };
 
+// Seuraava palanut nurkka: mikä tahansa muu kuin edellinen, jotta vaihdos näkyy
+export const nextCorner = (last, rnd = Math.random) => last == null ? Math.floor(rnd() * 4) : (last + 1 + Math.floor(rnd() * 3)) % 4;
+
 // Piirtää valmiin karttakuvan vanhalle pergamentille: reunukset, rosoiset reunat, tahrat ja taitokset.
-// colour = säilytä haalistuneet värit (aluekartta); torn = osa kartasta on palanut pois.
-export function parchment(src, { seed = 1, colour = false, torn = false, plain = false } = {}) {
+// colour = säilytä haalistuneet värit (aluekartta); torn = osa kartasta on palanut pois;
+// corner = palanut nurkka 0–3 (vasen ylä, oikea ylä, vasen ala, oikea ala), ilman sitä siemenestä.
+export function parchment(src, { seed = 1, colour = false, torn = false, corner = null, plain = false } = {}) {
   const pad = Math.round(Math.max(src.width, src.height) * 0.035), W = src.width + pad * 2, H = src.height + pad * 2, L = Math.max(W, H), U = L / 100;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(src, pad, pad);
   const n = noiseOf(seed ^ 0x9a7c), r = rngOf(seed ^ 0x51e7), im = x.getImageData(0, 0, W, H), d = im.data;
   // Hitaasti vaihtuvat arvot lasketaan harvaan ruudukkoon ja tasoitetaan
   const q = Math.max(4, Math.round(U * 0.35)), GW = Math.ceil(W / q) + 2, GH = Math.ceil(H / q) + 2, tone = new Float32Array(GW * GH), fade = new Float32Array(GW * GH), edge = new Float32Array(GW * GH), burn = new Float32Array(GW * GH).fill(99);
   const spots = Array.from({ length: 4 }, () => ({ x: r.f() * 100 * W / L, y: r.f() * 100 * H / L, r: r.rf(4, 11), ring: r.f() < 0.5 }));
-  const cx = r.f() < 0.5 ? 0 : W / U, cy = r.f() < 0.5 ? 0 : H / U, far = Math.hypot(W, H) / U * 0.47;
+  const own = (r.f() < 0.5 ? 0 : 1) + (r.f() < 0.5 ? 0 : 2), side = corner ?? own, cx = side & 1 ? W / U : 0, cy = side & 2 ? H / U : 0, far = Math.hypot(W, H) / U * 0.47;
   for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) { const u = i * q / U, v = j * q / U, k = j * GW + i; let t = (n(u / 16, v / 16) - 0.5) * 0.34;
     for (const s of spots) { const e = Math.hypot(u - s.x, v - s.y) / s.r + (n(u / 5 + 30, v / 5) - 0.5) * 0.3; t -= s.ring ? Math.exp(-(((e - 1) / 0.07) ** 2)) * 0.13 + (e < 1 ? 0.035 : 0) : Math.max(0, 1 - e) * 0.16; }
     const b = Math.min(u, v, W / U - u, H / U - v); edge[k] = b - 0.35 - n(u / 2.2, v / 2.2) * 1.5; t -= Math.max(0, 1 - b / 7) ** 2 * 0.28; tone[k] = t; fade[k] = 0.72 + Math.min(1, Math.max(0, n(u / 11 + 50, v / 11 + 8) * 1.5 - 0.2)) * 0.28;

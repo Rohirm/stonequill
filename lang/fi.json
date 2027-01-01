@@ -1277,6 +1277,7 @@
     "PlayerLook": "Ulkoasu",
     "PlayerParchment": "Vanha pergamentti",
     "PlayerSame": "Sama kuin kartassa",
+    "PlayerTornTip": "Nurkka arvotaan joka kerta, kun laitat ruksin. Ota ruksi pois ja laita se uudelleen, niin toinen nurkka palaa.",
     "PlayerTorn": "Osa kartasta on palanut pois",
     "PlayerNumbers": "Numerot ja kirjainkoodit",
     "PlayerSecrets": "Salahuoneet",
