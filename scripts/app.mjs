@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
@@ -24,6 +24,7 @@ const newFloor = (n, from = {}) => ({
   layout: from.type === 'ship' ? 'corridor' : from.layout ?? 'random',
   ...(from.type === 'ship' ? { deck: from.deck ?? 'below' } : {}),
   ...(from.part === 'upper' ? { innRooms: 'random' } : {}),
+  ...(from.type === 'area' ? { areaDelta: 'random' } : {}),
   ...(from.type === 'encounter' ? { encSite: 'random', encRuins: 'random', encCover: true } : {}),
 });
 // Kohtaamisen maasto arvotaan oletuksena. Itse valittu maasto säilyy, ja muihin karttatyyppeihin palatessa arvonta poistuu.
@@ -38,7 +39,7 @@ const DEFAULT_DESIGN = () => ({
 const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['sewer'], ['mine'], ['inn'], ['encounter'], ['area']].map(([v, dis]) => [v, `Type.${v}`, dis]);
 const keyed = (prefix, vals) => vals.map(v => [v, `${prefix}.${String(v).replace('.', '_')}`]);   // piste on käännösavaimissa erotin
 // Aluekartan valinnat: [kenttä, vaihtoehdot, oletus]; "random" arvotaan siemenestä
-const AREA_FIELDS = [['areaCoast', 'AreaCoastChoice', ['random', ...AREA_COASTS], 'random'], ...['Mountains', 'Hills', 'Forest', 'Marsh'].map(k => [`area${k}`, 'AreaAmountChoice', ['random', ...Object.keys(AREA_AMOUNTS)], 'random']), ['areaRiver', 'AreaRiverChoice', ['random', ...AREA_RIVERS], 'random'],
+const AREA_FIELDS = [['areaCoast', 'AreaCoastChoice', ['random', ...AREA_COASTS], 'random'], ...['Mountains', 'Hills', 'Forest', 'Marsh'].map(k => [`area${k}`, 'AreaAmountChoice', ['random', ...Object.keys(AREA_AMOUNTS)], 'random']), ['areaRiver', 'AreaRiverChoice', ['random', ...AREA_RIVERS], 'random'], ['areaDelta', 'AreaDeltaChoice', ['random', ...AREA_DELTAS], 'none'],   // vanhat kartat: ei suistoa
   ['areaSettle', 'AreaAmountChoice', ['random', ...Object.keys(AREA_AMOUNTS)], 'random'], ['areaNames', 'AreaNamesChoice', AREA_NAMES, 'main'], ['areaScale', 'AreaScaleChoice', AREA_SCALES, '2mi'], ['areaGrid', 'AreaGridChoice', AREA_GRIDS, 'none']];
 const STYLES = keyed('Style', ['stipple', 'hatch', 'solid', 'grey']);
 const SIZE_LABELS = keyed('SizeChoice', ['s', 'm', 'l']);
@@ -505,7 +506,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       this.#save();
       return d;
     }
-    if (f.type === 'area') for (const [k, , , def] of AREA_FIELDS) f[k] = str(`f-${k}`, f[k] ?? def);
+    if (f.type === 'area') for (const [k, , , def] of AREA_FIELDS) f[k] = str(`f-${k}`, f[k] ?? (k === 'areaDelta' && prevType !== 'area' ? 'random' : def));
     f.layout = str('f-layout', f.layout ?? 'random');
     if (canBattle(d, d.current)) f.battlements = bool('f-battlements', f.battlements ?? false);
     if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random');

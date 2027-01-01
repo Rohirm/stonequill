@@ -1260,6 +1260,9 @@
       "none": "No great river",
       "river": "Great river"
     },
+    "AreaDelta": "River delta",
+    "AreaDeltaTip": "The widest river that reaches the sea splits into a delta: several mouths, islands and wetland. Needs a coast and looks best with the great river. If the shore has no room, there is no delta.",
+    "AreaDeltaChoice": {"random": "Random", "none": "No delta", "delta": "River delta"},
     "AreaSettle": "Settlements",
     "AreaSettleTip": "Amount of cities, castles, villages and inns. Without settlements the map only has places of the wild, such as ruins and towers, and no roads.",
     "AreaNames": "Names on the map",

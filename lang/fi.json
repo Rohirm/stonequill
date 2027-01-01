@@ -1260,6 +1260,9 @@
       "none": "Ei virtaa",
       "river": "Suuri virta"
     },
+    "AreaDelta": "Jokisuisto",
+    "AreaDeltaTip": "Levein mereen laskeva joki haarautuu suistoksi: useita suita, saaria ja kosteikkoa. Vaatii rannikon ja näyttää parhaalta suuren virran kanssa. Jos rannalla ei ole tilaa, suistoa ei tule.",
+    "AreaDeltaChoice": {"random": "Satunnainen", "none": "Ei suistoa", "delta": "Jokisuisto"},
     "AreaSettle": "Asutusta",
     "AreaSettleTip": "Kaupunkien, linnojen, kylien ja majatalojen määrä. Ilman asutusta kartalla on vain erämaan paikkoja, kuten raunioita ja torneja, eikä teitä ole.",
     "AreaNames": "Nimet kartalla",
