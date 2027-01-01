@@ -1,6 +1,7 @@
 // Every fire, torch and lantern on the map has a light the GM can switch, lit only where somebody is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { loadApp } from './helpers.mjs';
 import { g, TYPES, design, build } from './helpers.mjs';
 const FURN = ['campsite', 'brazier', 'forge', 'hearth', 'oven', 'stove', 'cauldron'], FEAT = ['campfire', 'beacon', 'firepit', 'hearth', 'torch', 'lantern'];
 const make = (f, o = {}) => { const { m, opt } = build(design([f], { time: 'day', ...o })); return { m, opt, all: g.allLights(m, opt) }; };
@@ -39,3 +40,10 @@ test('unlit fires are hidden lights in the scene, which the GM can switch on', (
   assert.equal(lights.length, all.length); lights.forEach((l, i) => { assert.equal(l.hidden, !!all[i].off);});
 });
 test('no furniture, no added torches or candles', () => { const { m } = make({ type: 'dungeon', seed: 1 }, { furniture: false }); assert.ok(!m.fires.some(f => f.wall || f.table)); });
+test('the light setting: by people, all lit or all out', async () => {
+  const lamps = o => { const d = design([{ type: 'mine', seed: 3, ...o.floor }], o), { m, opt } = build(d); return g.foundryScene([{ m, opt, src: 'x' }], d, 100).lights.map(l => l.hidden); };
+  assert.ok(lamps({}).length > 3 && lamps({}).every(h => h), 'nobody there'); assert.ok(lamps({ floor: { inhabitants: 'dwarves' } }).some(h => !h) || lamps({ floor: { inhabitants: 'orcs' } }).some(h => !h), 'people there');
+  assert.ok(lamps({ lightsOn: 'all' }).every(h => !h)); assert.ok(lamps({ lightsOn: 'none', floor: { inhabitants: 'orcs' } }).every(h => h));
+  assert.deepEqual(lamps({ lightsOn: true }), lamps({})); assert.ok(lamps({ lightsOn: false }).every(h => h));   // saved before the choice was a list
+  const A = await loadApp(); assert.equal(A.DEFAULT_DESIGN().lightsOn, 'auto');
+});

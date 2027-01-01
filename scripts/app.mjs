@@ -30,7 +30,7 @@ const newFloor = (n, from = {}) => ({
 const defaultTerrain = (type, prev, now = 'green') => type === 'encounter' && now === 'green' ? { terrain: 'random' } : prev === 'encounter' && now === 'random' ? { terrain: 'green' } : {};
 const DEFAULT_DESIGN = () => ({
   style: 'stipple', size: 'm', scale: '5ft', title: '', colors: 'advanced', letters: true,
-  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true, tokens: true, hideFoes: true, starts: 'npc',
+  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: 'auto', tokens: true, hideFoes: false, starts: 'npc',
   direction: 'down', floorHeight: 10, stairsPerLink: 1, stairSeed: randomSeed(), shipStairs: 'ends', tavernShape: 'random',
   floors: [newFloor(1)], current: 0,
 });
@@ -79,6 +79,9 @@ const TRAPS = keyed('TrapsChoice', ['none', 'few', 'many']);
 const SEASON_LIST = keyed('SeasonChoice', ['random', ...SEASONS]), TERRAIN_LIST = keyed('TerrainChoice', ['random', ...TERRAINS]), OUTDOOR = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'inn', 'barrow', 'encounter'];
 const TIME_LIST = keyed('TimeChoice', TIMES);
 const STARTS = keyed('StartsChoice', ['none', 'npc', 'all']), startsValue = d => d.starts === true ? 'all' : d.starts || 'none';
+// Kun asukkaat luodaan tokeneina, heille ei tule merkkejä: valittavana on vain pelaajien saapumispaikka
+const startOptions = d => d.tokens && d.floors.some(x => FOLK_TYPES.includes(x.type)) ? [[startsValue(d) === 'none' ? 'none' : 'npc', 'StartsTokens.none'], ['all', 'StartsTokens.all']] : STARTS;
+const LIGHT_MODES = keyed('LightModeChoice', ['auto', 'all', 'none']), lightsValue = d => d.lightsOn === false ? 'none' : ['all', 'none'].includes(d.lightsOn) ? d.lightsOn : 'auto';
 const DW_RIVERS = keyed('DwRiverChoice', ['random', 'none', 'river']);
 const TAVERN_TYPES = ['harbor', 'village', 'city', 'mansion', 'castle', 'inn'];
 const partPrefix = type => type === 'mansion' ? 'Mansion' : type === 'castle' ? 'Castle' : 'Tavern';
@@ -117,7 +120,7 @@ const choices = (list, value) => list.map(([v, label, disabled]) => ({ value: v,
 function loadDesign(saved, editor = false) {
   const d = DEFAULT_DESIGN();
   if (!saved || typeof saved !== 'object' || !Object.keys(saved).length) return d;   // {} = editoria ei ole vielä käytetty
-  if (!editor) { d.tokens = false; d.starts = 'none'; }   // ennen oletuksen vaihtoa tallennettu kartta: tokeneita tai merkkejä ei lisätä pyytämättä
+  if (!editor) { d.tokens = false; d.starts = 'none'; d.hideFoes = true; }   // ennen oletuksen vaihtoa tallennettu kartta: tokeneita tai merkkejä ei lisätä pyytämättä
   if (!Array.isArray(saved.floors)) {
     const { type, density, loops, seed, ...rest } = saved;
     return { ...d, ...rest, floors: [{ ...newFloor(1), type: type ?? 'cave', density: density ?? 3, loops: loops ?? 0.4, seed: seed ?? randomSeed() }], current: 0 };
@@ -306,7 +309,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       isHarbor: TAVERN_TYPES.includes(f.type), harborParts: choices(f.type === 'mansion' ? MANSION_PARTS : f.type === 'castle' ? CASTLE_PARTS : HARBOR_PARTS, partOf(f)),
       showTavernShape: isHarborDesign(d) && !d.floors.some(x => ['mansion', 'castle'].includes(x.type)), tavernShapes: choices(TAVERN_SHAPES, d.tavernShape ?? 'wide'),
       showRiver: f.type === 'city' && partOf(f) === 'ground', riverList: choices(RIVERS, f.river ?? 'none'), alehouseList: choices(ALEHOUSES, f.alehouse ?? 'none'),
-      showHidden: d.floors.some(x => FOLK_TYPES.includes(x.type)), trapList: choices(TRAPS, d.traps ?? 'none'), locks: !!d.locks, treasure: !!d.treasure, startList: choices(STARTS, startsValue(d)), timeList: choices(TIME_LIST, timeOf(d)), showLand: d.floors.some(x => OUTDOOR.includes(x.type)), seasonList: choices(SEASON_LIST, seasonChoice(d)), terrainList: choices(TERRAIN_LIST, terrainChoice(d)), tokens: !!d.tokens, hideFoes: d.hideFoes ?? true,
+      showHidden: d.floors.some(x => FOLK_TYPES.includes(x.type)), trapList: choices(TRAPS, d.traps ?? 'none'), locks: !!d.locks, treasure: !!d.treasure, startList: choices(startOptions(d), startsValue(d)), lightList: choices(LIGHT_MODES, lightsValue(d)), timeList: choices(TIME_LIST, timeOf(d)), showLand: d.floors.some(x => OUTDOOR.includes(x.type)), seasonList: choices(SEASON_LIST, seasonChoice(d)), terrainList: choices(TERRAIN_LIST, terrainChoice(d)), tokens: !!d.tokens, hideFoes: d.hideFoes ?? true,
       showFolk: FOLK_TYPES.includes(f.type), folkAmount: f.folkAmount ?? 5, folkList: choices(FOLKS, f.inhabitants ?? 'none'),
       showDwRiver: f.type === 'dungeon' && ['dwarf', 'random'].includes(f.variant ?? 'random'), dwRiverList: choices(DW_RIVERS, f.dwRiver ?? 'none'),
       showInnShape: f.type === 'inn' && partOf(f) === 'ground', innShapes: choices(INN_SHAPE_LIST, f.innShape ?? 'random'),
@@ -523,7 +526,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       style: str('mapStyle', d.style), doorStyle: str('doorStyle', d.doorStyle ?? 'swing'), condition: str('condition', d.condition ?? 'intact'), size: str('size', d.size), scale: str('scale', d.scale), title: str('mapTitle', d.title).trim(),
       numbers: bool('numbers', d.numbers), showTitle: bool('showTitle', d.showTitle !== false), frame: bool('frame', d.frame), grid: bool('grid', d.grid),
       showWalls: bool('showWalls', d.showWalls), time: str('time', timeOf(d)), season: str('season', seasonChoice(d)), terrain: str('terrain', terrainChoice(d)), exportP: num('exportP', d.exportP),
-      lights: bool('lights', d.lights), lightsOn: bool('lightsOn', d.lightsOn),
+      lights: bool('lights', d.lights), lightsOn: str('lightsOn', lightsValue(d)),
       direction: str('direction', d.direction), floorHeight: Math.max(1, num('floorHeight', d.floorHeight) || 10),
       stairsPerLink: num('stairsPerLink', d.stairsPerLink), shipStairs: str('shipStairs', d.shipStairs ?? 'ends'), tavernShape: str('tavernShape', d.tavernShape ?? 'wide'),
       stairSeed: Math.max(0, Math.floor(num('stairSeed', d.stairSeed) || 0)),
@@ -609,7 +612,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (opt.showWalls) extra = t('StatusWalls', { n: walls });
       const doors = m.doors.filter(x => x.type !== 'open').length;
       const floorInfo = d.floors.length > 1 ? t('StatusFloor', { name: opt.floorName, i: d.current + 1, n: d.floors.length, stairs: opt.anchors.length }) : '';
-      const lamps = opt.lights === false ? [] : allLights(m, opt); if (lamps.length) extra += t('StatusLights', { n: lamps.length, lit: lamps.filter(l => !l.off).length });
+      const lamps = opt.lights === false ? [] : allLights(m, opt); if (lamps.length) extra += t('StatusLights', { n: lamps.length, lit: lightsValue(d) === 'none' ? 0 : lamps.filter(l => !l.off).length });
       if (m.layout) extra += t('StatusLayout', { layout: t(`LayoutChoice.${m.layout}`).toLowerCase() });
       status.textContent = t('Status', { floor: floorInfo, cols: m.cols, rows: m.rows, labels: m.labels.length, doors, extra, ms: Math.round(performance.now() - t0) });
     } catch (err) {

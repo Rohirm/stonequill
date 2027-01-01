@@ -7206,7 +7206,7 @@ function caveDecor(m, opt, only = null) {
 
 // Kalusteiden piirto: valkoinen täyttö ja musteääriviiva. Paikallinen koordinaatisto: x seinän suuntaisesti,
 // seinä yläreunassa (y = -D/2). Keskelle sijoitetuilla pitkä sivu on x-akselilla.
-function drawFurniture(ctx, m, P, adv = false) {
+function drawFurniture(ctx, m, P, adv = false, paint = adv) {
   let cur = '#fff';
   const u = P, lw = Math.max(1, P * 0.05), thin = Math.max(0.6, P * 0.025);
   const list = m.furniture.slice().sort((a, b) => (b.t === 'rug') - (a.t === 'rug'));
@@ -7241,7 +7241,7 @@ function drawFurniture(ctx, m, P, adv = false) {
       case 'tomb': box(X0 + 0.14 * u, T + 0.1 * u, X1 - 0.14 * u, B - 0.1 * u); box(X0 + 0.24 * u, T + 0.2 * u, X1 - 0.24 * u, B - 0.2 * u, null, thin);
         line(0, T + 0.32 * u, 0, B - 0.32 * u, thin); line(X0 + 0.32 * u, T + Dp * 0.36, X1 - 0.32 * u, T + Dp * 0.36, thin); break;
       case 'pallet': {
-        box(X0 + 0.16 * u, T + 0.1 * u, X1 - 0.16 * u, B - 0.2 * u, '#fff', thin);
+        box(X0 + 0.16 * u, T + 0.1 * u, X1 - 0.16 * u, B - 0.2 * u, paint ? '#dcc27c' : '#fff', thin);
         ctx.save(); ctx.beginPath(); ctx.rect(X0 + 0.16 * u, T + 0.1 * u, Lp - 0.32 * u, Dp - 0.3 * u); ctx.clip();
         for (let s = -Dp; s < Lp + Dp; s += 0.13 * u) line(X0 + s, T, X0 + s - Dp * 0.6, B, thin * 0.8);
         ctx.restore(); break;
@@ -7254,14 +7254,14 @@ function drawFurniture(ctx, m, P, adv = false) {
       }
       case 'nets': {
         const x0 = X0 + 0.08 * u, x1 = X1 - 0.08 * u, y0 = T + 0.06 * u, y1 = T + 0.55 * u;
-        box(x0, y0, x1, y1, '#fff', thin);
+        box(x0, y0, x1, y1, cur, thin);
         ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, x1 - x0, y1 - y0); ctx.clip();
         for (let s = -(y1 - y0); s < x1 - x0 + (y1 - y0); s += 0.14 * u) { line(x0 + s, y0, x0 + s + (y1 - y0), y1, thin * 0.6); line(x0 + s, y1, x0 + s + (y1 - y0), y0, thin * 0.6); }
         ctx.restore(); break;
       }
       case 'trough': box(X0 + 0.1 * u, T + 0.08 * u, X1 - 0.1 * u, T + 0.45 * u); box(X0 + 0.18 * u, T + 0.15 * u, X1 - 0.18 * u, T + 0.38 * u, null, thin); break;
       case 'tub':
-        ctx.beginPath(); ctx.roundRect(X0 + 0.12 * u, T + 0.1 * u, Lp - 0.24 * u, 0.75 * u, 0.3 * u); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(X0 + 0.12 * u, T + 0.1 * u, Lp - 0.24 * u, 0.75 * u, 0.3 * u); ctx.fillStyle = cur; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
         ctx.beginPath(); ctx.roundRect(X0 + 0.22 * u, T + 0.2 * u, Lp - 0.44 * u, 0.55 * u, 0.22 * u); ctx.lineWidth = thin; ctx.stroke(); break;
       case 'stage':
         box(X0 + 0.05 * u, T + 0.05 * u, X1 - 0.05 * u, B - 0.05 * u); grain(X0 + 0.12 * u, X1 - 0.12 * u, [0.45, 0.85, 1.25, 1.65].map(v => T + v * u).filter(y => y < B - 0.15 * u));
@@ -7272,14 +7272,15 @@ function drawFurniture(ctx, m, P, adv = false) {
         break;
       }
       case 'campsite': {
-        for (let k = 0; k < 7; k++) { const q = k / 7 * TAU; circ(Math.cos(q) * 0.32 * u, Math.sin(q) * 0.32 * u, 0.08 * u, '#fff', thin); }
+        if (paint) { const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, 0.32 * u); gr.addColorStop(0, '#ffe278'); gr.addColorStop(0.55, '#f6a854'); gr.addColorStop(1, '#cd7850'); circ(0, 0, 0.32 * u, gr, 0); }
+        for (let k = 0; k < 7; k++) { const q = k / 7 * TAU; circ(Math.cos(q) * 0.32 * u, Math.sin(q) * 0.32 * u, 0.08 * u, paint ? '#a9a59c' : '#fff', thin); }
         line(-0.2 * u, -0.1 * u, 0.2 * u, 0.1 * u, lw); line(-0.2 * u, 0.1 * u, 0.2 * u, -0.1 * u, lw);
         ctx.rotate(f.rot || 0); ctx.translate(0.88 * u, 0);
-        ctx.beginPath(); ctx.roundRect(-0.18 * u, -0.5 * u, 0.36 * u, 1.0 * u, 0.15 * u); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(-0.18 * u, -0.5 * u, 0.36 * u, 1.0 * u, 0.15 * u); ctx.fillStyle = adv ? cur : paint ? '#c89c68' : '#fff'; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
         line(-0.18 * u, -0.28 * u, 0.18 * u, -0.28 * u); break;
       }
       case 'bones':
-        ctx.rotate(f.rot || 0); circ(-0.18 * u, -0.05 * u, 0.13 * u, '#fff', thin); circ(-0.22 * u, -0.07 * u, 0.03 * u, INK, 0); circ(-0.14 * u, -0.07 * u, 0.03 * u, INK, 0);
+        ctx.rotate(f.rot || 0); circ(-0.18 * u, -0.05 * u, 0.13 * u, paint ? '#ece2c4' : '#fff', thin); circ(-0.22 * u, -0.07 * u, 0.03 * u, INK, 0); circ(-0.14 * u, -0.07 * u, 0.03 * u, INK, 0);
         for (const [x0, y0, x1, y1] of [[-0.05, 0.12, 0.35, -0.1], [0.0, -0.2, 0.32, 0.2], [-0.3, 0.2, 0.1, 0.28]]) { line(x0 * u, y0 * u, x1 * u, y1 * u, lw); circ(x0 * u, y0 * u, 0.04 * u, INK, 0); circ(x1 * u, y1 * u, 0.04 * u, INK, 0); }
         break;
       case 'orepile': {
@@ -7316,21 +7317,21 @@ function drawFurniture(ctx, m, P, adv = false) {
       case 'crates': for (const [x, y] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) crate(x * u, y * u, 0.4); break;
       case 'sackpile':
         for (const [x, y, r] of [[-0.5, -0.55, 0.3], [0.45, -0.5, -0.5], [-0.55, 0.1, -0.2], [0.5, 0.15, 0.6], [-0.1, 0.6, 0.1], [0, -0.05, -0.3], [0.55, 0.62, -0.1], [-0.55, 0.65, 0.4]]) {
-          ctx.beginPath(); ctx.ellipse(x * u, y * u, 0.36 * u, 0.26 * u, r, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(x * u, y * u, 0.36 * u, 0.26 * u, r, 0, TAU); ctx.fillStyle = cur; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
           ctx.beginPath(); ctx.moveTo((x - 0.08) * u, y * u); ctx.lineTo((x + 0.08) * u, y * u); ctx.lineWidth = thin; ctx.stroke();
         }
         break;
       case 'millstone':
-        circ(0, 0, 0.88 * u, '#fff', lw * 1.4); circ(0, 0, 0.7 * u, null, thin); circ(0, 0, 0.12 * u, INK, 0);
+        circ(0, 0, 0.88 * u, cur, lw * 1.4); circ(0, 0, 0.7 * u, null, thin); circ(0, 0, 0.12 * u, INK, 0);
         for (let k = 0; k < 10; k++) { const q = k / 10 * TAU; line(Math.cos(q) * 0.2 * u, Math.sin(q) * 0.2 * u, Math.cos(q + 0.35) * 0.66 * u, Math.sin(q + 0.35) * 0.66 * u); }
         break;
       case 'sacks':
         for (let k = 0; k < L; k++) for (const [ox, oy, r] of [[-0.14, 0.02, 0.5], [0.16, -0.06, -0.4]]) {
-          ctx.beginPath(); ctx.ellipse(cellX(k) + ox * u, oy * u, 0.2 * u, 0.15 * u, r, 0, TAU); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
+          ctx.beginPath(); ctx.ellipse(cellX(k) + ox * u, oy * u, 0.2 * u, 0.15 * u, r, 0, TAU); ctx.fillStyle = cur; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
         }
         break;
       case 'cask':
-        ctx.beginPath(); ctx.roundRect(X0 + 0.1 * u, -0.32 * u, Lp - 0.2 * u, 0.64 * u, 0.28 * u); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(X0 + 0.1 * u, -0.32 * u, Lp - 0.2 * u, 0.64 * u, 0.28 * u); ctx.fillStyle = cur; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = INK; ctx.stroke();
         for (const x of [-0.55, -0.4, 0.4, 0.55]) line(x * u * L / 2, -0.3 * u, x * u * L / 2, 0.3 * u);
         break;
       case 'altar':
@@ -7342,12 +7343,12 @@ function drawFurniture(ctx, m, P, adv = false) {
         const s = L >= 3 ? 1 : 0.7, y0 = T + 0.15 * u;
         box(-0.38 * s * u, y0 + 0.15 * s * u, 0.38 * s * u, y0 + 0.85 * s * u);
         box(-0.46 * s * u, y0, 0.46 * s * u, y0 + 0.18 * s * u, INK, thin);
-        box(-0.46 * s * u, y0 + 0.15 * s * u, -0.32 * s * u, y0 + 0.8 * s * u, '#fff', thin); box(0.32 * s * u, y0 + 0.15 * s * u, 0.46 * s * u, y0 + 0.8 * s * u, '#fff', thin);
+        box(-0.46 * s * u, y0 + 0.15 * s * u, -0.32 * s * u, y0 + 0.8 * s * u, cur, thin); box(0.32 * s * u, y0 + 0.15 * s * u, 0.46 * s * u, y0 + 0.8 * s * u, cur, thin);
         break;
       }
       case 'brazier': circ(0, 0, 0.3 * u); circ(0, 0, 0.14 * u, INK, 0); for (let k = 0; k < 6; k++) { const q = k / 6 * TAU; line(Math.cos(q) * 0.18 * u, Math.sin(q) * 0.18 * u, Math.cos(q) * 0.26 * u, Math.sin(q) * 0.26 * u); } break;
       case 'forge': {
-        box(X0 + 0.08 * u, T + 0.05 * u, X1 - 0.08 * u, T + 0.82 * u); box(X0 + 0.25 * u, T + 0.2 * u, X1 - 0.25 * u, T + 0.62 * u, '#fff', thin);
+        box(X0 + 0.08 * u, T + 0.05 * u, X1 - 0.08 * u, T + 0.82 * u); box(X0 + 0.25 * u, T + 0.2 * u, X1 - 0.25 * u, T + 0.62 * u, paint ? '#d9875c' : '#fff', thin);
         const r = makeRng((f.x * 73 + f.y * 151) >>> 0);
         for (let k = 0; k < 14 * L; k++) circ(X0 + (0.3 + r.f() * (L - 0.6)) * u, T + (0.25 + r.f() * 0.32) * u, 0.035 * u, INK, 0);
         break;
@@ -7356,7 +7357,7 @@ function drawFurniture(ctx, m, P, adv = false) {
         ctx.beginPath(); ctx.moveTo(-0.3 * u, -0.14 * u); ctx.lineTo(0.12 * u, -0.14 * u); ctx.quadraticCurveTo(0.3 * u, -0.12 * u, 0.42 * u, 0);
         ctx.quadraticCurveTo(0.3 * u, 0.12 * u, 0.12 * u, 0.14 * u); ctx.lineTo(-0.3 * u, 0.14 * u); ctx.closePath(); ctx.fillStyle = INK; ctx.fill();
         break;
-      case 'cauldron': circ(0, T + 0.45 * u, 0.33 * u, '#fff', lw * 1.6); circ(0, T + 0.45 * u, 0.2 * u, null, thin); break;
+      case 'cauldron': circ(0, T + 0.45 * u, 0.33 * u, cur, lw * 1.6); circ(0, T + 0.45 * u, 0.2 * u, null, thin); break;
       case 'counter': box(X0 + 0.06 * u, T + 0.06 * u, X1 - 0.06 * u, T + 0.62 * u); grain(X0 + 0.15 * u, X1 - 0.15 * u, [T + 0.34 * u]); break;
       case 'bar':
         box(X0 + 0.06 * u, T + 0.05 * u, X1 - 0.06 * u, T + 0.28 * u);
@@ -7378,7 +7379,7 @@ function drawFurniture(ctx, m, P, adv = false) {
       case 'roundtable': circ(0, 0, 0.5 * u); circ(0, 0, 0.36 * u, null, thin * 0.8); for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) circ(x * 0.95 * u, y * 0.95 * u, 0.17 * u); break;
       case 'rug': {
         const x0 = X0 + 0.2 * u, x1 = X1 - 0.2 * u, y0 = T + 0.2 * u, y1 = B - 0.2 * u;
-        box(x0, y0, x1, y1, '#fff', thin * 1.4); box(x0 + 0.16 * u, y0 + 0.16 * u, x1 - 0.16 * u, y1 - 0.16 * u, null, thin);
+        box(x0, y0, x1, y1, cur, thin * 1.4); box(x0 + 0.16 * u, y0 + 0.16 * u, x1 - 0.16 * u, y1 - 0.16 * u, null, thin);
         ctx.save(); ctx.beginPath(); ctx.rect(x0 + 0.16 * u, y0 + 0.16 * u, x1 - x0 - 0.32 * u, y1 - y0 - 0.32 * u); ctx.clip();
         const st = 0.5 * u;
         for (let s = -(y1 - y0); s < x1 - x0 + (y1 - y0); s += st) { line(x0 + s, y0, x0 + s + (y1 - y0), y1, thin * 0.6); line(x0 + s, y1, x0 + s + (y1 - y0), y0, thin * 0.6); }
@@ -7682,7 +7683,12 @@ const FIRE_FURN = { campsite: 'bonfire', brazier: 'brazier', forge: 'hearth', he
 const FIRE_FEAT = { campfire: 'bonfire', beacon: 'bonfire', firepit: 'hearth', hearth: 'hearth', torch: 'torch', lantern: 'lantern' };
 const TORCH_TYPES = ['dungeon', 'mixed', 'mine', 'sewer', 'barrow', 'tower', 'fortress', 'castle', 'temple'], HOME_TYPES = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'inn'];
 const NO_TORCH = ['roof', 'stable', 'collapse', 'moored', 'deck'];
+// Valot scenen luonnissa: auto = väen ja vuorokaudenajan mukaan, all = kaikki palavat, none = kaikki sammuksissa. Ennen asetus oli ruksi (true/false).
+const lightMode = o => ['all', 'none'].includes(o.lightsOn) ? o.lightsOn : o.lightsOn === false ? 'none' : 'auto';
 function addFires(m, opt) {
+  placeFires(m, opt); const mode = lightMode(opt); if (mode !== 'auto') for (const f of m.fires) f.off = mode === 'none';
+}
+function placeFires(m, opt) {
   const C = m.cols, R = m.rows, at = (x, y) => Math.floor(y) * C + Math.floor(x), roomAt = (x, y) => m.room[at(x, y)] ?? -1, fires = m.fires = [];
   const who = m.inhabitants, dead = ['abandoned', 'undead', 'beasts'].includes(who), under = underground({ floors: [opt] }) || (opt.floorLevel ?? 0) < 0 || opt.part === 'cellar' || !!m.barrow || !!m.encCave, day = timeOf(opt) === 'day', ruin = m.condition === 'ruin';
   const spots = dead ? [] : [...m.labels, ...(m.bands ?? [])].filter(l => l.folk && (l.folk.n > 0 || l.folk.leader)), home = !who && !ruin && HOME_TYPES.includes(opt.type);
@@ -8907,7 +8913,7 @@ function renderLayers(m, opt, P, cv, ctx, noise, rng, mask, dB, dC, pix, dnAt) {
   if (m.attic) drawAtticSlopes(ctx, m, P);
   if (m.mine) drawMine(ctx, m, P);
   MINE_TINT = m.mine ? ORE_COL[m.mine.ore] : null;
-  if (m.furniture?.length) drawFurniture(ctx, m, P, colorMode(opt) === 'advanced');
+  if (m.furniture?.length) drawFurniture(ctx, m, P, colorMode(opt) === 'advanced', !!colorMode(opt));
   drawFires(ctx, m, P, !!colorMode(opt));
   ctx.lineJoin = 'round';
   if (m.scorch?.length || m.growth?.length) drawScars(ctx, m, P);
@@ -9737,7 +9743,7 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
   // Valot (linnoitus jne.): luodaan vain, jos asetus on päällä; "päällä oletuksena" = ei sammutettu (hidden).
   const lights = design.lights === false ? [] : floors.flatMap((f, i) => allLights(f.m, f.opt).map(l => ({
     x: Math.round(l.x * P), y: Math.round(l.y * P), elevation: levels[i].elevation.bottom, levels: [ids[i]],
-    walls: true, hidden: design.lightsOn === false || !!l.off, config: lightConfig(l.kind, units), flags: GEN,
+    walls: true, hidden: lightMode(design) === 'none' || !!l.off, config: lightConfig(l.kind, units), flags: GEN,
     ...(l.kind === 'window' ? { rotation: (Math.round(Math.atan2(l.ny, l.nx) * 180 / Math.PI) + 270) % 360 } : {}),   // 0 = etelään
   })));
   const tiles = floors.flatMap((f, i) => roofed(f) ? (f.roofs || []).filter(r => !r.none).map(r => ({

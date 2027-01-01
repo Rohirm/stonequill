@@ -10,10 +10,13 @@ let layer = null, stamp = 0;
 export const isFlame = doc => !!doc?.flags?.[ID]?.gen && doc.config?.angle !== 110;
 const mode = () => game.settings.get(ID, 'lightButtons');
 const onLevel = (doc, level) => { const ids = [...(doc.levels ?? [])]; return !ids.length || !level || ids.includes(level); };
+// Tallennettu sijainti: Foundry siirtää tokenin x- ja y-arvoja animaation tahdissa, ja taustalla olevassa ikkunassa animaatio seisoo
+const place = tk => tk._source ?? tk;
 const centre = (tk, size) => ({ x: tk.x + tk.width * size / 2, y: tk.y + tk.height * size / 2 });
 
 /** Yltääkö token valoon: samalla tasolla ja enintään `reach` ruudun päässä tokenin reunasta. */
-export function inReach(tk, light, size, reach = REACH) {
+export function inReach(token, light, size, reach = REACH) {
+  const tk = place(token);
   if (tk.level && !onLevel(light, tk.level)) return false;
   const c = centre(tk, size), dx = Math.max(0, Math.abs(light.x - c.x) - tk.width * size / 2), dy = Math.max(0, Math.abs(light.y - c.y) - tk.height * size / 2);
   return Math.hypot(dx, dy) <= reach * size;
@@ -33,15 +36,19 @@ async function toggle(light) {
   if (game.user.isGM) return light.update({ hidden: !light.hidden });
   if (game.paused) return ui.notifications.warn('GAME.PausedWarning', { localize: true });
   const gm = game.users.activeGM; if (!gm) return ui.notifications.warn('STONEQUILL.LightNoGM', { localize: true });
-  try { await gm.query(QUERY, { scene: light.parent.id, light: light.id }, { timeout: 5000 }); }
+  try { const ok = await gm.query(QUERY, { scene: light.parent.id, light: light.id }, { timeout: 5000 }); if (ok === false) ui.notifications.warn('STONEQUILL.LightFailed', { localize: true }); }
   catch (err) { console.warn('Stonequill |', err); ui.notifications.warn('STONEQUILL.LightFailed', { localize: true }); }
 }
-// Pelaajalle näkyvät vain valot, joihin hänen hahmonsa yltää ilman seinää välissä
+// Näkyykö valon paikka: sama sääntö kuin ovien napeissa. Pimeässä oleva sammunut nuotio ei paljastu, eikä pelinjohtajakaan näe nappeja valitun tokenin näkökentän ulkopuolella.
+const seen = light => !canvas.visibility.tokenVision || canvas.visibility.testVisibility({ x: light.x, y: light.y }, { tolerance: 0 });
+// Pelaajalle näkyvät vain valot, jotka hänen hahmonsa näkee ja joihin se yltää ilman seinää välissä. Valittu hahmo ratkaisee; ilman valintaa kaikki omat.
 function usable(light) {
+  if (!seen(light)) return false;
   if (game.user.isGM) return true;
+  const own = canvas.tokens.placeables.filter(t => t.document.isOwner), picked = own.filter(t => t.controlled);
   const size = canvas.dimensions.size, wall = CONFIG.Canvas.polygonBackends.sight;
-  return canvas.tokens.placeables.some(t => t.document.isOwner && inReach(t.document, light, size) &&
-    !wall.testCollision(centre(t.document, size), { x: light.x, y: light.y }, { type: 'sight', mode: 'any' }));
+  return (picked.length ? picked : own).some(t => inReach(t.document, light, size) &&
+    !wall.testCollision(centre(place(t.document), size), { x: light.x, y: light.y }, { type: 'sight', mode: 'any' }));
 }
 function paint(b) {
   const off = b.light.hidden; b.icon.tint = off ? OUT : LIT; b.icon.alpha = b.hover ? 1 : off ? 0.7 : 0.9; b.bg.alpha = b.hover ? 0.8 : 0.5;
@@ -65,7 +72,7 @@ export async function drawFlames() {
     b.icon = b.addChild(new PIXI.Sprite(texture)); b.icon.anchor.set(0.5); b.icon.width = b.icon.height = s;
     b.hitArea = new PIXI.Circle(0, 0, s * 0.8);
     b.on('pointerover', () => { b.hover = true; paint(b); }).on('pointerout', () => { b.hover = false; paint(b); });
-    b.on('pointerdown', ev => { if (ev.button !== 0) return; ev.stopPropagation(); toggle(light); });
+    b.on('pointerdown', ev => { if (ev.button !== 0) return; ev.stopPropagation(); if (usable(light)) toggle(light); });
   }
   refreshFlames();
 }
