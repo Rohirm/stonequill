@@ -1,6 +1,6 @@
 // Stonequill – huonekuvaukset journaliin. Ei käytä Foundrya: tekstit tulevat tr-funktiolta (lang/*.json, avain "Desc").
 // Kuvaukset arvotaan kerroksen siemenestä omilla satunnaisluvuillaan, joten sama kartta saa aina saman tekstin.
-import { SCALES, levelOf, areaScaleOf } from './generator.mjs';
+import { weatherOf, underground, roughKind, SCALES, levelOf, areaScaleOf } from './generator.mjs';
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const OUT = 3, AIR = 5;
@@ -212,7 +212,9 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     if (C0.roads?.length) env.push(D('Env.road')); if (C0.encRuins?.length > 1) env.push(D('Env.ruins')); else if (C0.encRuin) env.push(D('Env.ruin'));
     if (C0.encSite) env.unshift(D(`Env.${C0.encSite === 'oasis' && C0.land?.terrain !== 'desert' ? 'pool' : C0.encSite}`)); if (C0.bushes?.length) env.push(D('Env.bushes'));
     if (C0.features?.some(q => q.kind === 'campfire')) env.push(D('Env.campfire')); if (C0.well) env.push(D('Env.well'));
+    for (const v of new Set(C0.rough ?? [])) if (v) env.push(D(`Env.rough_${roughKind(C0, v)}`));
     if (env.length) rows.push(row('surroundings', cap(list(env))));
+    { const w = design.floors[0].type === 'area' || underground(design) || (opt.floorLevel ?? 0) < 0 ? 'clear' : weatherOf(opt); if (w !== 'clear') rows.push(row('weather', cap(D(`Weather.${w}`)))); }
     const at = s => { const [i, j] = [s.x + s.w / 2, s.y + s.h / 2]; const ids = [...stairRooms(s)].find(id => labelOf.has(id)); return ids !== undefined ? D('room', { n: esc(labelOf.get(ids).text) }) : placeName(i, j); };
     if (C0.stairs.length) rows.push(row('stairsHead', [...new Set(C0.stairs.map(stairName))].map(n => `${n} (${[...new Set(C0.stairs.filter(s => stairName(s) === n).map(at))].join(', ')})`).join('; ')));
     const sec = links.filter(q => q.kind === 'secret').map(q => `${placeName(...q.a)} ↔ ${placeName(...q.b)}`);

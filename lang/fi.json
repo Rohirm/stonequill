@@ -523,6 +523,15 @@
       "type": "Karttatyyppi",
       "area": "Alue",
       "numbered": "Numeroituja kohteita",
+      "weather": "Sää",
+      "Weather": {
+        "rain": "sadetta",
+        "storm": "rajuilma, jossa sataa kaatamalla",
+        "fog": "sankka sumu",
+        "leaves": "tuuli lennättää lehtiä",
+        "snow": "lumisadetta",
+        "blizzard": "lumipyry"
+      },
       "surroundings": "Ympäristö",
       "empty": "ei mitään mainittavaa",
       "dark": "ei valonlähdettä",
@@ -604,6 +613,11 @@
         "cliff": "jyrkänne, jonka päälle pääsee vain loivista kohdista",
         "lair": "luolan suu",
         "battlefield": "vanha taistelukenttä",
+        "rough_brush": "tiheikköä, jossa on hidas kulkea",
+        "rough_mud": "mutaa, jossa on hidas kulkea",
+        "rough_scree": "louhikkoa, jossa on hidas kulkea",
+        "rough_sand": "pehmeää hiekkaa, jossa on hidas kulkea",
+        "rough_drift": "syvää lunta, jossa on hidas kulkea",
         "grove": "pyhä lehto, jonka keskellä kasvaa ikivanha puu",
         "wreck": "kahtia murtunut laivanhylky rannalla",
         "gallows": "hirttopaikka",
@@ -1175,6 +1189,26 @@
       "evening": "Ilta",
       "night": "Yö"
     },
+    "Weather": "Sää",
+    "WeatherTip": "Foundryn oma säätehoste, joka näkyy pelissä mutta ei esikatselussa. Sisätiloissa ja kellareissa ei sada. Satunnainen valitsee vuodenaikaan sopivan sään: lunta tulee vain talvella. Sää ei muuta näkyvyyttä tai liikkumista.",
+    "WeatherChoice": {
+      "clear": "Selkeä",
+      "random": "Satunnainen",
+      "rain": "Sade",
+      "storm": "Rajuilma",
+      "fog": "Sumu",
+      "leaves": "Lehtiä tuulessa",
+      "snow": "Lumisade",
+      "blizzard": "Lumipyry"
+    },
+    "RoughKind": {
+      "brush": "Tiheikkö (hidas liike)",
+      "mud": "Muta (hidas liike)",
+      "scree": "Louhikko (hidas liike)",
+      "sand": "Pehmeä hiekka (hidas liike)",
+      "drift": "Syvä lumi (hidas liike)"
+    },
+    "RegionDry": "Sateensuoja",
     "Season": "Vuodenaika",
     "SeasonTip": "Muuttaa maan, peltojen, puiden ja kattojen ulkonäköä ulkokartoissa. Talvella on lunta, lehtipuut ovat paljaita ja joet ja lammet jäässä: jään yli pääsee, mutta hitaasti. Aavikolla vuodenaika ei näy. Rakennukset ja tiet pysyvät samoina. Satunnainen arpoo vuodenajan, ja noppa vaihtaa sen.",
     "SeasonChoice": {
@@ -1192,6 +1226,16 @@
       "marsh": "Suo",
       "mountain": "Vuoristo",
       "desert": "Aavikko"
+    },
+    "EncRough": "Vaikeakulkuinen maasto",
+    "EncRoughTip": "Laikkuja, joissa liikkuminen maksaa Foundryssa kaksinkertaisesti. Ne eivät osu tielle, nuotion viereen tai raunioihin. Muta on aavikolla pehmeää hiekkaa ja talvella syvää lunta.",
+    "EncRoughChoice": {
+      "random": "Satunnainen",
+      "none": "Ei mitään",
+      "mix": "Kaikkia sekaisin",
+      "brush": "Tiheikköä",
+      "mud": "Mutaa",
+      "scree": "Louhikkoa"
     },
     "EncCover": "Kiviä ja pensaikkoa (suojaa)",
     "EncCoverTip": "Lohkare estää liikkumisen, mutta sen yli näkee. Pensaan läpi voi kulkea, mutta sen taakse ei näe.",

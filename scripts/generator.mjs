@@ -4500,6 +4500,65 @@ const ENC_OLD = ENC_SITES.slice(0, 13);
 // Ulkoasu tulee aina maastovalinnasta. Entiset aavikkopaikat (kanjoni ja aavikon kahlaamo) ovat nyt sola ja kahlaamo; oasis = lampi ja kivikehä.
 const OLD_SITES = { canyon: 'pass', wadi: 'ford' }, encSiteChoice = f => OLD_SITES[f.encSite] ?? f.encSite ?? 'none';
 const encSiteOf = opt => { const v = encSiteChoice(opt); return v === 'random' ? makeRng((opt.seed ^ 0x51e7e) >>> 0).pick(['none', ...(opt.encMore ? ENC_SITES : ENC_OLD)]) : ENC_SITES.includes(v) ? v : 'none'; };
+// Vaikeakulkuinen maasto: laikkuja, joissa liikkuminen on hitaampaa. m.rough = ruutujen laji (0 = ei mitään, muuten ROUGH-listan paikka + 1).
+// Muta on aavikolla pehmeää hiekkaa ja talvella syvää lunta (roughKind).
+const ROUGH = ['brush', 'mud', 'scree'];
+const roughKind = (m, v) => { const k = ROUGH[v - 1]; return k !== 'mud' ? k : m.land?.terrain === 'desert' ? 'sand' : snowy(m) ? 'drift' : 'mud'; };
+function roughGround(m, opt, { cx, cy, clearR, fire, ruins, anchors, roadDist, wDist, blockD }) {
+  const q = makeRng((opt.seed ^ 0x5b0c7) >>> 0), pick = opt.encRough === 'random' ? q.pick(['none', 'mix', ...ROUGH]) : opt.encRough ?? 'none'; if (pick !== 'mix' && !ROUGH.includes(pick)) return;
+  const C = m.cols, R = m.rows, S = Math.min(C, R), N = makeNoise((opt.seed ^ 0x61d3) >>> 0), cells = new Uint8Array(C * R), want = clamp(Math.round(C * R / 260), 4, 12);
+  const ok = (x, y) => m.grid[Math.floor(y) * C + Math.floor(x)] === OUT && !m.wet?.[Math.floor(y) * C + Math.floor(x)] && m.classify(x, y) === M_GROUND && roadDist(x, y) > 0.4 && wDist(x, y) > 0.3 && blockD(x, y) > 0.4 && !(fire && Math.hypot(fire[0] - x, fire[1] - y) < 2.8)
+    && !ruins.some(r => Math.hypot(r.x - x, r.y - y) < r.ext + 0.4) && !anchors.some(s => rectDist(s, x, y) < 0.9) && !m.features.some(f => f.prop && Math.hypot(f.x - x, f.y - y) < f.r + 0.3);
+  for (let n = 0, at = 0; n < want && at < 900; at++) {
+    const w = 0.5 + at / 450, x = cx + q.rf(-w, w) * clearR * 1.5 * C / S, y = cy + q.rf(-w, w) * clearR * 1.5, r = q.rf(1.7, 3.3), v = pick === 'mix' ? q.ri(1, 3) : ROUGH.indexOf(pick) + 1, hit = [];
+    if (x < 1 || y < 1 || x > C - 1 || y > R - 1) continue;
+    for (let j = Math.max(0, Math.floor(y - r)); j <= Math.min(R - 1, y + r); j++) for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(C - 1, x + r); i++) { const u = i + 0.5, t = j + 0.5; if (!cells[j * C + i] && Math.hypot(u - x, t - y) < r * (0.7 + 0.5 * N.v(u * 0.6, t * 0.6)) && ok(u, t)) hit.push(j * C + i); }
+    if (hit.length < 6) continue;
+    for (const k of hit) cells[k] = v; n++;
+  }
+  if (cells.some(v => v)) m.rough = cells;
+}
+function drawRough(ctx, m, P) {
+  ctx.save(); ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineCap = ctx.lineJoin = 'round'; const C = m.cols, thin = Math.max(0.6, P * 0.026);
+  m.rough.forEach((v, k) => { if (!v) return; const q = makeRng(k * 7919 + 13), x0 = k % C, y0 = Math.floor(k / C), kind = roughKind(m, v), spot = () => [(x0 + q.rf(0.1, 0.9)) * P, (y0 + q.rf(0.12, 0.9)) * P]; ctx.lineWidth = thin; ctx.beginPath();
+    if (kind === 'brush') for (let n = 0; n < 3; n++) { const [x, y] = spot(), h = q.rf(0.16, 0.26) * P; for (const a of [-0.8, -0.35, 0.05, 0.45, 0.9]) { ctx.moveTo(x, y); ctx.quadraticCurveTo(x + Math.sin(a) * h * 0.4, y - h * 0.7, x + Math.sin(a) * h, y - Math.cos(a) * h); } }
+    else if (kind === 'scree') for (let n = 0; n < 4; n++) { const [x, y] = spot(), r = q.rf(0.07, 0.17) * P, ph = q.f() * TAU; for (let i = 0; i <= 5; i++) { const a = ph + i / 5 * TAU, d = r * (i % 2 ? 0.8 : 1); i ? ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d) : ctx.moveTo(x + Math.cos(a) * d, y + Math.sin(a) * d); } }
+    else if (kind === 'mud') { for (let n = 0; n < 2; n++) { const [x, y] = spot(), w = q.rf(0.14, 0.28) * P; ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x - w / 2, y - w * 0.35, x, y); ctx.quadraticCurveTo(x + w / 2, y + w * 0.35, x + w, y); } const [x, y] = spot(); ctx.moveTo(x + P * 0.07, y); ctx.arc(x, y, P * 0.07, 0, TAU); }
+    else for (let n = 0; n < (kind === 'sand' ? 2 : 1); n++) { const [x, y] = spot(), w = q.rf(0.2, 0.38) * P; ctx.moveTo(x - w, y); ctx.quadraticCurveTo(x, y - w * 0.7, x + w, y); }
+    ctx.stroke(); if (kind === 'sand' || kind === 'mud') { ctx.beginPath(); for (let n = 0; n < 4; n++) { const [x, y] = spot(); ctx.moveTo(x + thin, y); ctx.arc(x, y, thin, 0, TAU); } ctx.fill(); } });
+  ctx.restore();
+}
+const ROUGH_TONE = { brush: 'rgba(84,122,54,0.5)', mud: 'rgba(112,80,48,0.6)', scree: 'rgba(168,164,158,0.75)', sand: 'rgba(206,166,104,0.6)', drift: 'rgba(206,222,240,0.9)' };
+function tintRough(x, m, Q) {
+  for (let v = 1; v <= ROUGH.length; v++) { x.beginPath(); m.rough.forEach((w, k) => { if (w !== v) return; const a = (k % m.cols + 0.5) * Q, b = (Math.floor(k / m.cols) + 0.5) * Q; x.moveTo(a + 0.74 * Q, b); x.arc(a, b, 0.74 * Q, 0, TAU); }); x.fillStyle = ROUGH_TONE[roughKind(m, v)]; x.save(); x.filter = `blur(${(Q * 0.16).toFixed(1)}px)`; x.fill(); x.restore(); }
+}
+// ---------- Sää ----------
+// Foundryn omat säätehosteet. Satunnainen arpoo vuodenaikaan ja maastoon sopivan sään; maanalaisissa kartoissa säätä ei ole.
+const WEATHERS = { clear: '', rain: 'rain', storm: 'rainStorm', fog: 'fog', leaves: 'leaves', snow: 'snow', blizzard: 'blizzard' };
+function weatherOf(opt) {
+  const w = opt.weather; if (w !== 'random') return Object.hasOwn(WEATHERS, w ?? '') ? w : 'clear';
+  const L = landOf(opt), fits = L.terrain === 'desert' ? ['clear', 'fog'] : L.season === 'winter' ? ['clear', 'snow', 'blizzard', 'fog'] : ['clear', 'rain', 'storm', 'fog', ...(L.season === 'autumn' ? ['leaves'] : [])];
+  return makeRng(((opt.zoneSeed ?? opt.stairSeed ?? opt.seed) ^ 0x2e6a5) >>> 0).pick(fits);
+}
+// Katetut ruudut, joihin ei sada [x, y, w, h]. Avotaivas: tornien katot, muurinharjat, laivojen kannet, rauniot ja katottomat talot.
+function dryRects(m, opt) {
+  const C = m.cols, R = m.rows; if ((opt.floorLevel ?? 0) < 0 || opt.part === 'cellar') return [[0, 0, C, R]];
+  if (m.orientOf) { const { m: L, X } = m.orientOf; return dryRects(L, opt).map(([x, y, w, h]) => { const r = X.rect({ x, y, w, h }); return [r.x, r.y, r.w, r.h]; }); }   // käännetty satama
+  if (m.battlements) return [];
+  const kinds = new Map(), dry = new Uint8Array(C * R), walk = m.outside === 'air' && ['fortress', 'castle'].includes(opt.type), ship = opt.type === 'ship' || opt.type === 'harbor';
+  for (const l of m.labels) if (l.anchor) { const id = m.room[l.anchor[1] * C + l.anchor[0]]; if (id >= 0) kinds.set(id, l.kind); }
+  for (let k = 0; k < C * R; k++) {
+    if (m.encounter) { if (m.encCave && m.grid[k] === CAVE) dry[k] = 1; continue; }
+    if (m.grid[k] !== BUILT && m.grid[k] !== CAVE) continue;
+    const id = m.room[k], kind = kinds.get(id), x = k % C + 0.5, y = Math.floor(k / C) + 0.5;
+    if (kind ? ['roof', 'moored'].includes(kind) : ship || walk) continue;
+    if (m.houses?.some(h => h.noRoof && x > h.x && x < h.x + h.w && y > h.y && y < h.y + h.h)) continue;
+    dry[k] = 1;
+  }
+  // Kallio, muurit ja seinät katetun huoneen vieressä
+  const edge = dry.slice(); for (let k = 0; k < C * R; k++) if (!dry[k] && ![OUT, AIR, BUILT].includes(m.grid[k])) { const x = k % C, y = (k / C) | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (x + a >= 0 && x + a < C && y + b >= 0 && y + b < R && dry[(y + b) * C + x + a]) edge[k] = 1; }
+  return waterRuns({ cols: C, rows: R, wet: edge }).map(([x, y, w]) => [x, y, w, 1]);
+}
 // Etäisyys suorakulmioon ja janaan
 const rectDist = (r, x, y) => { const dx = Math.max(r.x - x, x - r.x - r.w), dy = Math.max(r.y - y, y - r.y - r.h); return dx > 0 || dy > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy); };
 function planSite({ m, site, C, R, S, sr, anchors, cx, cy, clearR, shore, roadDist, wDist, blocks, blockD, prop }) {
@@ -4873,6 +4932,7 @@ function genEncounter(m, rng, opt) {
   }
   // Vesi Foundryyn vesialueena (silta pois)
   if (stream) { m.wet = new Uint8Array(C * R); for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) if (wDist(i + 0.5, j + 0.5) < 0 && (m.ford || roadDist(i + 0.5, j + 0.5) > 0.2) && m.grid[j * C + i] === OUT) m.wet[j * C + i] = 1; }
+  roughGround(m, opt, { cx, cy, clearR, fire, ruins, anchors, roadDist, wDist, blockD });
 }
 function genCastle(m, rng, opt) {
   const C = m.cols, R = m.rows, BT = 0.3, anchors = opt.anchors || [];
@@ -8650,6 +8710,7 @@ function drawVillageOutdoors(ctx, m, P, mask, rng, pix) {
   // Puut: aaltoreunainen latvus, muutama sisäviiva ja runko
   if (m.cliff) drawCliffs(ctx, m, P, m.cliff, m.encCave ? { skip: (x, y) => m.encCave.cave(x, y) < 0 } : {});
   if (m.drop) drawDrop(ctx, m, P, mask, pix);
+  if (m.rough) drawRough(ctx, m, P);
   if (m.debris) drawDebris(ctx, m, P);
   if (m.barrow) drawStones(ctx, m, P);
   if (m.encounter) { drawStones(ctx, m, P); drawProps(ctx, m, P); if (m.bushes?.length) drawBushes(ctx, m, P); }
@@ -9388,6 +9449,7 @@ function treeTones(t, land, h) {
 const SCATTER_TONE = { rock: [206, 202, 194], reed: [178, 180, 116], cactus: [156, 192, 122], dune: [228, 198, 142] };
 function tintScatter(x, m, Q, water, snow) {
   if (m.drop?.kind === 'chasm') { x.strokeStyle = rgb([206, 164, 112]); x.lineWidth = 1.7 * Q; x.lineCap = 'butt'; x.beginPath(); bridgeLine(m.drop).T.forEach(([a, b], i) => i ? x.lineTo(a * Q, b * Q) : x.moveTo(a * Q, b * Q)); x.stroke(); }
+  if (m.rough) tintRough(x, m, Q);
   if (m.debris) drawDebris(x, m, Q, true);
   if (m.encounter) tintProps(x, m, Q, snow);
   for (const f of m.features) if (STONES.includes(f.kind)) { x.fillStyle = 'rgba(40,45,55,0.3)'; x.beginPath(); x.ellipse((f.x + f.r * 0.3) * Q, (f.y + f.r * 0.35) * Q, f.r * Q, f.r * 0.9 * Q, 0, 0, TAU); x.fill(); x.fillStyle = rgb(snow ? [226, 231, 238] : f.kind === 'boulder' ? [200, 196, 188] : [186, 188, 190]); polyPath(x, stoneShape(f), Q); x.fill(); }
@@ -10096,6 +10158,16 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
       shapes: runs.map(([x, y, w, h]) => ({ type: 'rectangle', x: x * P, y: y * P, width: w * P, height: h * P, rotation: 0, hole: false })),
       behaviors: [{ name: N.waterBehavior, type: 'modifyMovementCost', system: { difficulties: { walk: 2 } } }], flags: GEN });
   });
+  // Vaikeakulkuinen maasto kohtaamisessa
+  floors.forEach((f, i) => { if (!f.m.rough) return; for (let v = 1; v <= ROUGH.length; v++) {
+    const list = waterRuns({ cols: f.m.cols, rows: f.m.rows, wet: f.m.rough.map(w => w === v ? 1 : 0) }); if (!list.length) continue; const label = N.rough?.(roughKind(f.m, v)) ?? roughKind(f.m, v);
+    regions.push({ name: `${label}: ${f.opt.floorName || name}`, color: '#8a6a3a', levels: [ids[i]], shapes: list.map(([x, y, w]) => ({ type: 'rectangle', x: x * P, y: y * P, width: w * P, height: P, rotation: 0, hole: false })),
+      behaviors: [{ name: label, type: 'modifyMovementCost', system: { difficulties: { walk: 2 } } }], flags: GEN });
+  } });
+  // Sää ei ulotu sisätiloihin
+  const weather = area || underground(design) ? '' : WEATHERS[weatherOf(floors[base].opt)];
+  if (weather) floors.forEach((f, i) => { const list = dryRects(f.m, f.opt); if (list.length) regions.push({ name: `${N.dry ?? 'Shelter'}: ${f.opt.floorName || name}`, color: '#9aa4ae', levels: [ids[i]],
+    shapes: list.map(([x, y, w, h]) => ({ type: 'rectangle', x: x * P, y: y * P, width: w * P, height: h * P, rotation: 0, hole: false })), behaviors: [{ name: N.dry ?? 'Shelter', type: 'suppressWeather', system: {} }], flags: GEN }); });
   // Hautakummun sisällä on pimeää myös päivällä
   const tombs = darknessOf(design) < 1 ? floors.map((f, i) => [f.m, i, f.opt]).filter(([m]) => m.barrow || m.encCave) : [];
   for (const [m, i, o] of tombs) regions.push({ name: `${N.dark ?? 'Darkness'}: ${o.floorName || name}`, color: '#222233', levels: [ids[i]],
@@ -10119,7 +10191,7 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
     name, width: cols * P, height: rows * P, padding: 0, tiles,
     levels, initialLevel: ids[base],
     grid: { type: area ? { hex: 2, square: 1 }[area.areaGrid] ?? 0 : 1, size: P, distance: dist, units },   // 0 = ei ruudukkoa, 2 = kuusikulmiot riveittäin
-    tokenVision: !area,
+    tokenVision: !area, weather,
     environment: area ? { darknessLevel: 0, globalLight: { enabled: true } } : { darknessLevel: darknessOf(design), globalLight: { enabled: darknessOf(design) < 1, ...(tombs.length ? { darkness: { min: 0, max: 0.75 } } : {}) } },
     walls, regions, lights,
     flags: { stonequill: { version: 3, design: structuredClone(design), gridPx: P } },
@@ -10163,5 +10235,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { ROUGH, roughKind, WEATHERS, weatherOf, dryRects, underground, CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };

@@ -523,6 +523,15 @@
       "type": "Map type",
       "area": "Area",
       "numbered": "Numbered locations",
+      "weather": "Weather",
+      "Weather": {
+        "rain": "rain",
+        "storm": "a rainstorm",
+        "fog": "thick fog",
+        "leaves": "leaves blowing in the wind",
+        "snow": "snowfall",
+        "blizzard": "a blizzard"
+      },
       "surroundings": "Surroundings",
       "empty": "nothing of note",
       "dark": "no light source",
@@ -604,6 +613,11 @@
         "cliff": "a cliff that can only be climbed at the gentle slopes",
         "lair": "a cave mouth",
         "battlefield": "an old battlefield",
+        "rough_brush": "thick undergrowth that slows movement",
+        "rough_mud": "mud that slows movement",
+        "rough_scree": "scree that slows movement",
+        "rough_sand": "soft sand that slows movement",
+        "rough_drift": "deep snow that slows movement",
         "grove": "a sacred grove around an ancient tree",
         "wreck": "a shipwreck broken in two on the shore",
         "gallows": "a place of execution",
@@ -1175,6 +1189,26 @@
       "evening": "Evening",
       "night": "Night"
     },
+    "Weather": "Weather",
+    "WeatherTip": "Foundry's own weather effect, seen in play but not in the preview. It stays out of rooms and cellars. Random picks weather that suits the season: snow falls only in winter. Weather does not change sight or movement.",
+    "WeatherChoice": {
+      "clear": "Clear",
+      "random": "Random",
+      "rain": "Rain",
+      "storm": "Rainstorm",
+      "fog": "Fog",
+      "leaves": "Blowing leaves",
+      "snow": "Snow",
+      "blizzard": "Blizzard"
+    },
+    "RoughKind": {
+      "brush": "Undergrowth (slow movement)",
+      "mud": "Mud (slow movement)",
+      "scree": "Scree (slow movement)",
+      "sand": "Soft sand (slow movement)",
+      "drift": "Deep snow (slow movement)"
+    },
+    "RegionDry": "Shelter",
     "Season": "Season",
     "SeasonTip": "Changes how the ground, fields, trees and roofs look on outdoor maps. Winter brings snow, bare trees and frozen rivers and ponds: the ice can be crossed, but slowly. Seasons do not show in the desert. Buildings and roads stay the same. Random draws the season, and the dice change it.",
     "SeasonChoice": {
@@ -1192,6 +1226,16 @@
       "marsh": "Marsh",
       "mountain": "Mountains",
       "desert": "Desert"
+    },
+    "EncRough": "Difficult terrain",
+    "EncRoughTip": "Patches where movement costs double in Foundry. They never cover the road, the campfire or the ruins. In the desert mud is soft sand, and in winter deep snow.",
+    "EncRoughChoice": {
+      "random": "Random",
+      "none": "None",
+      "mix": "All kinds",
+      "brush": "Undergrowth",
+      "mud": "Mud",
+      "scree": "Scree"
     },
     "EncCover": "Rocks and bushes (cover)",
     "EncCoverTip": "A boulder blocks movement, but you can see over it. You can move through a bush, but not see past it.",
