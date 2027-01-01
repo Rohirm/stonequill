@@ -91,7 +91,8 @@
       "temple": "Temppeli (krypta alla)",
       "barrow": "Hautakumpu",
       "sewer": "Viemäristö",
-      "encounter": "Kohtaaminen (taistelupaikka ulkona)"
+      "encounter": "Kohtaaminen (taistelupaikka ulkona)",
+      "mine": "Kaivos"
     },
     "Style": {
       "stipple": "Pisteitys ja lohkareet",
@@ -134,12 +135,13 @@
       "cabins": "Matkustajalaiva (hyttikäytävä)"
     },
     "Entry": "Sisäänkäynti",
-    "EntryTip": "Sisäänkäynti tähän kerrokseen. Luolasto: portaat ylhäältä tai pääportit kartan reunasta. Luola ja sekoitus: luolan suu kartan reunasta. Numerointi alkaa sisäänkäynniltä.",
+    "EntryTip": "Sisäänkäynti tähän kerrokseen. Luolasto: portaat ylhäältä tai pääportit kartan reunasta. Luola, sekoitus ja kaivos: suuaukko kartan reunasta. Numerointi alkaa sisäänkäynniltä.",
     "EntryChoice": {
       "stairs": "Portaat ylhäältä",
       "gate": "Pääportit ulkoa (kartan reunasta)",
       "none": "Ei sisäänkäyntiä",
-      "edge": "Luolan suu kartan reunasta"
+      "edge": "Luolan suu kartan reunasta",
+      "mine": "Kaivoksen suu kartan reunasta"
     },
     "VariantChoice": {
       "random": "Satunnainen",
@@ -257,7 +259,14 @@
       "sluice": "Sulkuhuone",
       "collapse": "Sortunut huone",
       "smugglers": "Salakuljettajien piilo",
-      "shaft": "Nousukuilu"
+      "shaft": "Nousukuilu",
+      "stope": "Louhos",
+      "face": "Tunnelin perä",
+      "pillarhall": "Pilarilouhos",
+      "hoisthall": "Nostokuilun halli",
+      "toolroom": "Työkaluhuone",
+      "stash": "Kaivosmiesten kätkö",
+      "minestair": "Porraskuilu"
     },
     "DoorStyle": "Ovityyli",
     "DoorStyleChoice": {
@@ -547,7 +556,13 @@
         "barrows": "hautakumpuja",
         "oasis": "keidas ja muinainen kivikehä",
         "pool": "lampi ja muinainen kivikehä",
-        "sewer": "viemärikanavia"
+        "sewer": "viemärikanavia",
+        "mine_iron": "rautakaivos",
+        "mine_copper": "kuparikaivos",
+        "mine_silver": "hopeakaivos",
+        "mine_gold": "kultakaivos",
+        "mine_gems": "jalokivikaivos",
+        "mine_coal": "hiilikaivos"
       },
       "Light": {
         "hearth": "tulisija|{n} tulisijaa",
@@ -596,7 +611,10 @@
         "nets": "verkkoja",
         "netrack": "kuivausteline|{n} kuivaustelinettä",
         "tomb": "hauta|{n} hautaa",
-        "millstone": "myllynkivi|{n} myllynkiveä"
+        "millstone": "myllynkivi|{n} myllynkiveä",
+        "orepile": "malmikasa|{n} malmikasaa",
+        "minecart": "kaivosvaunu|{n} kaivosvaunua",
+        "hoist": "nostokuilu ja vintturi|{n} nostokuilua"
       },
       "Feature": {
         "well": "kaivo|{n} kaivoa",
@@ -627,7 +645,8 @@
         "night": "Ikkunat ovat pimeinä, ja omat askeleet kuulostavat liian äänekkäiltä.|Jossain haukkuu koira, ja sitten on taas hiljaista.",
         "siege": "Savu leijuu muurien yllä, ja ulkoa kuuluu vasaroiden kalke.|Kaikki odottavat seuraavaa hyökkäystä.",
         "barrow": "Ruoho kumpujen päällä huojuu, vaikka ei tuule.|Pystykivet vartioivat suuaukkoa kuin ne odottaisivat jotakuta.",
-        "sewer": "Vesi valuu pimeässä, ja haju tulee vastaan ennen kuin mitään näkyy.|Holvien alla kaikuu, ja jossain edempänä jokin molskahtaa veteen."
+        "sewer": "Vesi valuu pimeässä, ja haju tulee vastaan ennen kuin mitään näkyy.|Holvien alla kaikuu, ja jossain edempänä jokin molskahtaa veteen.",
+        "mine": "Tukipuut narahtavat, ja kiskot katoavat pimeään.|Jokainen seinä on hakattu käsin, ja hakun jäljet näkyvät yhä."
       },
       "Mood": {
         "hall": "Askeleet kaikuvat korkeassa salissa, ja katto katoaa varjoihin.|Sali on rakennettu tekemään vaikutus: jokainen ääni palaa seinistä hetken myöhässä.|Vuosien askeleet ovat hioneet lattiaan sileän uran salin poikki.",
@@ -695,7 +714,14 @@
         "sluice": "Iso ratas on juuttunut ruosteeseen, mutta ketjut ovat yhä paikoillaan.|Seinän takaa kuuluu veden painava kohina.",
         "collapse": "Katto on antanut periksi, ja kivien välistä tihkuu vettä.|Irtokivi vierähtää, vaikka kukaan ei ole koskenut siihen.",
         "smugglers": "Täällä on kuivempaa kuin muualla, ja tavarat on pinottu huolella.|Lattialla on tuoreita jälkiä, ja ilmassa haisee lampunöljy.",
-        "shaft": "Ylhäältä tulee raikkaampaa ilmaa ja vaimeaa kadun melua.|Kuluneet askelmat ovat liukkaat kosteudesta."
+        "shaft": "Ylhäältä tulee raikkaampaa ilmaa ja vaimeaa kadun melua.|Kuluneet askelmat ovat liukkaat kosteudesta.",
+        "stope": "Seinässä kiiltää suoni, jota ei ehditty louhia loppuun.|Hakun jäljet kulkevat seinässä tiheinä ja tasaisina.|Lattialla rahisee kivimurska.",
+        "face": "Tunneli loppuu kesken, kuin työ olisi jätetty hetkeksi.|Seinään on jäänyt kiila, jota kukaan ei ole saanut irti.",
+        "pillarhall": "Kalliopilarit kannattelevat kattoa, ja niiden väleissä varjot liikkuvat valon mukana.|Joku on hakannut pilareista vähän enemmän kuin olisi pitänyt.",
+        "hoisthall": "Köysi riippuu kuilussa liikkumatta, ja alhaalta nousee kylmää ilmaa.|Vintturi narisee, vaikka kukaan ei ole koskenut siihen.",
+        "toolroom": "Hakut ja lapiot ovat rivissä, mutta yksi paikka on tyhjä.|Ilmassa haisee rasva ja märkä köysi.",
+        "stash": "Kasa on pieni, mutta se on kerätty salassa pala kerrallaan.|Seinään on raaputettu nimikirjaimia ja osuuksia.",
+        "minestair": "Askelmat on hakattu suoraan kallioon, ja keskeltä ne ovat kuluneet.|Kaiteena on köysi, jonka solmut ovat käsien kiillottamat."
       },
       "Folk": {
         "Name": {
@@ -903,7 +929,8 @@
         "noRoof": "rakennus ilman kattoa|{n} rakennusta ilman kattoa",
         "barricade": "barrikadi|{n} barrikadia",
         "growth": "kasvillisuutta",
-        "tunnel": "haudanryöstäjien tunneli kummun kyljestä"
+        "tunnel": "haudanryöstäjien tunneli kummun kyljestä",
+        "cavein": "sortuma tunnelissa|{n} sortumaa tunneleissa"
       }
     },
     "Descriptions": "Huonekuvaukset muistiinpanoihin",
@@ -1048,6 +1075,25 @@
       "1": "1",
       "2": "2",
       "3": "3"
+    },
+    "MineShape": "Kaivoksen muoto",
+    "MineShapeTip": "Pääperä: leveä kiskotunneli kartan poikki ja sivuperiä louhoksiin. Pilarilouhos: iso louhos, jonka kattoa kannattelevat kalliopilarit. Nostokuilu: keskushalli, josta tunnelit säteilevät. Suuaukko on kartan reunalla. Louhosten ja huoneiden määrä seuraa tiheyttä. Kiskot, vaunut, tukipuut ja malmisuonet ovat piirrosta, eivätkä ne estä liikkumista. Kaivoksessa on aina pimeää.",
+    "MineShapeChoice": {
+      "random": "Satunnainen",
+      "drift": "Pääperä ja sivuperät",
+      "pillars": "Pilarilouhos",
+      "shaft": "Nostokuilu"
+    },
+    "MineOre": "Malmi",
+    "MineOreTip": "Mitä kaivoksesta louhitaan. Näkyy suonina seinissä, kasoina louhoksissa ja lastina vaunuissa. Malmin väri näkyy vain väreissä.",
+    "MineOreChoice": {
+      "random": "Satunnainen",
+      "iron": "Rauta",
+      "copper": "Kupari",
+      "silver": "Hopea",
+      "gold": "Kulta",
+      "gems": "Jalokivet",
+      "coal": "Hiili"
     }
   }
 }

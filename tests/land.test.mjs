@@ -5,7 +5,7 @@ import { g, TYPES, design, buildAll, translator } from './helpers.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
 const make = (f, o = {}) => buildAll(design([f], { starts: 'all', ...o }))[0];
 const fixed = m => JSON.stringify([Array.from(m.grid), m.rooms.length, m.labels.map(l => [l.text, l.kind, l.x, l.y]), m.furniture, m.lights, m.doors, m.features, m.stairs, m.roads, m.fields, m.stream?.pts]);
-const under = ['dungeon', 'cave', 'mixed', 'ship', 'sewer'];
+const under = ['dungeon', 'cave', 'mixed', 'ship', 'sewer', 'mine'];
 for (const type of TYPES) test(`${type}: season and terrain leave the buildings alone`, () => {
   for (let seed = 1; seed <= 2; seed++) {
     const base = make({ type, seed }).m; assert.equal(make({ type, seed }, { season: 'summer', terrain: 'green' }).m.land, undefined); assert.equal(base.land, undefined); assert.ok(!base.scatter && !(base.trees ?? []).some(t => t.look));

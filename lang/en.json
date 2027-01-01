@@ -91,7 +91,8 @@
       "temple": "Temple (crypt below)",
       "barrow": "Barrow",
       "sewer": "Sewers",
-      "encounter": "Encounter (outdoor battle site)"
+      "encounter": "Encounter (outdoor battle site)",
+      "mine": "Mine"
     },
     "Style": {
       "stipple": "Stipple and boulders",
@@ -134,12 +135,13 @@
       "cabins": "Passenger ship (cabin corridor)"
     },
     "Entry": "Entrance",
-    "EntryTip": "Entrance to this floor. Dungeon: stairs from above or main gates from the map edge. Cave and mixed: a cave mouth from the map edge. Numbering starts from the entrance.",
+    "EntryTip": "Entrance to this floor. Dungeon: stairs from above or main gates from the map edge. Cave, mixed and mine: a mouth at the map edge. Numbering starts from the entrance.",
     "EntryChoice": {
       "stairs": "Stairs from above",
       "gate": "Main gates from outside (map edge)",
       "none": "No entrance",
-      "edge": "Cave mouth from the map edge"
+      "edge": "Cave mouth from the map edge",
+      "mine": "Mine mouth from the map edge"
     },
     "VariantChoice": {
       "random": "Random",
@@ -257,7 +259,14 @@
       "sluice": "Sluice room",
       "collapse": "Collapsed room",
       "smugglers": "Smugglers' hideout",
-      "shaft": "Access shaft"
+      "shaft": "Access shaft",
+      "stope": "Stope",
+      "face": "Tunnel face",
+      "pillarhall": "Pillared stope",
+      "hoisthall": "Hoist hall",
+      "toolroom": "Tool room",
+      "stash": "Miners' stash",
+      "minestair": "Stair shaft"
     },
     "DoorStyle": "Door style",
     "DoorStyleChoice": {
@@ -547,7 +556,13 @@
         "barrows": "burial mounds",
         "oasis": "an oasis with an ancient stone circle",
         "pool": "a pool with an ancient stone circle",
-        "sewer": "sewer channels"
+        "sewer": "sewer channels",
+        "mine_iron": "an iron mine",
+        "mine_copper": "a copper mine",
+        "mine_silver": "a silver mine",
+        "mine_gold": "a gold mine",
+        "mine_gems": "a gem mine",
+        "mine_coal": "a coal mine"
       },
       "Light": {
         "hearth": "a hearth|{n} hearths",
@@ -596,7 +611,10 @@
         "nets": "nets",
         "netrack": "a drying rack|{n} drying racks",
         "tomb": "a tomb|{n} tombs",
-        "millstone": "a millstone|{n} millstones"
+        "millstone": "a millstone|{n} millstones",
+        "orepile": "ore heap|{n} ore heaps",
+        "minecart": "mine cart|{n} mine carts",
+        "hoist": "hoist shaft with a windlass|{n} hoist shafts"
       },
       "Feature": {
         "well": "a well|{n} wells",
@@ -627,7 +645,8 @@
         "night": "The windows are dark, and your own footsteps sound too loud.|Somewhere a dog barks, and then it is quiet again.",
         "siege": "Smoke hangs over the walls, and hammering carries in from outside.|Everyone is waiting for the next assault.",
         "barrow": "The grass on the mounds sways, though there is no wind.|Standing stones guard the entrance as if they were waiting for someone.",
-        "sewer": "Water runs in the dark, and the smell arrives before anything can be seen.|The vaults echo, and somewhere ahead something splashes into the water."
+        "sewer": "Water runs in the dark, and the smell arrives before anything can be seen.|The vaults echo, and somewhere ahead something splashes into the water.",
+        "mine": "The props creak, and the rails run on into the dark.|Every wall was cut by hand, and the pick marks still show."
       },
       "Mood": {
         "hall": "Footsteps echo in the high hall, and the ceiling is lost in shadow.|The hall was built to impress: every sound comes back from the walls a moment late.|Years of footsteps have worn a smooth path across the floor.",
@@ -695,7 +714,14 @@
         "sluice": "The great wheel has rusted fast, but the chains are still in place.|The heavy rush of water sounds from behind the wall.",
         "collapse": "The ceiling has given way, and water seeps between the stones.|A loose stone rolls, though nobody touched it.",
         "smugglers": "It is drier here than elsewhere, and the goods are stacked with care.|There are fresh tracks on the floor and a smell of lamp oil.",
-        "shaft": "Fresher air comes from above, with the muffled noise of the street.|The worn steps are slick with damp."
+        "shaft": "Fresher air comes from above, with the muffled noise of the street.|The worn steps are slick with damp.",
+        "stope": "A vein glints in the wall, never worked to its end.|Pick marks run along the wall, close and even.|Crushed stone crunches underfoot.",
+        "face": "The tunnel simply stops, as if the work had been left for a moment.|A wedge is still stuck in the wall, and no one has got it out.",
+        "pillarhall": "Pillars of rock hold up the roof, and the shadows between them move with the light.|Someone has cut a little more from the pillars than they should have.",
+        "hoisthall": "The rope hangs still in the shaft, and cold air rises from below.|The windlass creaks, though no one has touched it.",
+        "toolroom": "Picks and shovels hang in a row, but one place is empty.|The air smells of grease and wet rope.",
+        "stash": "The heap is small, but it was gathered in secret, piece by piece.|Initials and shares are scratched into the wall.",
+        "minestair": "The steps are cut straight into the rock and worn hollow in the middle.|A rope serves as a rail, its knots polished by hands."
       },
       "Folk": {
         "Name": {
@@ -903,7 +929,8 @@
         "noRoof": "a building without a roof|{n} buildings without roofs",
         "barricade": "a barricade|{n} barricades",
         "growth": "overgrowth",
-        "tunnel": "a grave robbers' tunnel through the side of the mound"
+        "tunnel": "a grave robbers' tunnel through the side of the mound",
+        "cavein": "cave-in in a tunnel|{n} cave-ins in the tunnels"
       }
     },
     "Descriptions": "Room descriptions in the notes",
@@ -1048,6 +1075,25 @@
       "1": "1",
       "2": "2",
       "3": "3"
+    },
+    "MineShape": "Mine layout",
+    "MineShapeTip": "Main drift: a wide rail tunnel across the map with side tunnels to the stopes. Pillared stope: one large working whose roof rests on rock pillars. Hoist shaft: a central hall with tunnels leading out. The mine mouth is at the edge of the map. Density sets the number of stopes and rooms. Rails, carts, props and ore veins are drawn only and do not block movement. A mine is always dark.",
+    "MineShapeChoice": {
+      "random": "Random",
+      "drift": "Main drift and side tunnels",
+      "pillars": "Pillared stope",
+      "shaft": "Hoist shaft"
+    },
+    "MineOre": "Ore",
+    "MineOreTip": "What the mine digs for. It shows as veins in the walls, heaps in the stopes and loads in the carts. The ore colour shows only when colours are on.",
+    "MineOreChoice": {
+      "random": "Random",
+      "iron": "Iron",
+      "copper": "Copper",
+      "silver": "Silver",
+      "gold": "Gold",
+      "gems": "Gems",
+      "coal": "Coal"
     }
   }
 }

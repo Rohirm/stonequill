@@ -8,7 +8,7 @@ const pack = (o, v = g.MAP_GENERATION) => `SQ${v}-${deflateRawSync(typeof o === 
 const fresh = type => ({ ...A.DEFAULT_DESIGN(), ...A.defaultStack(type), size: 's' });
 const maps = d => JSON.stringify(buildAll(d).map(({ m }) => [Buffer.from(m.grid).toString('base64'), m.doors, m.stairs, m.furniture, m.labels, m.hidden]));
 
-for (const type of A.defaultStack ? ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'sewer', 'encounter'] : [])
+for (const type of A.defaultStack ? ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'sewer', 'mine', 'encounter'] : [])
   test(`${type}: a code gives back exactly the same map`, async () => {
     const d = { ...fresh(type), title: 'Örkkien luola – <b>"1"</b>', traps: 'many', locks: true, treasure: true, exportP: 140, showWalls: true };
     d.floors[0].name = 'Kerros −1'; if (g.FOLK_TYPES.includes(type)) d.floors[0].inhabitants = 'cult';

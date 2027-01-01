@@ -419,7 +419,7 @@ function baseDesignLinks(design) {
   if (!T && links.some(l => !l.length)) {
     // Kerrosväli, jossa ei ole leiriä eikä sekakarttaa, on vapaa; ahtaassa leirissä riittää pienempi väljyys
     const both = s => [design.floors[s.link], design.floors[s.link + 1]];
-    const free = s => both(s).every(f => ['dungeon', 'cave', 'sewer'].includes(f.type));
+    const free = s => both(s).every(f => ['dungeon', 'cave', 'sewer', 'mine'].includes(f.type));
     const camp = s => { if (!KP || !both(s).some(f => f.type === 'camp')) return false;
       const x = s.x + s.w / 2, y = s.y + s.h / 2;
       return sdPoly(KP.poly, x, y) < -3 && Math.hypot(x - KP.cx, y - KP.cy) > KP.plazaR + 2 && KP.paths.every(p => polyDist(p.pts, x, y) > p.hw + 1.5); };
@@ -497,7 +497,7 @@ function floorAnchors(design, i) {
   return out;
 }
 // Kerroksen sisäänkäynti: luolasto none/stairs/gate, luola ja sekoitus none/edge. Oletus: 1. kerros kyllä, muut ei.
-const ACCESS_OK = { dungeon: ['none', 'stairs', 'gate'], cave: ['none', 'edge'], mixed: ['none', 'edge'] };
+const ACCESS_OK = { dungeon: ['none', 'stairs', 'gate'], cave: ['none', 'edge'], mixed: ['none', 'edge'], mine: ['none', 'edge'] };
 function floorAccess(f, isMain) {
   const ok = ACCESS_OK[f.type]; if (!ok) return null;
   let a = f.access ?? (isMain ? (f.type === 'dungeon' ? (f.entry === 'gate' ? 'gate' : 'stairs') : 'edge') : 'none');
@@ -511,7 +511,7 @@ const TIMES = ['day', 'evening', 'night'];
 const templeSiteOf = (site, seed) => site === 'random' ? (makeRng((seed ^ 0x7c4e) >>> 0).f() < 0.35 ? 'cave' : 'ground') : site;
 function underground(design) {
   const f = design.floors[mainIndex(design)] ?? design.floors[0];
-  return ['dungeon', 'cave', 'mixed', 'sewer'].includes(f.type) || (f.type === 'temple' && templeSiteOf(f.templeSite ?? design.templeSite, design.floors.length > 1 ? design.stairSeed : f.seed) === 'cave');
+  return ['dungeon', 'cave', 'mixed', 'sewer', 'mine'].includes(f.type) || (f.type === 'temple' && templeSiteOf(f.templeSite ?? design.templeSite, design.floors.length > 1 ? design.stairSeed : f.seed) === 'cave');
 }
 const timeOf = design => TIMES.includes(design.time) ? design.time : design.dark && !underground(design) ? 'night' : 'day';
 const darknessOf = design => underground(design) ? 1 : { day: 0, evening: 0.5, night: 1 }[timeOf(design)];
@@ -1620,6 +1620,204 @@ function sewerWater(m, water, dams) {
   m.water = { q, NX, NY, F, FR };
 }
 
+// ================= Kaivos =================
+// Louhitut tunnelit, louhokset malmisuonineen, kiskot, vaunut ja tukipuut sekä muuratut huoltohuoneet. drift = pääperä ja
+// sivuperät, pillars = iso pilarilouhos, shaft = nostokuilun halli, josta tunnelit säteilevät. Pääkerroksessa suuaukko kartan reunalla.
+const MINE_SHAPES = { drift: 2, pillars: 1, shaft: 1 };
+const MINE_ORES = { iron: 3, copper: 2, silver: 2, gold: 1, gems: 1, coal: 2 };
+const ORE_COL = { iron: [176, 84, 58], copper: [78, 158, 132], silver: [186, 200, 216], gold: [232, 186, 64], gems: [150, 92, 200], coal: [74, 72, 78] };
+function genMine(m, rng, noise, opt) {
+  const C = m.cols, R = m.rows, W0 = C * R, dens = clamp(opt.density ?? 3, 0, 5), at = (x, y) => y * C + x;
+  const shape = resolveChoice(opt.mineShape, MINE_SHAPES, opt.seed, 0x3a1e), ore = resolveChoice(opt.mineOre, MINE_ORES, opt.seed, 0x0e5d);
+  anchorRooms(m, rng, opt.anchors || []);
+  // Ilman suuaukkoa ja muita kerroksia kaivokseen tullaan portaita: niille varataan huone kartan laidalta
+  if (opt.entrance === false && !(opt.anchors || []).length) placeRooms(m, rng, 1, false, [5, 6, 4, 5], (x, y, w, h) => x + w < C * 0.26 || x > C * 0.74 || y + h < R * 0.26 || y > R * 0.74);
+  // Huoneiden ympärille jää aina ruudun verran kalliota
+  const nearRoom = (x, y, d) => { for (let j = y - d; j <= y + d; j++) for (let i = x - d; i <= x + d; i++) if (inb(m, i, j) && m.room[at(i, j)] >= 0) return true; return false; };
+  const dig = (x, y, edge = false) => { if (!inb(m, x, y) || (!edge && (x < 2 || y < 2 || x > C - 3 || y > R - 3)) || m.grid[at(x, y)] !== ROCK || nearRoom(x, y, 1)) return; m.grid[at(x, y)] = CAVE; };
+  const blob = c => { for (let j = Math.floor(c.y - c.r * 1.5); j <= c.y + c.r * 1.5; j++) for (let i = Math.floor(c.x - c.r * 1.5); i <= c.x + c.r * 1.5; i++) {
+    const t = c.r * (0.72 + 0.5 * noise.fbm(i * 0.3 + c.x * 3, j * 0.3 + c.y * 3, 2)); if (Math.hypot((i + 0.5 - c.x) / c.asp, (j + 0.5 - c.y) * c.asp) < t) dig(i, j); } };
+  const ch = m.chambers, chamber = (x, y, r, kind, asp = 1) => { const c = { x, y, r, kind, asp }; ch.push(c); blob(c); return c; };
+  const roomy = (x, y, r) => { for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++) if (!inb(m, i, j) || (m.room[at(i, j)] >= 0 && Math.hypot(i + 0.5 - x, j + 0.5 - y) < r)) return false; return true; };
+  // Tunneli: lyhin suora reitti huoneita vältellen. wide = kolme ruutua leveä pääperä, muuten kaksi.
+  const tunnels = [], wob = (x, y) => 1 + 1.6 * noise.v(x * 0.21 + 40, y * 0.21 + 9);
+  const drive = (x0, y0, goal, wide, rail, reuse = 0.5) => {
+    const p = findPath(m, clamp(Math.floor(x0), 3, C - 4), clamp(Math.floor(y0), 3, R - 4), goal, (x, y) => (x < 3 || y < 3 || x > C - 4 || y > R - 4 ? 90 : 0) + (nearRoom(x, y, 2) ? 40 : 0) + (m.grid[at(x, y)] === CAVE ? reuse : wob(x, y)), () => 0);
+    if (!p) return null;
+    for (const [x, y] of p) { if (wide) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) dig(x + a, y + b); else for (let b = 0; b <= 1; b++) for (let a = 0; a <= 1; a++) dig(x + a, y + b); }
+    const o = wide ? 0.5 : 1, t = { pts: p.map(([x, y]) => [x + o, y + o]), wide, rail }; tunnels.push(t); return t;
+  };
+  const to = (x, y) => { const gx = clamp(Math.floor(x), 3, C - 4), gy = clamp(Math.floor(y), 3, R - 4); return (a, b) => a === gx && b === gy; };
+  const entrance = opt.entrance !== false, horiz = C >= R ? rng.f() < 0.8 : rng.f() < 0.2, flip = rng.f() < 0.5, L = horiz ? C : R, X = horiz ? R : C;
+  const P = (l, x) => { const a = flip ? L - l : l; return horiz ? [a, x] : [x, a]; };
+  // Suuaukko: suora tunneli kartan reunalta ensimmäiseen pisteeseen
+  const mouth = (x) => { let [mx, my] = P(4, x); if (entrance) { for (let t = 0; t < 6; t++) for (let s = -1; s <= 1; s++) { const [a, b] = P(t + 0.5, x); dig(Math.floor(a) + (horiz ? 0 : s), Math.floor(b) + (horiz ? s : 0), true); }
+    const [ex, ey] = P(0.5, x); m.entrance = [Math.floor(ex), Math.floor(ey)]; } return [mx, my]; };
+  const freeLine = x => { for (let t = 0; t < 7; t++) { const [a, b] = P(t + 0.5, x); if (nearRoom(Math.floor(a), Math.floor(b), 3)) return false; } return true; };
+  const pickX = (lo, hi) => { let x = Math.floor(X * rng.rf(lo, hi)) + 0.5; for (let k = 0; k < 30 && !freeLine(x); k++) x = Math.floor(X * rng.rf(0.15, 0.85)) + 0.5; return x; };
+
+  const mx = pickX(0.3, 0.7), start = mouth(mx); let hub = null;
+  if (shape === 'shaft') {
+    for (let k = 0; k < 120 && !hub; k++) { const r = (opt.size === 's' ? 4 : 5) - k * 0.012, x = C * rng.rf(0.4, 0.6), y = R * rng.rf(0.4, 0.6); if (roomy(x, y, r + 2) || k > 110) hub = chamber(x, y, r, 'hoisthall'); }
+  } else if (shape === 'pillars') {
+    // Louhos, johon on jätetty kalliopilareita kattoa kannattelemaan
+    const w = Math.round(C * rng.rf(0.34, 0.44)), h = Math.round(R * rng.rf(0.44, 0.56)), x0 = Math.round((C - w) / 2 + C * rng.rf(-0.1, 0.1)), y0 = Math.round((R - h) / 2 + R * rng.rf(-0.06, 0.06));
+    const q = 6, ox = rng.ri(0, 2), oy = rng.ri(0, 2), keep = new Set();
+    for (let j = 0; j * q + oy + 3 < h; j++) for (let i = 0; i * q + ox + 3 < w; i++) { if (rng.f() < 0.1) continue; const px = x0 + i * q + ox + 2, py = y0 + j * q + oy + 2; for (let b = 0; b < 3; b++) for (let a = 0; a < 3; a++) keep.add(at(px + a, py + b)); }
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const e = Math.min(i, j, w - 1 - i, h - 1 - j), x = x0 + i, y = y0 + j; if (keep.has(at(x, y)) || (e < 2 && noise.v(x * 0.35, y * 0.35) > 0.62 - e * -0.16)) continue; dig(x, y); }
+    hub = { x: x0 + w / 2, y: y0 + h / 2, r: Math.min(w, h) / 2.2, kind: 'pillarhall', asp: 1 }; ch.push(hub);
+  }
+  if (hub) drive(start[0], start[1], to(hub.x, hub.y), true, true);
+  else {
+    // Pääperä kartan poikki parilla mutkalla
+    const n = rng.ri(1, 2), pts = [start]; for (let k = 1; k <= n; k++) pts.push(P(L * k / (n + 1) + rng.rf(-3, 3), X * rng.rf(0.3, 0.7)));
+    pts.push(P(L * rng.rf(0.78, 0.9), X * rng.rf(0.25, 0.75)));
+    let a = pts[0]; for (const b of pts.slice(1)) { const t = drive(a[0], a[1], to(...b), true, true); if (t) a = b; }
+    if (roomy(a[0], a[1], 4)) chamber(a[0], a[1], rng.rf(2.6, 3.4), 'stope'); else chamber(a[0], a[1], 2.2, 'face');
+  }
+
+  // Louhokset ja perät tunnelien päihin
+  const want = Math.max(1, Math.round(W0 / 150 * (0.05 + dens * 0.115))), ends = [], dist = (x, y) => Math.min(...ch.map(c => Math.hypot(c.x - x, c.y - y) - c.r), ...ends.map(c => Math.hypot(c.x - x, c.y - y) - c.r));
+  const kinds = bagOf(rng, ['stope', 'face', 'stope', 'collapse', 'stope', 'face']);
+  for (let t = 0; t < 900 && ends.length < want; t++) {
+    const kind = ends.next ??= kinds(), r = kind === 'stope' ? rng.rf(2.4, opt.size === 's' ? 3.1 : 3.9) : rng.rf(1.7, 2.2), x = rng.rf(r + 3, C - r - 3), y = rng.rf(r + 3, R - r - 3);
+    if (dist(x, y) < r + (t < 600 ? 5 : 3.5) || !roomy(x, y, r + 2)) continue;
+    let crowd = 0; for (let j = Math.floor(y - r - 1); j <= y + r + 1; j++) for (let i = Math.floor(x - r - 1); i <= x + r + 1; i++) if (get(m, i, j) !== ROCK) crowd++;
+    if (crowd) continue;
+    ends.push({ x, y, r, kind }); delete ends.next;
+  }
+  const hubAt = hub ?? { x: start[0], y: start[1] };
+  ends.sort((a, b) => Math.hypot(a.x - hubAt.x, a.y - hubAt.y) - Math.hypot(b.x - hubAt.x, b.y - hubAt.y));
+  for (const e of ends) { const net = m.grid.slice(); if (drive(e.x, e.y, (x, y) => net[at(x, y)] === CAVE, false, e.kind !== 'collapse' && rng.f() < 0.75)) chamber(e.x, e.y, e.r, e.kind, rng.rf(0.85, 1.2)); }
+  if (ends.length > 2) for (const e of ends) if (rng.f() < (opt.loops ?? 0) * 0.35) {
+    const o = ends.filter(q => q !== e).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))[rng.ri(0, 1)]; if (o) drive(e.x, e.y, to(o.x, o.y), false, false, 1.4);
+  }
+  fixDiagonals(m);
+
+  // Irralliset pienet louhoksen palat täytetään; huoneet liitetään suurimpaan yhtenäiseen osaan
+  const hull = new Int32Array(W0).fill(-1), parts = [];
+  for (let k = 0; k < W0; k++) if (m.grid[k] === CAVE && hull[k] < 0) { const q = [k]; hull[k] = parts.length; for (const a of q) for (const n of [a - 1, a + 1, a - C, a + C]) if (m.grid[n] === CAVE && hull[n] < 0) { hull[n] = parts.length; q.push(n); } parts.push(q); }
+  const body = parts.reduce((a, b, i) => b.length > parts[a].length ? i : a, 0);
+  parts.forEach((q, i) => { if (i !== body && q.length < 24) for (const k of q) m.grid[k] = ROCK; });
+  // Muuratut huoneet tunnelien varsille
+  const had = m.rooms.length; placeRooms(m, rng, had + Math.round(W0 / 150 * dens * 0.1 + Math.min(1, dens) * 0.6), false, [3, 6, 3, 5]);
+  const link = r => { const [sx, sy] = centerCell(r), base = corridorCost(m, r.id, -2), p = findPath(m, sx, sy, (x, y) => hull[at(x, y)] === body, (x, y) => base(x, y) + (x < 2 || y < 2 || x > C - 3 || y > R - 3 ? 60 : 0), () => 0); if (p) carvePath(m, p); };
+  for (const r of m.rooms) link(r);
+  // Varmistus: erilleen jääneet osat yhdistetään käytävällä
+  for (let guard = 0; guard < 12; guard++) {
+    const comp = new Int32Array(W0).fill(-1), list = [];
+    for (let k = 0; k < W0; k++) if (walkable(m.grid[k]) && comp[k] < 0) { const q = [k]; comp[k] = list.length; for (const a of q) for (let d = 0; d < 4; d++) { const x = a % C + DX4[d], y = ((a / C) | 0) + DY4[d], n = at(x, y); if (inb(m, x, y) && walkable(m.grid[n]) && comp[n] < 0) { comp[n] = list.length; q.push(n); } } list.push(q); }
+    if (list.length < 2) break;
+    const main = list.reduce((a, b, i) => b.length > list[a].length ? i : a, 0), o = list.findIndex((_, i) => i !== main), s = list[o][list[o].length >> 1];
+    const p = findPath(m, clamp(s % C, 1, C - 2), clamp((s / C) | 0, 1, R - 2), (x, y) => comp[at(x, y)] === main, (x, y) => walkable(m.grid[at(x, y)]) ? 0.6 : 2, () => 0); if (!p) break;
+    carvePath(m, p);
+  }
+  findDoors(m, rng);
+  for (const d of m.doors) if (d.type === 'secret') d.type = 'door';
+  // Kaivosmiesten kätkö salaoven takana: huone, jolla on vain yksi aukko
+  const rooms = m.rooms.filter(r => !r.anchor), doorsOf = r => m.doors.filter(d => m.room[at(d.rx, d.ry)] === r.id);
+  const mouths = r => { const c = new Set(); for (const [x, y] of r.cells) for (let d = 0; d < 4; d++) { const k = at(x + DX4[d], y + DY4[d]); if (walkable(m.grid[k]) && m.room[k] !== r.id) c.add(k); } return c.size; };
+  const lone = rooms.filter(r => mouths(r) === 1 && doorsOf(r).length === 1);
+  if (rooms.length > 2 && lone.length) { const r = rng.pick(lone); r.tkind = 'stash'; r.cell = true; doorsOf(r)[0].type = 'secret'; }
+  const multi = (opt.anchors || []).length > 0;
+  if (!multi && (!entrance || rng.f() < 0.5)) { addStairs(m, rng, 1); for (const s of m.stairs) s.goes = entrance ? 'down' : 'up'; }
+  for (const r of rooms) delete r.cell;
+  const bag = bagOf(rng, ['toolroom', 'barracks', 'store', 'smithy', 'guard', 'toolroom', 'dining']), stairIn = new Set(m.stairs.map(s => s.room));
+  for (const r of m.rooms) r.tkind ??= stairIn.has(r.id) ? 'minestair' : bag();
+
+  // Numerot: louhoksille oma käyttö, huoneille keskelle
+  const all = m.chambers;
+  for (const c of all) { m.chambers = [c]; const n = m.labels.length; chamberLabels(m); if (m.labels.length > n) m.labels[n].kind = c.kind; }
+  m.chambers = all;
+  for (const r of m.rooms) m.labels.push({ x: r.x + r.w / 2, y: r.y + r.h / 2, anchor: centerCell(r) });
+  for (const c of all) if (c.kind === 'collapse') for (let k = 0; k < 2; k++) { const a = rng.f() * TAU; m.rubble.push({ x: c.x + Math.cos(a) * c.r * 0.9, y: c.y + Math.sin(a) * c.r * 0.9, r: rng.rf(0.9, 1.4), n: rng.ri(16, 28), seed: rng.ri(1, 1e9) }); }
+  mineFittings(m, rng, tunnels, hub);
+  m.mine = { ore, shape, rails: m.rails.length };
+  numberLabels(m, m.entrance || firstStair(m));
+}
+// Kiskot, tukipuut ja malmisuonet: pelkkää piirrosta, ei vaikuta kulkuun
+function mineFittings(m, rng, tunnels, hub) {
+  const C = m.cols, R = m.rows, cave = (x, y) => get(m, Math.floor(x), Math.floor(y)) === CAVE, used = new Map();
+  m.rails = []; m.props = []; m.ore = [];
+  for (const t of tunnels.filter(t => t.rail)) {
+    let pts = [];
+    for (const p of t.pts) { const k = Math.floor(p[0]) + ',' + Math.floor(p[1]); pts.push(p); if (used.has(k) && pts.length > 1) { pts[pts.length - 1] = used.get(k); break; } }
+    // Liitos lähimpään kiskoon, jos tunneli päättyi sen viereen
+    const e = pts[pts.length - 1]; let best = null; for (const q of used.values()) { const d = Math.hypot(q[0] - e[0], q[1] - e[1]); if (d > 0.1 && d < 3 && (!best || d < best.d)) best = { d, q }; }
+    if (best) pts.push(best.q);
+    if (m.entrance && t === tunnels[0]) { const [a, b] = [m.entrance[0] + 0.5, m.entrance[1] + 0.5], s = pts[0], ok = Math.abs(a - s[0]) < 0.6 || Math.abs(b - s[1]) < 0.6; if (ok) pts.unshift([a < 1 ? 0 : a > C - 1 ? C : s[0], b < 1 ? 0 : b > R - 1 ? R : s[1]]); }
+    if (pts.length < 5) continue;
+    for (const p of pts) used.set(Math.floor(p[0]) + ',' + Math.floor(p[1]), p);
+    // Suorien päätepisteet; kulmat viistetään kaarteiksi
+    const key = pts.filter((p, i) => !i || i === pts.length - 1 || Math.abs((p[0] - pts[i - 1][0]) * (pts[i + 1][1] - p[1]) - (p[1] - pts[i - 1][1]) * (pts[i + 1][0] - p[0])) > 1e-6);
+    const out = [key[0]];
+    for (let i = 1; i < key.length - 1; i++) { const a = key[i - 1], b = key[i], c = key[i + 1], la = Math.hypot(b[0] - a[0], b[1] - a[1]), lc = Math.hypot(c[0] - b[0], c[1] - b[1]), ra = Math.min(0.9, la / 2), rc = Math.min(0.9, lc / 2);
+      const A = [b[0] + (a[0] - b[0]) / la * ra, b[1] + (a[1] - b[1]) / la * ra], D = [b[0] + (c[0] - b[0]) / lc * rc, b[1] + (c[1] - b[1]) / lc * rc];
+      for (const s of [0, 0.25, 0.5, 0.75, 1]) out.push([(1 - s) ** 2 * A[0] + 2 * s * (1 - s) * b[0] + s * s * D[0], (1 - s) ** 2 * A[1] + 2 * s * (1 - s) * b[1] + s * s * D[1]]); }
+    out.push(key[key.length - 1]); m.rails.push({ pts: out, line: pts });
+  }
+  // Tukipuut poikittain suorille tunneliosuuksille
+  for (const t of tunnels) for (let i = rng.ri(2, 4); i < t.pts.length - 2; i += rng.ri(4, 6)) {
+    const [x, y] = t.pts[i], [a, b] = t.pts[i - 1], [c, d] = t.pts[i + 1], v = Math.abs(c - a) < 0.1, h = Math.abs(d - b) < 0.1; if (v === h) continue;
+    const cx = Math.floor(v ? x - 0.01 : x - 0.5) + (v ? 0 : 0.5), cy = Math.floor(h ? y - 0.01 : y - 0.5) + (h ? 0 : 0.5), dx = v ? 1 : 0, dy = h ? 1 : 0;
+    const px = Math.floor(v ? x - 0.01 : cx), py = Math.floor(h ? y - 0.01 : cy); let lo = 0, hi = 0; if (!cave(px, py)) continue;
+    while (lo < 4 && cave(px - dx * (lo + 1), py - dy * (lo + 1))) lo++; while (hi < 4 && cave(px + dx * (hi + 1), py + dy * (hi + 1))) hi++;
+    if (lo + hi + 1 > 4 || get(m, px - dx * (lo + 1), py - dy * (lo + 1)) !== ROCK || get(m, px + dx * (hi + 1), py + dy * (hi + 1)) !== ROCK) continue;
+    const q = v ? { x0: px - lo, x1: px + hi + 1, y: py + 0.5, v } : { y0: py - lo, y1: py + hi + 1, x: px + 0.5, v }, mid = [v ? (q.x0 + q.x1) / 2 : q.x, v ? q.y : (q.y0 + q.y1) / 2];
+    if (m.props.some(o => Math.hypot(o.mid[0] - mid[0], o.mid[1] - mid[1]) < 2.5) || m.labels.some(l => Math.hypot(l.x - mid[0], l.y - mid[1]) < 1.3)) continue;
+    m.props.push({ ...q, mid });
+  }
+  // Suonet lähtevät louhoksen seinästä kallioon
+  for (const c of m.chambers) {
+    const wall = []; for (let j = Math.floor(c.y - c.r * 1.5); j <= c.y + c.r * 1.5; j++) for (let i = Math.floor(c.x - c.r * 1.5); i <= c.x + c.r * 1.5; i++) if (get(m, i, j) === ROCK && inb(m, i, j)) { let gx = 0, gy = 0; for (let d = 0; d < 4; d++) if (get(m, i + DX4[d], j + DY4[d]) === CAVE) { gx -= DX4[d]; gy -= DY4[d]; } if (gx || gy) wall.push([i + 0.5, j + 0.5, gx, gy]); }
+    const n = c.kind === 'collapse' ? 1 : c.kind === 'pillarhall' ? 9 : c.kind === 'hoisthall' ? 2 : c.kind === 'face' ? 3 : rng.ri(3, 5);
+    for (let k = 0; k < n && wall.length; k++) {
+      let [x, y, gx, gy] = wall.splice(Math.floor(rng.f() * wall.length), 1)[0], a = Math.atan2(gy, gx) + rng.rf(-0.9, 0.9); const pts = [];
+      for (let s = 0; s < rng.ri(5, 11); s++) { if (get(m, Math.floor(x), Math.floor(y)) !== ROCK || !inb(m, Math.floor(x), Math.floor(y))) break; pts.push([x, y, rng.rf(0.1, 0.24), rng.f() * Math.PI]); a += rng.rf(-0.5, 0.5); x += Math.cos(a) * 0.38; y += Math.sin(a) * 0.38; }
+      if (pts.length > 1) m.ore.push(pts);
+    }
+  }
+}
+// Vaunut kiskoille: kalusteita, joten ne noudattavat Kalusteet-valintaa
+function mineCarts(m, opt) {
+  const rng = makeRng((opt.seed ^ 0xca27) >>> 0); m.furniture = m.furniture || [];
+  for (const r of m.rails) {
+    if (rng.f() < 0.25) continue;
+    for (let t = 0; t < 20; t++) {
+      const i = rng.ri(1, r.line.length - 2), [x, y] = r.line[i], [a, b] = r.line[i + 1], [c, d] = r.line[i - 1];
+      if (x < 2 || y < 2 || x > m.cols - 2 || y > m.rows - 2 || (Math.abs(a - c) > 0.1 && Math.abs(b - d) > 0.1)) continue;
+      if (m.labels.some(l => Math.hypot(l.x - x, l.y - y) < 1.5) || m.stairs.some(s => x > s.x - 1.5 && x < s.x + s.w + 1.5 && y > s.y - 1.5 && y < s.y + s.h + 1.5) || m.props.some(p => Math.hypot(p.mid[0] - x, p.mid[1] - y) < 1) || m.rubble.some(q => Math.hypot(q.x - x, q.y - y) < q.r + 0.6) || m.furniture.some(f => Math.hypot(f.x + f.w / 2 - x, f.y + f.h / 2 - y) < 1.3)) continue;
+      m.furniture.push({ t: 'minecart', x: x - 0.5, y: y - 0.5, w: 1, h: 1, rot: Math.abs(a - c) > Math.abs(b - d) ? 0 : Math.PI / 2, full: rng.f() < 0.6, ore: m.mine.ore }); break;
+    }
+  }
+}
+// Muste: ratapölkyt ja kiskot, tukipuut, malmi
+function drawMine(ctx, m, P) {
+  ctx.save(); ctx.strokeStyle = INK; ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+  const each = (pts, step, f) => { let left = step / 2; for (let i = 1; i < pts.length; i++) { const [a, b] = pts[i - 1], [c, d] = pts[i], L = Math.hypot(c - a, d - b); if (!L) continue; let s = left; for (; s < L; s += step) f(a + (c - a) * s / L, b + (d - b) * s / L, (c - a) / L, (d - b) / L); left = s - L; } };
+  ctx.fillStyle = '#fff'; ctx.lineWidth = Math.max(0.7, P * 0.025);
+  for (const r of m.rails) each(r.pts, 0.42, (x, y, dx, dy) => { ctx.save(); ctx.translate(x * P, y * P); ctx.rotate(Math.atan2(dy, dx)); ctx.beginPath(); ctx.rect(-P * 0.07, -P * 0.42, P * 0.14, P * 0.84); ctx.fill(); ctx.stroke(); ctx.restore(); });
+  ctx.lineWidth = Math.max(1.1, P * 0.06);
+  for (const r of m.rails) for (const s of [-0.27, 0.27]) { ctx.beginPath(); r.pts.forEach(([x, y], i) => { const a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(r.pts.length - 1, i + 1)], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; const X = (x - (b[1] - a[1]) / L * s) * P, Y = (y + (b[0] - a[0]) / L * s) * P; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }); ctx.stroke(); }
+  for (const p of m.props) { ctx.lineWidth = Math.max(1, P * 0.045); ctx.fillStyle = '#fff';
+    const b = propBox(p); ctx.fillRect(...b.map(v => v * P)); ctx.strokeRect(...b.map(v => v * P));
+    ctx.lineWidth = Math.max(0.6, P * 0.02); ctx.beginPath(); if (p.v) { ctx.moveTo(b[0] * P, p.y * P); ctx.lineTo((b[0] + b[2]) * P, p.y * P); } else { ctx.moveTo(p.x * P, b[1] * P); ctx.lineTo(p.x * P, (b[1] + b[3]) * P); } ctx.stroke(); }
+  ctx.fillStyle = '#fff'; ctx.lineWidth = Math.max(0.9, P * 0.035);
+  for (const v of m.ore) for (const q of v) { orePath(ctx, q, P); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+}
+const propBox = p => p.v ? [p.x0 - 0.12, p.y - 0.11, p.x1 - p.x0 + 0.24, 0.22] : [p.x - 0.11, p.y0 - 0.12, 0.22, p.y1 - p.y0 + 0.24];
+function orePath(ctx, [x, y, r, a], P) { ctx.beginPath(); for (let k = 0; k < 5; k++) { const t = a + k / 5 * TAU, d = r * (k % 2 ? 0.75 : 1.1); k ? ctx.lineTo((x + Math.cos(t) * d) * P, (y + Math.sin(t) * d) * P) : ctx.moveTo((x + Math.cos(t) * d) * P, (y + Math.sin(t) * d) * P); } ctx.closePath(); }
+// Väri kertovana: puu ruskeaksi, malmi omaan sävyynsä
+function tintMine(ctx, m, P) {
+  ctx.save(); ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = 'rgb(214,170,116)'; for (const p of m.props) ctx.fillRect(...propBox(p).map(v => v * P));
+  ctx.strokeStyle = 'rgba(190,140,90,0.55)'; ctx.lineWidth = P * 0.8; ctx.lineJoin = 'round'; for (const r of m.rails) { ctx.beginPath(); r.pts.forEach(([x, y], i) => i ? ctx.lineTo(x * P, y * P) : ctx.moveTo(x * P, y * P)); ctx.stroke(); }
+  ctx.globalCompositeOperation = 'source-over'; const c = ORE_COL[m.mine.ore]; ctx.strokeStyle = INK; ctx.lineWidth = Math.max(0.9, P * 0.035);
+  for (const v of m.ore) for (const q of v) { orePath(ctx, q, P); ctx.fillStyle = rgb(c); ctx.fill(); ctx.stroke(); ctx.fillStyle = 'rgba(255,255,255,0.45)'; orePath(ctx, [q[0] - q[2] * 0.25, q[1] - q[2] * 0.25, q[2] * 0.35, q[3]], P); ctx.fill(); }
+  ctx.restore();
+}
+
 // Pääportti: suora, kahden ruudun levyinen käytävä huoneen seinästä kartan reunaan ja pariovet huoneeseen.
 // Käytävän sivuilla pitää olla kalliota, jottei se sulaudu muihin tiloihin. Lyhin kelvollinen valitaan.
 function dungeonGate(m, rng) {
@@ -2567,7 +2765,7 @@ function lowBarrowPlan(cols, rows, seed, shape, density, stairs) {
 function barrowChain(design, links, cols, rows) {
   for (let lv = -1; ; lv--) {
     const i = indexAtLevel(design, lv), up = indexAtLevel(design, lv + 1), dn = indexAtLevel(design, lv - 1), f = design.floors[i]; if (i < 0) return links;
-    if (f.type !== 'barrow' || dn < 0 || !['barrow', 'dungeon', 'cave', 'sewer'].includes(design.floors[dn].type)) continue;
+    if (f.type !== 'barrow' || dn < 0 || !['barrow', 'dungeon', 'cave', 'sewer', 'mine'].includes(design.floors[dn].type)) continue;
     const above = up >= 0 ? links[Math.min(i, up)] : [], P = lowBarrowPlan(cols, rows, f.seed, f.barrowShape, f.density, above), l = Math.min(i, dn), old = links[l], got = [], rng = makeRng((design.stairSeed ^ Math.imul(l + 1, 0x51f3)) >>> 0);
     for (let q = 0; q < design.stairsPerLink; q++) for (const gap of [1, 0]) {
       const list = []; for (let y = 2; y < rows - 3; y++) for (let x = 2; x < cols - 3; x++) for (const dir of ['s', 'e']) {
@@ -4468,7 +4666,7 @@ function harborStairs(design, cols, rows, HP) {
     links.push(list);
   }
   // Kellarien alla olevat luolastot: vain viereisten kerrosvälien portaat ovat tiellä
-  const free = s => [design.floors[s.link], design.floors[s.link + 1]].every(f => ['dungeon', 'cave', 'sewer'].includes(f.type));
+  const free = s => [design.floors[s.link], design.floors[s.link + 1]].every(f => ['dungeon', 'cave', 'sewer', 'mine'].includes(f.type));
   return fillEmptyLinks(links, cols, rows, design.stairSeed, [[free, 1, false]]);
 }
 // Kaupungin kauppahuone maailman koordinaatteina (vain kaupungin pohjassa)
@@ -5564,7 +5762,7 @@ const SIZES = { s: [40, 28], m: [56, 40], l: [76, 54] };
 // Rapistunut: osa ovista rikki, kivikasoja ja halkeamia, kalusteita vähemmän.
 // Raunio: lisäksi sortuneita seinänkohtia (aukko kivikasoineen), väliseiniin aukkoja, ei valoja.
 // Piiritetty: murtumia piirittäjien puolella, palojälkiä, barrikadeja ja piirittäjien leiri muurien ulkopuolella; väki, valot ja useimmat ovet tallella.
-const CONDITION_TYPES = ['dungeon', 'mixed', 'sewer', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'encounter'];
+const CONDITION_TYPES = ['dungeon', 'mixed', 'sewer', 'mine', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'encounter'];
 const CONDITION_LIST = ['intact', 'worn', 'siege', 'ruin'];
 // Satunnainen kunto arvotaan perussiemenestä, jotta kaikki kerrokset ovat samassa kunnossa.
 const conditionOf = (design, i = 0) => design.floors[i].type === 'encounter' && ['random', 'siege'].includes(design.condition) ? 'intact' : design.condition === 'random' ? makeRng(((design.floors.length > 1 ? design.stairSeed : design.floors[i].seed) ^ 0x5d2c7) >>> 0).pick(CONDITION_LIST) : design.condition;
@@ -5681,6 +5879,11 @@ function applyCondition(m, opt) {
       }
     }
     m.falls += done.length;
+    // Kaivos: tukipuita on pettänyt, ja tunneliin on valunut kiviä (kulku säilyy)
+    if (m.mine) {
+      const hit = shuffled(rng, m.props.slice()).slice(0, clamp(Math.round(m.props.length / (ruin ? 4 : 9)), 1, ruin ? 9 : 3));
+      m.props = m.props.filter(p => !hit.includes(p)); for (const p of hit) pile(p.mid[0], p.mid[1], rng.rf(0.9, 1.3)); m.caveins = hit.length; m.falls += hit.length;
+    }
     // Väliseiniin aukkoja
     if (m.edges.length) {
       const keep = [];
@@ -5758,7 +5961,7 @@ function siegeStep(m, ok) {
 }
 // Piirittäjien leiri: nuotio, teltat, katapultti ja suojakilvet muurien ulkopuolella. Palauttaa leirin paikan tai null, jos tilaa ei ole.
 function siegeCamp(m, opt) {
-  if (m.outside !== 'ground' || (opt.floorLevel ?? 0) !== 0 || ['dungeon', 'mixed', 'sewer'].includes(opt.type)) return null;
+  if (m.outside !== 'ground' || (opt.floorLevel ?? 0) !== 0 || ['dungeon', 'mixed', 'sewer', 'mine'].includes(opt.type)) return null;
   const C = m.cols, R = m.rows, g = m.grid, q = makeRng((opt.seed ^ 0x51e6e) >>> 0), ok = siegeFree(m);
   const gateNear = k => m.openings.some(o => o.kind !== 'window' && Math.hypot(o.x - k % C - 0.5, o.y - ((k / C) | 0) - 0.5) < o.hw + 1);
   // Ulkopuoli: kartan reunasta maata pitkin, ei porttien läpi
@@ -5834,7 +6037,7 @@ function siegeScars(m, opt, foe) {
 // Kasvillisuus: raunioon köynnöksiä, ruohoa ja sammalta, maan alle sieniä; rapistuneeseen vain seinustoille. Pelkkä koriste.
 function overgrow(m, opt) {
   if (!['worn', 'ruin'].includes(m.condition) || m.ship) return;
-  const C = m.cols, R = m.rows, q = makeRng((opt.seed ^ 0x96a55) >>> 0), ruin = m.condition === 'ruin', deep = m.outside === 'rock' || ['dungeon', 'mixed', 'sewer'].includes(opt.type), ok = siegeFree(m), cells = [];
+  const C = m.cols, R = m.rows, q = makeRng((opt.seed ^ 0x96a55) >>> 0), ruin = m.condition === 'ruin', deep = m.outside === 'rock' || ['dungeon', 'mixed', 'sewer', 'mine'].includes(opt.type), ok = siegeFree(m), cells = [];
   if (deep && !ruin) return;
   const seats = new Set(); for (const f of m.furniture ?? []) for (let j = Math.floor(f.y); j < f.y + f.h; j++) for (let i = Math.floor(f.x); i < f.x + f.w; i++) seats.add(j * C + i);
   for (let j = 1; j < R - 1; j++) for (let i = 1; i < C - 1; i++) {
@@ -5986,7 +6189,7 @@ function assignRoomKinds(m, opt) {
   const entIt = items.find(it => it.r.id === entId);
   const t = opt.type;
   if (m.battlements) { for (const it of items) set(it, 'roof'); m.roomKinds = items.filter(it => it.kind); return; }
-  if (t === 'temple' || t === 'barrow' || t === 'sewer') { for (const it of items) set(it, it.r.tkind || (t === 'barrow' ? 'crypt' : t === 'sewer' ? 'maintenance' : 'chapel')); m.roomKinds = items.filter(it => it.kind); return; }
+  if (t === 'temple' || t === 'barrow' || t === 'sewer' || t === 'mine') { for (const it of items) set(it, it.r.tkind || (t === 'barrow' ? 'crypt' : t === 'sewer' ? 'maintenance' : t === 'mine' ? 'toolroom' : 'chapel')); m.roomKinds = items.filter(it => it.kind); return; }
   if (t === 'dungeon' || t === 'mixed') {
     const mid = bagOf(rng, ['guard', 'barracks', 'store', 'armory', 'library', 'dining', 'bedroom', 'study', 'kitchen']);
     const small = bagOf(rng, ['store', 'store', 'bedroom', 'shrine', 'cellar']);
@@ -6101,7 +6304,7 @@ function assignRoomKinds(m, opt) {
 // Kerroksen asujat muuttavat huonetyyppejä (ja niiden kautta kalusteita ja kuvauksia), eivät seiniä, ovia tai portaita.
 // l.folk = { n, leader, prisoners, state }: montako huoneessa on ja mitä he tekevät. Omat satunnaisluvut.
 const INHABITANTS = ['locals', 'orcs', 'bandits', 'cult', 'soldiers', 'undead', 'beasts', 'abandoned'];
-const FOLK_TYPES = ['dungeon', 'cave', 'mixed', 'sewer', 'tower', 'fortress', 'temple', 'camp', 'village', 'harbor', 'city', 'mansion', 'castle', 'ship', 'barrow', 'encounter'];
+const FOLK_TYPES = ['dungeon', 'cave', 'mixed', 'sewer', 'mine', 'tower', 'fortress', 'temple', 'camp', 'village', 'harbor', 'city', 'mansion', 'castle', 'ship', 'barrow', 'encounter'];
 // Näissä rakennuksen tiloilla on oma käyttönsä (kapakka, valtaistuinsali, ruuma): asujat vaihtavat vain asuintilat
 const HOMES = ['village', 'harbor', 'city', 'mansion', 'castle', 'ship'], HOME_ROOMS = ['living', 'bedroom', 'guestroom', 'dormitory', 'commons', 'study', 'cabin'];
 const inhabitantsOf = opt => { const v = opt.inhabitants ?? 'none'; if (!FOLK_TYPES.includes(opt.type)) return null;
@@ -6129,6 +6332,7 @@ function localRoles(m, opt) {
     const [first, rest] = {
       taproom: ['innkeeper', guests], kitchen: ['cook', VILLAGERS], innkeeper: ['innkeeper', VILLAGERS], commons: [null, guests], guestroom: [null, guests], dormitory: [null, guests], cabin: [null, guests],
       shop: ['merchant', VILLAGERS], office: ['merchant', ['sailor', 'merchant']], warehouse: ['merchant', VILLAGERS], loot: ['merchant', VILLAGERS],
+      ...Object.fromEntries(['stope', 'face', 'pillarhall', 'hoisthall', 'toolroom'].map(q => [q, [null, ['dwarf', 'townsman', 'dwarf']]])),
       netshed: [null, ['sailor']], moored: [null, ['sailor']], crew: [null, ['sailor']], captain: ['sailor', ['sailor']], hold: [null, ['sailor']], galley: ['cook', ['sailor']], seacave: [null, ['sailor']],
       throne: ['noble', crowd], lord: ['noble', ['noble', 'townswoman']], hall: [noble ? 'noble' : null, crowd], dining: [noble ? 'noble' : null, crowd], bedroom: [null, noble ? ['noble', 'townswoman', 'townsman'] : VILLAGERS], study: [noble ? 'noble' : 'merchant', VILLAGERS],
       library: ['priest', VILLAGERS], chapel: ['priest', VILLAGERS], nave: ['priest', VILLAGERS], sanctum: ['priest', ['priest']], shrine: ['priest', VILLAGERS], vestry: ['priest', ['priest']], narthex: [null, ['priest', ...VILLAGERS]],
@@ -6200,6 +6404,7 @@ function settle(m, opt) {
       else if (k0 === 'living') has(0.7, rng.ri(1, 3), 'idle', 'eat', 'work', 'sleep');
       else if (['barracks', 'crew', 'hut', 'chief', 'dormitory'].includes(k0)) has(0.8, some(1, 4, 8), 'sleep', 'gamble', 'idle');
       else if (['bedroom', 'guestroom', 'cabin', 'captain', 'lord', 'innkeeper'].includes(k0)) has(0.5, rng.ri(1, 2), 'sleep', 'idle');
+      else if (m.mine && ['stope', 'face', 'pillarhall', 'hoisthall', 'toolroom'].includes(k0)) has(0.85, k0 === 'pillarhall' ? rng.ri(4, 7) : rng.ri(1, 4), 'work');
       else has(s.cave ? 0.35 : 0.12, 1, 'idle');
     } else if (s.band) {
       const den = s.band === 'camp' || s.band === 'clearing';
@@ -6661,7 +6866,9 @@ function furnish(m, opt) {
       case 'maintenance': wall('rack', 2, 1); wall('barrel', 1, 1, 2); wall('crate', 1, 1, 2); if (n >= 12) wall('table', 2, 1); break;
       case 'sluice': wall('rack', 2, 1); wall('crate', 1, 1); break;
       case 'smugglers': if (n >= 20) piles(1); wall('chest', 1, 1, clamp(Math.floor(n / 8), 1, 3)); wall('pallet', 1, 2, 2); fill([['crate', 1], ['barrel', 1], ['sacks', 1]], 0.25); break;
-      case 'shaft': wall('barrel', 1, 1); break;
+      case 'shaft': case 'minestair': wall('barrel', 1, 1); break;
+      case 'toolroom': wall('rack', 2, 1, 2) || wall('rack', 1, 1); wall('crate', 1, 1, 2); wall('barrel', 1, 1); if (n >= 12) wall('table', 2, 1); break;
+      case 'stash': wall('chest', 1, 1, 2); wall('orepile', 1, 1, 2); wall('pallet', 1, 2); break;
       case 'ossuary': wall('tomb', 1, 2, 2, 'any', true); fill([['shelf', 2], ['shelf', 3]], 0.5); break;
       case 'den': wall('pallet', 1, 2, clamp(Math.floor(n / 6), 2, 9)) || wall('pallet', 1, 1, 2); if (n >= 24) center('campsite', 2, 2); wall('bones', 1, 1, rng.ri(1, 2)); wall('barrel', 1, 1); break;
       case 'loot': if (n >= 20) piles(Math.floor(n / 16)); wall('chest', 1, 1, clamp(Math.floor(n / 8), 2, 5)); if (n >= 16) rug(2, 2); fill([['crate', 1], ['sacks', 1], ['barrel', 1]], 0.25); break;
@@ -6762,6 +6969,7 @@ function caveDecor(m, opt) {
   const rng = makeRng((opt.seed ^ 0xb0e5) >>> 0), C = m.cols; m.furniture = m.furniture || [];
   const taken = new Set();
   for (const f of m.furniture) for (let j = f.y; j < f.y + f.h; j++) for (let i = f.x; i < f.x + f.w; i++) taken.add(j * C + i);
+  for (const r of m.rails ?? []) for (const [x, y] of r.line) for (const a of [-0.3, 0.3]) for (const b of [-0.3, 0.3]) taken.add(Math.floor(y + b) * C + Math.floor(x + a));
   const okCell = (i, j) => inb(m, i, j) && m.grid[j * C + i] === CAVE && !(m.wet && m.wet[j * C + i]) && !taken.has(j * C + i);
   const clear = (x, y, r) => m.labels.every(l => Math.hypot(l.x - x, l.y - y) > r + 0.9) && m.stairs.every(s => Math.hypot(s.x + s.w / 2 - x, s.y + s.h / 2 - y) > r + 1.8)
     && (!m.entrance || Math.hypot(m.entrance[0] + 0.5 - x, m.entrance[1] + 0.5 - y) > r + 1.5) && m.rubble.every(b => Math.hypot(b.x - x, b.y - y) > b.r + r + 0.3)
@@ -6778,11 +6986,12 @@ function caveDecor(m, opt) {
   };
   // Asutussa luolassa esineet tulevat kammion käytön mukaan
   const THINGS = { den: ['campsite', 'pallet', 'pallet', 'bones'], guard: ['campsite', 'crate'], loot: ['chest', 'chest', 'crate', 'barrel', 'sacks'], store: ['crate', 'crate', 'barrel', 'sacks'], leader: ['campsite', 'chest', 'chest', 'pallet'],
-    lair: ['bones', 'bones', 'bones'], shrine: ['altar', 'brazier', 'brazier'], cell: ['pallet', 'bucket', 'bones'], ossuary: ['bones', 'bones', 'bones'], crypt: ['tomb', 'tomb', 'bones'], empty: [] };
+    lair: ['bones', 'bones', 'bones'], shrine: ['altar', 'brazier', 'brazier'], cell: ['pallet', 'bucket', 'bones'], ossuary: ['bones', 'bones', 'bones'], crypt: ['tomb', 'tomb', 'bones'], empty: [],
+    stope: ['orepile', 'orepile', 'barrel'], face: ['orepile', 'bucket'], pillarhall: ['orepile', 'orepile', 'crate', 'crate', 'sacks', 'orepile'], hoisthall: ['hoist', 'crate', 'crate', 'barrel', 'sacks'], collapse: ['bones'] };
   const settled = m.inhabitants && !['abandoned', 'locals'].includes(m.inhabitants);
   for (const l of m.labels) {
     if (!l.anchor || m.grid[l.anchor[1] * C + l.anchor[0]] !== CAVE) continue;
-    if (settled) { for (const t of THINGS[l.kind] ?? []) place(l, t, t === 'campsite' ? 2 : 1, ['campsite', 'bones'].includes(t) ? { rot: rng.f() * TAU } : { d: 3 }); continue; }
+    if (settled || m.mine) { for (const t of THINGS[l.kind] ?? []) place(l, t, t === 'campsite' || t === 'hoist' ? 2 : 1, ['campsite', 'bones'].includes(t) ? { rot: rng.f() * TAU } : { d: 3 }); continue; }
     const roll = rng.f(), t = roll < 0.3 ? 'campsite' : roll < 0.6 ? 'bones' : null; if (!t) continue;
     const s = t === 'campsite' ? 2 : 1;
     for (let at = 0; at < 90; at++) {
@@ -6875,6 +7084,21 @@ function drawFurniture(ctx, m, P, adv = false) {
         ctx.rotate(f.rot || 0); circ(-0.18 * u, -0.05 * u, 0.13 * u, '#fff', thin); circ(-0.22 * u, -0.07 * u, 0.03 * u, INK, 0); circ(-0.14 * u, -0.07 * u, 0.03 * u, INK, 0);
         for (const [x0, y0, x1, y1] of [[-0.05, 0.12, 0.35, -0.1], [0.0, -0.2, 0.32, 0.2], [-0.3, 0.2, 0.1, 0.28]]) { line(x0 * u, y0 * u, x1 * u, y1 * u, lw); circ(x0 * u, y0 * u, 0.04 * u, INK, 0); circ(x1 * u, y1 * u, 0.04 * u, INK, 0); }
         break;
+      case 'orepile': {
+        const q = makeRng((f.x * 131 + f.y * 17 + 5) >>> 0);
+        for (let k = 0; k < 9; k++) { const a = k / 8 * TAU, d = k === 8 ? 0 : q.rf(0.18, 0.3), r = q.rf(0.11, 0.17); ctx.beginPath(); for (let t = 0; t < 5; t++) { const b = t / 5 * TAU + k, e = r * q.rf(0.8, 1.15); const x = (Math.cos(a) * d + Math.cos(b) * e) * u, y = (Math.sin(a) * d + Math.sin(b) * e) * u; t ? ctx.lineTo(x, y) : ctx.moveTo(x, y); } ctx.closePath(); ctx.fillStyle = cur; ctx.fill(); ctx.lineWidth = thin * 1.4; ctx.strokeStyle = INK; ctx.stroke(); }
+        break;
+      }
+      case 'minecart': {
+        ctx.rotate(f.rot || 0); box(-0.46 * u, -0.3 * u, 0.46 * u, 0.3 * u); box(-0.38 * u, -0.22 * u, 0.38 * u, 0.22 * u, adv ? '#6b5c50' : '#fff', thin);
+        if (f.full) for (const [x, y, r] of [[-0.22, -0.06, 0.12], [0.02, 0.07, 0.13], [0.22, -0.05, 0.12], [-0.06, -0.11, 0.09], [0.2, 0.12, 0.08], [-0.24, 0.12, 0.08]]) circ(x * u, y * u, r * u, adv && f.ore ? rgb(ORE_COL[f.ore]) : '#fff', thin * 1.4);
+        break;
+      }
+      case 'hoist': {
+        // Nostokuilu: musta aukko puukehyksessä, vintturi ja köysi
+        box(-0.92 * u, -0.92 * u, 0.92 * u, 0.92 * u); box(-0.68 * u, -0.68 * u, 0.68 * u, 0.68 * u, '#2a2522', thin);
+        box(-0.98 * u, -0.1 * u, 0.98 * u, 0.1 * u); for (let x = -0.2; x <= 0.21; x += 0.1) line(x * u, -0.1 * u, x * u, 0.1 * u, thin); circ(-0.98 * u, 0, 0.14 * u); circ(0.98 * u, 0, 0.14 * u); break;
+      }
       case 'bucket': circ(0, T + 0.35 * u, 0.17 * u); circ(0, T + 0.35 * u, 0.1 * u, null, thin); break;
       case 'chest':
         box(-0.32 * u, T + 0.08 * u, 0.32 * u, T + 0.52 * u);
@@ -6987,6 +7211,7 @@ function buildMapLocal(opt) {
   else if (opt.type === 'encounter') genEncounter(m, rng, opt);
   else if (opt.type === 'barrow') genBarrow(m, rng, opt);
   else if (opt.type === 'sewer') genSewer(m, rng, opt);
+  else if (opt.type === 'mine') genMine(m, rng, noise, opt);
   else if (opt.type === 'city') genCity(m, rng, opt);
   else if (opt.type === 'harbor') genHarbor(m, rng, opt);
   else if (opt.type === 'temple') genTemple(m, rng, { ...opt, temple: opt.temple || templePlan(cols, rows, opt.seed, opt.templeShape) });
@@ -6999,7 +7224,8 @@ function buildMapLocal(opt) {
   if (opt.letters && ['village', 'harbor', 'city'].includes(opt.type) && m.houses?.length) letterLabels(m);
   nudgeLabels(m);
   if (opt.furniture !== false) furnish(m, opt);
-  if (opt.furniture !== false && (opt.type === 'cave' || opt.type === 'mixed')) caveDecor(m, opt);
+  if (opt.furniture !== false && ['cave', 'mixed', 'mine'].includes(opt.type)) caveDecor(m, opt);
+  if (opt.furniture !== false && m.mine) mineCarts(m, opt);
   if (m.condition && m.furniture?.length) {
     const fr = makeRng((opt.seed ^ 0x51ab) >>> 0), keep = m.condition === 'ruin' ? 0.4 : m.condition === 'siege' ? 0.88 : 0.75;
     m.furniture = m.furniture.filter(f => fr.f() < (f.t === 'rug' ? keep * 0.6 : keep) || (m.barrow && f.t === 'tomb'));
@@ -8140,6 +8366,8 @@ function renderLayers(m, opt, P, cv, ctx, noise, rng, mask, dB, dC, pix, dnAt) {
   if (m.battlements) drawBattlements(ctx, m, P);
   if (m.camp) drawPalisade(ctx, m, P, mask, pix);
   if (m.attic) drawAtticSlopes(ctx, m, P);
+  if (m.mine) drawMine(ctx, m, P);
+  MINE_TINT = m.mine ? ORE_COL[m.mine.ore] : null;
   if (m.furniture?.length) drawFurniture(ctx, m, P, colorMode(opt) === 'advanced');
   ctx.lineJoin = 'round';
   if (m.scorch?.length || m.growth?.length) drawScars(ctx, m, P);
@@ -8180,7 +8408,7 @@ function renderLayers(m, opt, P, cv, ctx, noise, rng, mask, dB, dC, pix, dnAt) {
   }
 
   // 6b) Värit (valinnainen)
-  { const cm = colorMode(opt); if (cm === 'simple') colorize(ctx, m, opt, P, mask, pix); else if (cm === 'advanced') colorizeAdv(ctx, m, opt, P, mask); }
+  { const cm = colorMode(opt); if (cm === 'simple') colorize(ctx, m, opt, P, mask, pix); else if (cm === 'advanced') colorizeAdv(ctx, m, opt, P, mask); if (m.mine && cm) tintMine(ctx, m, P); }
   drawOverlays(ctx, m, opt, P, W, H, R);
   return cv;
 }
@@ -8342,7 +8570,9 @@ function tintCanvas(cv, col) {
 // Materiaalit tekstuureineen (lankut, laatat, tiilet, ruoho, multa, vesi syvyyden mukaan), seinien varjot,
 // kulmien varjostus, puiden varjot ja valojen lämmin hehku. Lasketaan kevyemmällä tarkkuudella ja kerrotaan mustepiirroksen päälle.
 const colorMode = opt => opt.colors === 'simple' ? 'simple' : opt.colors === 'advanced' || opt.colors === true ? 'advanced' : null;
+let MINE_TINT = null;   // piirrettävän kaivoksen malmin väri
 const FURN_COL = {
+  minecart: '#a89684', hoist: '#c49a66',
   table: '#dcb57f', tableb: '#dcb57f', worktable: '#d3a971', smalltable: '#dcb57f', roundtable: '#dcb57f', stage: '#d8b27c', pews: '#d3a971',
   desk: '#c99a62', shelf: '#c99a62', chest: '#c48f55', bar: '#c08a52', counter: '#c99a62', rack: '#d3a971', trough: '#cfa46c', tub: '#cfa46c', bucket: '#cfa46c',
   barrel: '#cf9f66', barrels: '#cf9f66', cask: '#cf9f66', crate: '#e0c28c', crates: '#e0c28c', sacks: '#ecdcb2', sackpile: '#ecdcb2', nets: '#dcd2aa', stall: '#dcbf8e',
@@ -8352,6 +8582,7 @@ const RUG_COLS = ['#cf7464', '#6d93bd', '#c49656', '#9a78b5', '#5f9a86'], BLANKE
 function furnColor(f, k) {
   if (f.t === 'rug') return RUG_COLS[(k * 7 + (f.x | 0) * 3 + (f.y | 0)) % RUG_COLS.length];
   if (f.t === 'bed' || f.t === 'bunk' || f.t === 'pallet' || f.t === 'campsite') return BLANKET_COLS[(k * 5 + (f.x | 0) + (f.y | 0) * 3) % BLANKET_COLS.length];
+  if (f.t === 'orepile') return rgb(MINE_TINT ?? [190, 180, 168]);
   return FURN_COL[f.t] || '#e2cba3';
 }
 const SEWAGE = [170, 194, 188];   // viemärin samea vesi
@@ -8993,5 +9224,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };

@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
@@ -33,7 +33,7 @@ const DEFAULT_DESIGN = () => ({
   floors: [newFloor(1)], current: 0,
 });
 
-const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['sewer'], ['encounter']].map(([v, dis]) => [v, `Type.${v}`, dis]);
+const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['sewer'], ['mine'], ['encounter']].map(([v, dis]) => [v, `Type.${v}`, dis]);
 const keyed = (prefix, vals) => vals.map(v => [v, `${prefix}.${String(v).replace('.', '_')}`]);   // piste on käännösavaimissa erotin
 const STYLES = keyed('Style', ['stipple', 'hatch', 'solid', 'grey']);
 const SIZE_LABELS = keyed('SizeChoice', ['s', 'm', 'l']);
@@ -83,7 +83,10 @@ const LAYOUTS = keyed('LayoutChoice', ['random', 'rooms', 'corridor', 'hall', 'm
 
 const VARIANTS = keyed('VariantChoice', ['random', 'classic', 'greathall', 'halls', 'cells', 'maze', 'dwarf']);
 const ENTRIES = keyed('EntryChoice', ['none', 'stairs', 'gate', 'edge']);
-const ENTRY_TYPES = { dungeon: ['none', 'stairs', 'gate'], cave: ['none', 'edge'], mixed: ['none', 'edge'] };
+const MINE_ENTRIES = [['none', 'EntryChoice.none'], ['edge', 'EntryChoice.mine']];
+const isEntryFloor = (d, f) => d.current === mainIndex(d) && (f.type !== 'dungeon' || d.floors.length === 1 || topLevel(d) === 0);   // kerros, jolla on oletuksena sisäänkäynti
+const MINE_SHAPE_LIST = keyed('MineShapeChoice', ['random', 'drift', 'pillars', 'shaft']);
+const MINE_ORE_LIST = keyed('MineOreChoice', ['random', 'iron', 'copper', 'silver', 'gold', 'gems', 'coal']);
 const SEWER_SHAPE_LIST = keyed('SewerShapeChoice', ['random', 'grid', 'main', 'cistern']);
 const MIX_STAIRS = keyed('MixStairsChoice', ['built', 'any']);
 const CAVE_SHAPES = keyed('CaveShapeChoice', ['random', 'chambers', 'cavern', 'tunnels']);
@@ -147,9 +150,9 @@ function floorTemplate(d, where) {
   if (where === 'up') {
     if (e.type === 'fortress' || e.type === 'tower') return { ...base, type: 'tower', layout: e.layout };
     if (e.type === 'sewer') return { ...base, type: 'dungeon' };
-    return ['dungeon', 'cave', 'mixed'].includes(e.type) ? { ...base, type: e.type, layout: e.layout } : null;
+    return ['dungeon', 'cave', 'mixed', 'mine'].includes(e.type) ? { ...base, type: e.type, layout: e.layout } : null;
   }
-  if (['temple', 'tower', 'barrow'].includes(e.type) || ['dungeon', 'cave', 'mixed'].includes(e.type)) return { ...base, type: e.type, layout: e.layout };
+  if (['temple', 'tower', 'barrow'].includes(e.type) || ['dungeon', 'cave', 'mixed', 'mine'].includes(e.type)) return { ...base, type: e.type, layout: e.layout };
   return { ...base, type: 'dungeon' };
 }
 
@@ -160,7 +163,7 @@ function defaultStack(type) {
   const f = newFloor(1, tavern ? { type, part: 'ground' } : { type });
   f.density = 5; f.loops = 1; f.layout = 'random'; delete f.deck;
   Object.assign(f, { variant: 'random', caveShape: 'random', water: 'random', towerShape: 'random', fortShape: 'random', wallTowers: 'random', keepShape: 'random',
-    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', alehouse: 'random', harborSide: 'random' });
+    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', alehouse: 'random', harborSide: 'random' });
   const d = { floors: [f], current: 0, direction: 'down', main: 0 };
   if (type === 'ship') {
     f.deck = 'deck'; f.layout = 'random';
@@ -258,9 +261,9 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
       shipStairsChoices: choices(SHIP_STAIRS, d.shipStairs ?? 'ends'), showPerLink: !isShipDesign(d) || d.shipStairs === 'random',
       layoutLabel: t(f.type === 'fortress' ? 'LayoutKeep' : f.type === 'ship' ? 'LayoutBelow' : 'Layout'),
-      layouts: choices(f.type === 'ship' ? SHIP_LAYOUTS : LAYOUTS, f.layout ?? 'random'), isTowerType: f.type === 'tower' && !d.floors.some(x => x.type === 'fortress'), towerShapes: choices(TOWER_SHAPES, d.floors.find(x => x.type === 'tower')?.towerShape ?? 'random'), isSewer: f.type === 'sewer', sewerShapes: choices(SEWER_SHAPE_LIST, f.sewerShape ?? 'random'), isBarrow: f.type === 'barrow', barrowShapes: choices(BARROW_SHAPE_LIST.filter(([v]) => v !== 'field' || levelOf(d, d.current) >= 0), f.barrowShape ?? 'random'), isTemple: f.type === 'temple', templeShapes: choices(TEMPLE_SHAPES, d.floors.find(x => x.type === 'temple')?.templeShape ?? 'rect'), templeSites: choices(TEMPLE_SITES, d.floors.find(x => x.type === 'temple')?.templeSite ?? 'ground'), isFortress: f.type === 'fortress', fortShapes: choices(FORT_SHAPES, f.fortShape ?? 'random'), wallTowerShapes: choices(WALL_TOWERS, f.wallTowers ?? 'random'), keepShapes: choices(KEEP_SHAPES, f.keepShape ?? 'random'),
+      layouts: choices(f.type === 'ship' ? SHIP_LAYOUTS : LAYOUTS, f.layout ?? 'random'), isTowerType: f.type === 'tower' && !d.floors.some(x => x.type === 'fortress'), towerShapes: choices(TOWER_SHAPES, d.floors.find(x => x.type === 'tower')?.towerShape ?? 'random'), isMine: f.type === 'mine', mineShapes: choices(MINE_SHAPE_LIST, f.mineShape ?? 'random'), mineOres: choices(MINE_ORE_LIST, f.mineOre ?? 'random'), isSewer: f.type === 'sewer', sewerShapes: choices(SEWER_SHAPE_LIST, f.sewerShape ?? 'random'), isBarrow: f.type === 'barrow', barrowShapes: choices(BARROW_SHAPE_LIST.filter(([v]) => v !== 'field' || levelOf(d, d.current) >= 0), f.barrowShape ?? 'random'), isTemple: f.type === 'temple', templeShapes: choices(TEMPLE_SHAPES, d.floors.find(x => x.type === 'temple')?.templeShape ?? 'rect'), templeSites: choices(TEMPLE_SITES, d.floors.find(x => x.type === 'temple')?.templeSite ?? 'ground'), isFortress: f.type === 'fortress', fortShapes: choices(FORT_SHAPES, f.fortShape ?? 'random'), wallTowerShapes: choices(WALL_TOWERS, f.wallTowers ?? 'random'), keepShapes: choices(KEEP_SHAPES, f.keepShape ?? 'random'),
       isDungeon: f.type === 'dungeon', showVariant: f.type === 'dungeon' || f.type === 'mixed', isCave: f.type === 'cave' || f.type === 'mixed', isMixed: f.type === 'mixed', mixLayouts: choices(MIX_LAYOUTS, f.mixLayout ?? 'split'),
-      variants: choices(VARIANTS, f.variant ?? 'random'), showEntry: !!ENTRY_TYPES[f.type], entries: choices(ENTRIES.filter(([v]) => ENTRY_TYPES[f.type]?.includes(v)), floorAccess(f, d.current === mainIndex(d) && (f.type !== 'dungeon' || d.floors.length === 1 || topLevel(d) === 0))),
+      variants: choices(VARIANTS, f.variant ?? 'random'), showEntry: !!ACCESS_OK[f.type], entries: choices((f.type === 'mine' ? MINE_ENTRIES : ENTRIES).filter(([v]) => ACCESS_OK[f.type]?.includes(v)), floorAccess(f, isEntryFloor(d, f))),
       showMixStairs: f.type === 'mixed' && (f.mixLayout ?? 'split') === 'split' && d.floors.length > 1, mixStairsList: choices(MIX_STAIRS, f.mixStairs ?? 'built'), caveShapes: choices(CAVE_SHAPES, f.caveShape ?? 'random'), waters: choices(WATERS, f.water ?? 'random'),
       loopsPct: Math.round(f.loops * 100), showRoofs: d.floors.some(x => ['village', 'camp', 'harbor', 'city', 'mansion', 'castle'].includes(x.type)), roofs: d.roofs ?? true, treeWalls: d.treeWalls ?? true, showTrees: d.floors.some(x => ['village', 'camp', 'harbor', 'city', 'mansion', 'castle', 'barrow', 'encounter'].includes(x.type)), notes: d.notes ?? true, descriptions: d.descriptions ?? true, furniture: d.furniture ?? true, colorModes: choices(COLOR_MODES, colorModeOf(d)), letters: d.letters ?? true, floorTex: d.floorTex ?? true,
       heightUnit: t(d.scale.endsWith('m') ? 'UnitMeters' : 'UnitFeet'),
@@ -342,6 +345,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (canBattle(d, d.current)) f.battlements = bool('f-battlements', f.battlements ?? false);
     if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random');
       const fresh = prevType !== 'encounter'; f.encCover = bool('f-encCover', f.encCover ?? fresh); f.encSite = str('f-encSite', f.encSite ?? (fresh ? 'random' : 'none')); f.encRuins = str('f-encRuins', f.encRuins ?? (fresh ? 'random' : '1')); }
+    if (f.type === 'mine') { f.mineShape = str('f-mineShape', f.mineShape ?? 'random'); f.mineOre = str('f-mineOre', f.mineOre ?? 'random'); }
     if (f.type === 'sewer') f.sewerShape = str('f-sewerShape', f.sewerShape ?? 'random');
     if (f.type === 'barrow') f.barrowShape = str('f-barrowShape', f.barrowShape ?? 'random');   // jokaisella hautakerroksella oma muoto
     if (f.type === 'temple') { const ts = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeShape) ? 'random' : str('f-templeShape', null); if (ts) for (const x of d.floors) if (x.type === 'temple') x.templeShape = ts;
@@ -349,7 +353,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (f.type === 'tower') { const ts = str('f-towerShape', null); if (ts) for (const x of d.floors) if (x.type === 'tower') x.towerShape = ts; }
     // Kerroksen oletusnimi seuraa tyyppiä (itse kirjoitettu nimi säilyy)
     if (prevAuto && (f.type !== prevType || field('f-part'))) f.name = autoFloorName(f, d, d.current);
-    f.variant = str('f-variant', f.variant ?? 'random'); f.fortShape = str('f-fortShape', f.fortShape ?? 'random'); if (f.type === 'fortress') { f.wallTowers = str('f-wallTowers', f.wallTowers ?? 'random'); f.keepShape = str('f-keepShape', f.keepShape ?? 'random'); } { const acc = floorAccess(f, d.current); if (acc) f.access = str('f-access', acc); } f.caveShape = str('f-caveShape', f.caveShape ?? 'random'); f.mixLayout = str('f-mixLayout', f.mixLayout ?? 'split'); f.mixStairs = str('f-mixStairs', f.mixStairs ?? 'built'); f.water = str('f-water', f.water ?? 'random');
+    f.variant = str('f-variant', f.variant ?? 'random'); f.fortShape = str('f-fortShape', f.fortShape ?? 'random'); if (f.type === 'fortress') { f.wallTowers = str('f-wallTowers', f.wallTowers ?? 'random'); f.keepShape = str('f-keepShape', f.keepShape ?? 'random'); } { const acc = floorAccess(f, isEntryFloor(d, f)); if (acc) f.access = str('f-access', acc); } f.caveShape = str('f-caveShape', f.caveShape ?? 'random'); f.mixLayout = str('f-mixLayout', f.mixLayout ?? 'split'); f.mixStairs = str('f-mixStairs', f.mixStairs ?? 'built'); f.water = str('f-water', f.water ?? 'random');
     f.density = num('f-density', f.density);
     f.loops = num('f-loops', f.loops * 100) / 100;
     f.seed = Math.max(0, Math.floor(num('f-seed', f.seed) || 0));
