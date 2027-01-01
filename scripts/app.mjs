@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
@@ -33,8 +33,11 @@ const DEFAULT_DESIGN = () => ({
   floors: [newFloor(1)], current: 0,
 });
 
-const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['sewer'], ['mine'], ['inn'], ['encounter']].map(([v, dis]) => [v, `Type.${v}`, dis]);
+const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['sewer'], ['mine'], ['inn'], ['encounter'], ['area']].map(([v, dis]) => [v, `Type.${v}`, dis]);
 const keyed = (prefix, vals) => vals.map(v => [v, `${prefix}.${String(v).replace('.', '_')}`]);   // piste on käännösavaimissa erotin
+// Aluekartan valinnat: [kenttä, vaihtoehdot, oletus]; "random" arvotaan siemenestä
+const AREA_FIELDS = [['areaCoast', 'AreaCoastChoice', ['random', ...AREA_COASTS], 'random'], ...['Mountains', 'Hills', 'Forest', 'Marsh'].map(k => [`area${k}`, 'AreaAmountChoice', ['random', ...Object.keys(AREA_AMOUNTS)], 'random']), ['areaRiver', 'AreaRiverChoice', ['random', ...AREA_RIVERS], 'random'],
+  ['areaSettle', 'AreaAmountChoice', ['random', ...Object.keys(AREA_AMOUNTS)], 'random'], ['areaNames', 'AreaNamesChoice', AREA_NAMES, 'main'], ['areaScale', 'AreaScaleChoice', AREA_SCALES, '2mi'], ['areaGrid', 'AreaGridChoice', AREA_GRIDS, 'none']];
 const STYLES = keyed('Style', ['stipple', 'hatch', 'solid', 'grey']);
 const SIZE_LABELS = keyed('SizeChoice', ['s', 'm', 'l']);
 const SCALE_LABELS = keyed('ScaleChoice', ['5ft', '10ft', '1.5m', '3m']);
@@ -139,6 +142,7 @@ const edgeIndex = (d, where) => d.floors.reduce((a, _, i) => (where === 'up' ? l
 // Lisättävän kerroksen tyyppi: kapakan yläkerta/ullakko ja kellari, laivan peräkansi ja kannen alla, linnoituksen päälinna,
 // tornin yläkerrokset ja kellari, temppelin krypta; muuten luolasto. null = tähän suuntaan ei voi lisätä.
 function floorTemplate(d, where) {
+  if (d.floors.some(f => f.type === 'area')) return null;   // aluekartassa ei ole kerroksia
   const e = d.floors[edgeIndex(d, where)], mf = d.floors[mainIndex(d)], base = { density: e.density ?? 5, loops: e.loops ?? 1 };
   if (TAVERN_TYPES.includes(mf.type) && TAVERN_TYPES.includes(e.type)) {
     if (where === 'up') { const p = ['upper', 'attic'].find(q => !d.floors.some(f => partOf(f) === q)); return p ? { type: mf.type, part: p, density: e.density, loops: 1 } : null; }
@@ -242,7 +246,8 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       floorTabs: d.floors.map((fl, i) => ({ index: i, name: fl.name, active: i === d.current, main: i === mainIndex(d), lv: levelOf(d, i) }))
         .sort((a, b) => b.lv - a.lv).map(x => ({ ...x, lvText: x.lv > 0 ? `+${x.lv}` : x.lv < 0 ? `−${-x.lv}` : '0' })),
       canAddUp: d.floors.length < MAX_FLOORS && !!floorTemplate(d, 'up'), canAddDown: d.floors.length < MAX_FLOORS && !!floorTemplate(d, 'down'), maxFloors: MAX_FLOORS,
-      types: choices(TYPES, f.type), styles: choices(STYLES, d.style), doorStyles: choices(DOOR_STYLES, d.doorStyle ?? 'swing'), sizes: choices(SIZE_LABELS, d.size),
+      isArea: f.type === 'area', areaFields: f.type === 'area' ? AREA_FIELDS.map(([k, pre, vals, def]) => ({ name: `f-${k}`, label: t(k[0].toUpperCase() + k.slice(1)), tip: t(k[0].toUpperCase() + k.slice(1) + 'Tip'), list: choices(keyed(pre, vals), f[k] ?? def) })) : [],
+      types: choices(TYPES.filter(([v]) => v !== 'area' || d.current === mainIndex(d)), f.type), styles: choices(STYLES, d.style), doorStyles: choices(DOOR_STYLES, d.doorStyle ?? 'swing'), sizes: choices(SIZE_LABELS, d.size),
       scales: choices(SCALE_LABELS, d.scale), exportPs: choices(EXPORT_P, d.exportP),
       directions: choices(DIRECTIONS, d.direction), stairs: choices(STAIRS, d.stairsPerLink),
       isTower: (['tower', 'fortress'].includes(f.type) || (f.type === 'ship' && deckOf(d, d.current) === 'below')) && !(canBattle(d, d.current) && f.battlements),
@@ -344,6 +349,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       this.#save();
       return d;
     }
+    if (f.type === 'area') for (const [k, , , def] of AREA_FIELDS) f[k] = str(`f-${k}`, f[k] ?? def);
     f.layout = str('f-layout', f.layout ?? 'random');
     if (canBattle(d, d.current)) f.battlements = bool('f-battlements', f.battlements ?? false);
     if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random');
@@ -408,6 +414,10 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       stairWords(); const cv = render(m, opt, P);
       view.width = cv.width; view.height = cv.height;
       const ctx = view.getContext('2d'); ctx.drawImage(cv, 0, 0);
+      if (m.area) {
+        drawAreaGrid(ctx, cv.width, cv.height, P, opt.areaGrid);   // esikatselussa näkyy Foundryn ruudukko
+        status.textContent = t('StatusArea', { cols: m.cols, rows: m.rows, places: m.area.places.length, roads: m.area.roads.length, ms: Math.round(performance.now() - t0) }); return;
+      }
       let extra = '';
       if (opt.showWalls) extra = t('StatusWalls', { n: drawFoundryOverlay(ctx, m, opt, P).filter(w => w.type === 'wall').length });
       drawHidden(ctx, m, P, t('Desc.trapCode'));

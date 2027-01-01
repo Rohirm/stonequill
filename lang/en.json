@@ -93,7 +93,8 @@
       "sewer": "Sewers",
       "encounter": "Encounter (outdoor battle site)",
       "mine": "Mine",
-      "inn": "Roadside inn (yard, stable, floors)"
+      "inn": "Roadside inn (yard, stable, floors)",
+      "area": "Area map"
     },
     "Style": {
       "stipple": "Stipple and boulders",
@@ -268,7 +269,19 @@
       "toolroom": "Tool room",
       "stash": "Miners' stash",
       "minestair": "Stair shaft",
-      "brewhouse": "Brewhouse"
+      "brewhouse": "Brewhouse",
+      "area_city": "City",
+      "area_town": "Town",
+      "area_harbor": "Port",
+      "area_castle": "Castle",
+      "area_village": "Village",
+      "area_inn": "Inn",
+      "area_tower": "Tower",
+      "area_ruin": "Ruin",
+      "area_mine": "Mine",
+      "area_cave": "Cave",
+      "area_temple": "Temple",
+      "area_barrow": "Barrow"
     },
     "DoorStyle": "Door style",
     "DoorStyleChoice": {
@@ -937,6 +950,65 @@
         "growth": "overgrowth",
         "tunnel": "a grave robbers' tunnel through the side of the mound",
         "cavein": "cave-in in a tunnel|{n} cave-ins in the tunnels"
+      },
+      "Area": {
+        "size": "Size",
+        "land": "Terrain",
+        "road": "Road",
+        "near": "Nearby",
+        "places": "Places",
+        "major": "Main places",
+        "crossings": "River crossings",
+        "onRoad": "a road or path leads here",
+        "offRoad": "no road, only open country",
+        "sea": "sea to the {dir}",
+        "Land": {
+          "coast": "coast",
+          "river": "riverbank",
+          "mountains": "mountainside",
+          "hills": "hill country",
+          "forest": "edge of a forest",
+          "marsh": "edge of a marsh",
+          "plain": "open plain"
+        },
+        "Has": {
+          "mountains": "mountains",
+          "hills": "hills",
+          "forest": "forests",
+          "marsh": "marshes",
+          "rivers": "rivers"
+        },
+        "Count": {
+          "city": "a city|{n} cities",
+          "town": "a town|{n} towns",
+          "harbor": "a port|{n} ports",
+          "castle": "a castle|{n} castles",
+          "village": "a village|{n} villages",
+          "inn": "an inn|{n} inns",
+          "tower": "a tower|{n} towers",
+          "ruin": "a ruin|{n} ruins",
+          "mine": "a mine|{n} mines",
+          "cave": "a cave|{n} caves",
+          "temple": "a temple|{n} temples",
+          "barrow": "a barrow|{n} barrows",
+          "bridge": "a bridge|{n} bridges",
+          "ford": "a ford|{n} fords"
+        },
+        "Scene": "Wind crosses the wide land, and far off a single smoke rises.|Old roads cross a land whose names nobody remembers in full.|Cloud shadows glide slowly over field and forest.",
+        "Mood": {
+          "city": "Bells sound behind the walls, and carts queue at the gates.|A grey haze hangs over the chimneys, and the noise of the market carries far.",
+          "town": "On market day the streets fill with carts and sheep.|The watch greets newcomers, but also asks their business.|New houses have gone up outside the old wall.",
+          "harbor": "Gulls scream above the masts, and the air smells of tar.|Many languages are spoken on the quays.",
+          "castle": "A pennant flutters on the tower, and a guard stands at the gate.|The castle rules this land, and its lord wants to know who passes by.|The walls were repaired lately, but nobody will say why.",
+          "village": "Dogs bark, and children run to look at the strangers.|People work the fields, and the mill grinds slowly.|The village elder knows every tale of the land.|Doors are shut early in the evening here.|At the well they talk of missing sheep.",
+          "inn": "Warm light falls from the windows onto the road.|There is room in the stable and news in the common room.|The sign creaks in the wind.",
+          "tower": "The tower is seen from afar, but its windows are dark.|Someone has lit a beacon at the top of the tower.",
+          "ruin": "Nettles grow between the broken walls.|The locals give this place a wide berth.|There is writing on the stones that nobody can read.",
+          "mine": "Cold air blows from the mouth of the mine.|The ring of picks carries down the slope.",
+          "cave": "Old bones lie at the mouth of the cave.|Water drips somewhere deep inside.",
+          "temple": "Fresh offerings lie on the steps.|The silence between the pillars is almost solid.",
+          "barrow": "Nothing but short grass grows on the mound.|Mist lingers around the mound into the morning."
+        }
       }
     },
     "Descriptions": "Room descriptions in the notes",
@@ -1108,6 +1180,69 @@
       "roadside": "Open yard by the road",
       "court": "Walled yard with a gate",
       "crossroads": "Crossroads"
-    }
+    },
+    "AreaCoast": "Sea",
+    "AreaCoastTip": "Which edge of the map is sea. Coasts have islands and ports.",
+    "AreaCoastChoice": {
+      "random": "Random",
+      "none": "No sea (inland)",
+      "n": "To the north",
+      "s": "To the south",
+      "e": "To the east",
+      "w": "To the west"
+    },
+    "AreaMountains": "Mountains",
+    "AreaMountainsTip": "Amount of mountain ranges. Roads go around mountains when they can.",
+    "AreaHills": "Hills",
+    "AreaHillsTip": "Amount of hills.",
+    "AreaForest": "Forest",
+    "AreaForestTip": "Amount of forest.",
+    "AreaMarsh": "Marshes",
+    "AreaMarshTip": "Amount of marshland. Marshes form along the rivers.",
+    "AreaAmountChoice": {
+      "random": "Random",
+      "none": "None",
+      "few": "A little",
+      "some": "Some",
+      "many": "A lot"
+    },
+    "AreaRiver": "Great river",
+    "AreaRiverTip": "A wide river across the map. Smaller rivers are always there.",
+    "AreaRiverChoice": {
+      "random": "Random",
+      "none": "No great river",
+      "river": "Great river"
+    },
+    "AreaSettle": "Settlements",
+    "AreaSettleTip": "Amount of cities, castles, villages and inns. Without settlements the map only has places of the wild, such as ruins and towers, and no roads.",
+    "AreaNames": "Names on the map",
+    "AreaNamesTip": "Names are random. The map title becomes the largest region name. Place names are always in the journal as well.",
+    "AreaNamesChoice": {
+      "main": "Most important",
+      "all": "All that fit",
+      "none": "No names"
+    },
+    "AreaScale": "Grid space size",
+    "AreaScaleTip": "Width of one grid space. Affects the scale bar, the distances in the journal and the ruler in Foundry, not the look of the map.",
+    "AreaScaleChoice": {
+      "1mi": "1 mile",
+      "2mi": "2 miles",
+      "5mi": "5 miles",
+      "10mi": "10 miles",
+      "20mi": "20 miles",
+      "2km": "2 km",
+      "5km": "5 km",
+      "10km": "10 km",
+      "20km": "20 km",
+      "50km": "50 km"
+    },
+    "AreaGrid": "Grid",
+    "AreaGridTip": "The Foundry grid, for counting distances. It is not part of the picture, so you can also change it in the scene settings.",
+    "AreaGridChoice": {
+      "none": "No grid",
+      "hex": "Hexes",
+      "square": "Squares"
+    },
+    "StatusArea": "Area map {cols} × {rows} spaces · {places} places · {roads} road sections · {ms} ms"
   }
 }

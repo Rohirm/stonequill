@@ -93,7 +93,8 @@
       "sewer": "Viemäristö",
       "encounter": "Kohtaaminen (taistelupaikka ulkona)",
       "mine": "Kaivos",
-      "inn": "Majatalo tien varrella (piha, talli, kerrokset)"
+      "inn": "Majatalo tien varrella (piha, talli, kerrokset)",
+      "area": "Aluekartta"
     },
     "Style": {
       "stipple": "Pisteitys ja lohkareet",
@@ -268,7 +269,19 @@
       "toolroom": "Työkaluhuone",
       "stash": "Kaivosmiesten kätkö",
       "minestair": "Porraskuilu",
-      "brewhouse": "Panimo"
+      "brewhouse": "Panimo",
+      "area_city": "Kaupunki",
+      "area_town": "Kauppala",
+      "area_harbor": "Satamakaupunki",
+      "area_castle": "Linna",
+      "area_village": "Kylä",
+      "area_inn": "Majatalo",
+      "area_tower": "Torni",
+      "area_ruin": "Raunio",
+      "area_mine": "Kaivos",
+      "area_cave": "Luola",
+      "area_temple": "Temppeli",
+      "area_barrow": "Hautakumpu"
     },
     "DoorStyle": "Ovityyli",
     "DoorStyleChoice": {
@@ -937,6 +950,65 @@
         "growth": "kasvillisuutta",
         "tunnel": "haudanryöstäjien tunneli kummun kyljestä",
         "cavein": "sortuma tunnelissa|{n} sortumaa tunneleissa"
+      },
+      "Area": {
+        "size": "Koko",
+        "land": "Maasto",
+        "road": "Tie",
+        "near": "Lähellä",
+        "places": "Paikat",
+        "major": "Tärkeimmät paikat",
+        "crossings": "Ylityspaikat",
+        "onRoad": "tie tai polku vie perille",
+        "offRoad": "ei tietä, kulku maaston läpi",
+        "sea": "meri, ilmansuunta: {dir}",
+        "Land": {
+          "coast": "rannikko",
+          "river": "joen ranta",
+          "mountains": "vuoren rinne",
+          "hills": "kukkulamaa",
+          "forest": "metsän reuna",
+          "marsh": "suon laita",
+          "plain": "avoin tasanko"
+        },
+        "Has": {
+          "mountains": "vuoria",
+          "hills": "kukkuloita",
+          "forest": "metsiä",
+          "marsh": "soita",
+          "rivers": "jokia"
+        },
+        "Count": {
+          "city": "kaupunki|{n} kaupunkia",
+          "town": "kauppala|{n} kauppalaa",
+          "harbor": "satamakaupunki|{n} satamakaupunkia",
+          "castle": "linna|{n} linnaa",
+          "village": "kylä|{n} kylää",
+          "inn": "majatalo|{n} majataloa",
+          "tower": "torni|{n} tornia",
+          "ruin": "raunio|{n} rauniota",
+          "mine": "kaivos|{n} kaivosta",
+          "cave": "luola|{n} luolaa",
+          "temple": "temppeli|{n} temppeliä",
+          "barrow": "hautakumpu|{n} hautakumpua",
+          "bridge": "silta|{n} siltaa",
+          "ford": "kahlaamo|{n} kahlaamoa"
+        },
+        "Scene": "Tuuli kulkee yli avaran maan, ja kaukana kohoaa yksinäinen savu.|Vanhat tiet risteilevät maassa, jonka kaikkia nimiä kukaan ei enää muista.|Pilvien varjot liukuvat hitaasti yli peltojen ja metsien.",
+        "Mood": {
+          "city": "Muurien takaa kuuluu kellojen kumina, ja porteilla on jono vaunuja.|Savupiippujen yllä leijuu harmaa vaippa, ja torin hälinä kantaa kauas.",
+          "town": "Markkinapäivänä kadut täyttyvät vaunuista ja lampaista.|Kauppalan vahti tervehtii tulijoita, mutta kysyy myös heidän asiaansa.|Uusia taloja on noussut vanhan muurin ulkopuolelle.",
+          "harbor": "Lokit kirkuvat mastojen yllä, ja ilmassa on tervan haju.|Laitureilla puhutaan montaa kieltä.",
+          "castle": "Viiri lepattaa tornin huipulla, ja portilla seisoo vartija.|Linna hallitsee seutua, ja sen herra haluaa tietää, kuka kulkee ohi.|Muureja on korjattu hiljattain, mutta kukaan ei kerro miksi.",
+          "village": "Koirat haukkuvat, ja lapset juoksevat katsomaan tulijoita.|Pelloilla työskennellään, ja mylly jauhaa hitaasti.|Kylän vanhin tuntee kaikki seudun tarinat.|Ovet suljetaan täällä aikaisin illalla.|Kaivolla puhutaan kadonneista lampaista.",
+          "inn": "Ikkunoista lankeaa lämmin valo tielle.|Tallissa on tilaa, ja tuvassa kuulee uutisia.|Kyltti narisee tuulessa.",
+          "tower": "Torni näkyy kauas, mutta ikkunoissa ei ole valoa.|Joku on sytyttänyt merkkitulen tornin huipulle.",
+          "ruin": "Murtuneiden muurien välissä kasvaa nokkosia.|Paikalliset kiertävät paikan kaukaa.|Kivissä on kirjoitusta, jota kukaan ei osaa lukea.",
+          "mine": "Kaivoksen suulta puhaltaa kylmä ilma.|Hakkujen kalke kantaa rinnettä alas.",
+          "cave": "Luolan suulla on vanhoja luita.|Syvältä kuuluu veden tippumista.",
+          "temple": "Portailla on tuoreita uhrilahjoja.|Hiljaisuus pylväiden välissä on melkein käsin kosketeltava.",
+          "barrow": "Kummulla ei kasva muuta kuin lyhyttä ruohoa.|Usva viipyy kummun ympärillä vielä aamulla."
+        }
       }
     },
     "Descriptions": "Huonekuvaukset muistiinpanoihin",
@@ -1108,6 +1180,69 @@
       "roadside": "Avoin piha tien varrella",
       "court": "Muurattu piha ja portti",
       "crossroads": "Tienristeys"
-    }
+    },
+    "AreaCoast": "Meri",
+    "AreaCoastTip": "Millä kartan reunalla on meri. Rannikolla on saaria ja satamakaupunkeja.",
+    "AreaCoastChoice": {
+      "random": "Satunnainen",
+      "none": "Ei merta (sisämaa)",
+      "n": "Pohjoisessa",
+      "s": "Etelässä",
+      "e": "Idässä",
+      "w": "Lännessä"
+    },
+    "AreaMountains": "Vuoria",
+    "AreaMountainsTip": "Vuorijonojen määrä. Tiet kiertävät vuoret, kun se on mahdollista.",
+    "AreaHills": "Kukkuloita",
+    "AreaHillsTip": "Kukkuloiden määrä.",
+    "AreaForest": "Metsää",
+    "AreaForestTip": "Metsien määrä.",
+    "AreaMarsh": "Soita",
+    "AreaMarshTip": "Soiden määrä. Suot syntyvät jokien varsille.",
+    "AreaAmountChoice": {
+      "random": "Satunnainen",
+      "none": "Ei lainkaan",
+      "few": "Vähän",
+      "some": "Jonkin verran",
+      "many": "Paljon"
+    },
+    "AreaRiver": "Suuri virta",
+    "AreaRiverTip": "Leveä virta kartan halki. Pienempiä jokia on kartalla aina.",
+    "AreaRiverChoice": {
+      "random": "Satunnainen",
+      "none": "Ei virtaa",
+      "river": "Suuri virta"
+    },
+    "AreaSettle": "Asutusta",
+    "AreaSettleTip": "Kaupunkien, linnojen, kylien ja majatalojen määrä. Ilman asutusta kartalla on vain erämaan paikkoja, kuten raunioita ja torneja, eikä teitä ole.",
+    "AreaNames": "Nimet kartalla",
+    "AreaNamesTip": "Nimet arvotaan. Kartan otsikko kirjoitetaan alueen suurimmaksi nimeksi. Paikkojen nimet ovat aina myös journalissa.",
+    "AreaNamesChoice": {
+      "main": "Tärkeimmät",
+      "all": "Kaikki, joille on tilaa",
+      "none": "Ei nimiä"
+    },
+    "AreaScale": "Ruudun koko",
+    "AreaScaleTip": "Yhden ruudun leveys. Vaikuttaa mittajanaan, journalin matkoihin ja Foundryn mittanauhaan, ei kartan ulkonäköön.",
+    "AreaScaleChoice": {
+      "1mi": "1 maili",
+      "2mi": "2 mailia",
+      "5mi": "5 mailia",
+      "10mi": "10 mailia",
+      "20mi": "20 mailia",
+      "2km": "2 km",
+      "5km": "5 km",
+      "10km": "10 km",
+      "20km": "20 km",
+      "50km": "50 km"
+    },
+    "AreaGrid": "Ruudukko",
+    "AreaGridTip": "Foundryn ruudukko matkojen laskemiseen. Se ei ole osa kartan kuvaa, joten sen voi vaihtaa myös scenen asetuksista.",
+    "AreaGridChoice": {
+      "none": "Ei ruudukkoa",
+      "hex": "Kuusikulmiot",
+      "square": "Neliöt"
+    },
+    "StatusArea": "Aluekartta {cols} × {rows} ruutua · {places} paikkaa · {roads} tieosuutta · {ms} ms"
   }
 }

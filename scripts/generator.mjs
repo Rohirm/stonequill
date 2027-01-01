@@ -1,6 +1,8 @@
 // Stonequill – generaattori ja renderöijä.
 // Puhdas JavaScript ilman Foundry-riippuvuuksia: tuottaa karttadatan, mustetyylisen kuvan
 // ja Foundryn seinät/ovet. Foundry-integraatio on tiedostoissa main.mjs ja app.mjs.
+import { areaTerrain, drawArea, drawAreaGrid, AREA_K } from './area.mjs';
+
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
 const TAU = Math.PI * 2;
 // Kasvata yhdellä, kun sama siemen ja samat asetukset alkavat tuottaa eri kartan (tests/update-snapshots.mjs muistuttaa).
@@ -7326,7 +7328,27 @@ function drawFurniture(ctx, m, P, adv = false) {
   ctx.restore();
 }
 
+// Aluekartta: maasto, paikat ja tiet area.mjs:stä. Ei huoneita eikä seiniä; paikat ovat nimettyjä kohteita (journal).
+const AREA_AMOUNTS = { none: 0, few: 0.25, some: 0.5, many: 0.85 }, AREA_COASTS = ['none', 'n', 's', 'e', 'w'], AREA_RIVERS = ['none', 'river'];
+const AREA_SCALES = ['1mi', '2mi', '5mi', '10mi', '20mi', '2km', '5km', '10km', '20km', '50km'], AREA_GRIDS = ['none', 'hex', 'square'], AREA_NAMES = ['main', 'all', 'none'];
+const areaScaleOf = f => { const s = AREA_SCALES.includes(f.areaScale) ? f.areaScale : '2mi'; return [parseInt(s), s.replace(/\d/g, '')]; };
+function genArea(opt) {
+  const [cols, rows] = opt.dims || SIZES[opt.size], m = makeMap(cols, rows), [cell, unit] = areaScaleOf(opt);
+  // Jokaisella valinnalla on oma arpansa: yhden muuttaminen ei vaihda muita
+  const roll = (key, list, n) => list.includes(opt[key]) ? opt[key] : makeRng((opt.seed ^ (0x6a09e667 + n * 0x1f35)) >>> 0).pick(list), amount = (key, n) => AREA_AMOUNTS[roll(key, Object.keys(AREA_AMOUNTS), n)];
+  m.grid.fill(OUT);
+  const T = m.area = areaTerrain({ seed: opt.seed, w: cols * AREA_K, h: rows * AREA_K, coast: roll('areaCoast', AREA_COASTS, 1), river: roll('areaRiver', AREA_RIVERS, 2) === 'river', mountains: amount('areaMountains', 3), hills: amount('areaHills', 4),
+    forest: amount('areaForest', 5), marsh: amount('areaMarsh', 6), settle: amount('areaSettle', 7), names: AREA_NAMES.includes(opt.areaNames) ? opt.areaNames : 'main', title: opt.title, cell, unit });
+  m.labels = T.places.map(p => ({ text: p.name, kind: `area_${p.kind}`, x: p.x / AREA_K, y: p.y / AREA_K, place: p }));
+  return m;
+}
+function renderArea(m, opt, P) {
+  const cv = drawArea(m.area, P / AREA_K); if (opt.colors !== false && opt.colors !== 'off') return cv;
+  const g = document.createElement('canvas'); g.width = cv.width; g.height = cv.height; const x = g.getContext('2d'); x.filter = 'grayscale(1)'; x.drawImage(cv, 0, 0); return g;
+}
+
 function buildMap(opt) {
+  if (opt.type === 'area') return genArea(opt);
   const m = buildMapLocal(opt);
   return opt.orient && opt.orient !== 'bottom' ? orientMap(m, opt.orient) : m;
 }
@@ -7546,6 +7568,7 @@ function chamfer(mask, W, H, want, diag) {
 
 let WORD_SINK = null;
 function render(m, opt, P) {
+  if (m.area) return renderArea(m, opt, P);
   if (m.orientOf) {
     const { m: L, X } = m.orientOf; WORD_SINK = [];
     let lc; try { lc = renderLocal(L, { ...opt, numbers: false, frame: false }, P); } finally { var words = WORD_SINK; WORD_SINK = null; }
@@ -9192,6 +9215,7 @@ function traceContours(m, opt) {
 
 // Kaikki seinät ja ovet Foundryn koordinaatteina (px), kun kuva viedään P px/ruutu.
 function foundryGeometry(m, opt, P) {
+  if (m.area) return [];
   if (m.orientOf) { const { m: L, X } = m.orientOf, xf = (x, y) => X.p(x / P, y / P).map(v => v * P);
     return foundryGeometry(L, opt, P).map(w => ({ ...w, c: [...xf(w.c[0], w.c[1]), ...xf(w.c[2], w.c[3])] })); }
   return foundryGeometryLocal(m, opt, P);
@@ -9258,7 +9282,7 @@ const SCENE_NAMES_FI = { sceneDefault: seed => `Kartta ${seed}`, stairs: 'Portaa
 // levelIds: olemassa olevan scenen tasojen tunnukset (päivitys), jotta tokenit pysyvät tasoillaan.
 function foundryScene(floors, design, P, names = {}, levelIds = []) {
   const N = { ...SCENE_NAMES_FI, ...names };
-  const [dist, units] = SCALES[design.scale], h = design.floorHeight || 10, up = design.direction === 'up';
+  const area = design.floors[0].type === 'area' ? design.floors[0] : null, [dist, units] = area ? areaScaleOf(area) : SCALES[design.scale], h = design.floorHeight || 10, up = design.direction === 'up';
   const { cols, rows } = floors[0].m, ids = floors.map((_, i) => levelIds[i] || randomId());
   const GEN = { stonequill: { gen: true } };      // Stonequillin tekemät osat tunnistetaan päivityksessä
   // Laivassa pääkansi on korkeudella 0 ja aloitustaso; peräkansi sen yllä, ruumat alla.
@@ -9313,9 +9337,9 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
   return {
     name, width: cols * P, height: rows * P, padding: 0, tiles,
     levels, initialLevel: ids[base],
-    grid: { type: 1, size: P, distance: dist, units },
-    tokenVision: true,
-    environment: { darknessLevel: darknessOf(design), globalLight: { enabled: darknessOf(design) < 1, ...(tombs.length ? { darkness: { min: 0, max: 0.75 } } : {}) } },
+    grid: { type: area ? { hex: 2, square: 1 }[area.areaGrid] ?? 0 : 1, size: P, distance: dist, units },   // 0 = ei ruudukkoa, 2 = kuusikulmiot riveittäin
+    tokenVision: !area,
+    environment: area ? { darknessLevel: 0, globalLight: { enabled: true } } : { darknessLevel: darknessOf(design), globalLight: { enabled: darknessOf(design) < 1, ...(tombs.length ? { darkness: { min: 0, max: 0.75 } } : {}) } },
     walls, regions, lights,
     flags: { stonequill: { version: 3, design: structuredClone(design), gridPx: P } },
   };
@@ -9357,5 +9381,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };

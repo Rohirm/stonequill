@@ -3,7 +3,7 @@
 // vain tavalliset arvot (teksti, luku, kyllä/ei) ja rajaa koon; mitään koodista ei ajeta.
 import { SIZES, SCALES, MAX_FLOORS, MAP_GENERATION } from './generator.mjs';
 
-const TYPES = ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'sewer', 'mine', 'inn', 'encounter'];
+const TYPES = ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'sewer', 'mine', 'inn', 'encounter', 'area'];
 // Oman koneen ja näkymän asetukset eivät kuulu koodiin
 const LOCAL = ['current', 'showWalls', 'exportP'];
 const MAX_CODE = 20000, MAX_JSON = 100000;
@@ -44,7 +44,7 @@ function scalars(o) {
 function checkDesign(raw) {
   if (!plainObject(raw) || !Array.isArray(raw.floors) || !raw.floors.length || raw.floors.length > MAX_FLOORS || !raw.floors.every(plainObject)) throw new Error('bad floors');
   const range = (v, lo, hi, def) => typeof v === 'number' ? Math.min(hi, Math.max(lo, v)) : def, seed = v => Math.floor(range(v, 0, 4294967295, 1));
-  const d = scalars(raw);
+  const d = scalars(raw); if (raw.floors.length > 1 && raw.floors.some(f => f.type === 'area')) throw new Error('bad floors');   // aluekartassa ei ole kerroksia
   if (!Object.hasOwn(SIZES, d.size) || !Object.hasOwn(SCALES, d.scale)) throw new Error('bad size');
   d.floors = raw.floors.map(f => {
     const o = scalars(f); if (!TYPES.includes(o.type)) throw new Error('bad type');

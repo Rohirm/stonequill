@@ -1,6 +1,6 @@
 // Stonequill – huonekuvaukset journaliin. Ei käytä Foundrya: tekstit tulevat tr-funktiolta (lang/*.json, avain "Desc").
 // Kuvaukset arvotaan kerroksen siemenestä omilla satunnaisluvuillaan, joten sama kartta saa aina saman tekstin.
-import { SCALES, levelOf } from './generator.mjs';
+import { SCALES, levelOf, areaScaleOf } from './generator.mjs';
 
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const OUT = 3, AIR = 5;
@@ -15,6 +15,7 @@ export const speciesOf = (who, seed) => ['undead', 'beasts'].includes(who) ? `${
  * tr(avain, tiedot) kääntää; levelName(i) antaa kerroksen nimen.
  */
 export function describeFloor(m, opt, design, index, tr, levelName) {
+  if (m.area) return describeArea(m.area, opt, tr);
   const D = (k, d) => tr(`Desc.${k}`, d), C0 = m.orientOf?.m ?? m, X = m.orientOf?.X, C = C0.cols, R = C0.rows;
   const has = k => D(k) !== `STONEQUILL.Desc.${k}` && D(k) !== `Desc.${k}`;
   // Vaihtoehdot vuorotellen siemenen mukaisesta kohdasta alkaen: sama lause toistuu vasta, kun muut on käytetty
@@ -225,6 +226,24 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     }
     return `<p><em>${pick(who && who !== 'locals' ? `Folk.Scene.${who}` : opt.time === 'night' && ['village', 'city', 'harbor', 'inn'].includes(opt.type) && opt.outside === 'ground' ? 'Scene.night' : `Scene.${scene}`)}</em></p><ul>${rows.join('')}</ul>`;
   }
+}
+
+// Aluekartta: yleiskuva ja jokaisen paikan sivu (tunnelma, maasto, tiet, lähimmät paikat ja matkat)
+function describeArea(T, opt, tr) {
+  const D = (k, d) => tr(`Desc.${k}`, d), A = (k, d) => tr(`Desc.Area.${k}`, d), [cell, unit] = areaScaleOf(opt), K = T.W / opt.dims[0];
+  const row = (k, html) => `<li><p><strong>${A(k)}:</strong> ${html}</p></li>`, list = a => a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} ${D('and')} ${a[a.length - 1]}`, cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const count = (k, n) => { const [one, many] = A(k).split('|'); return n === 1 ? one : many.replace('{n}', n); }, used = {}, pick = k => { const v = A(k).split('|'); used[k] ??= hash(opt.seed, k); return v[used[k]++ % v.length]; };
+  const dist = d => { const v = d / K * cell; return `${String(v < 10 ? Math.round(v * 2) / 2 : Math.round(v)).replace('.', D('decimal'))} ${unit}`; }, dir = (dx, dy) => D('Dir.' + ['e', 'se', 's', 'sw', 'w', 'nw', 'n', 'ne'][(Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) + 8) % 8]);
+  const at = (f, p) => f[Math.min(T.R - 1, Math.round(p.y * (T.R - 1) / T.H)) * T.C + Math.min(T.C - 1, Math.round(p.x * (T.C - 1) / T.W))], kind = p => tr(`RoomKind.area_${p.kind}`), MAJOR = ['city', 'town', 'harbor', 'castle'];
+  const rooms = T.places.map(p => {
+    const near = T.places.filter(q => q !== p).map(q => ({ q, d: Math.hypot(q.x - p.x, q.y - p.y) })).sort((a, b) => a.d - b.d), big = near.find(n => MAJOR.includes(n.q.kind)), show = near.slice(0, 3); if (big && !show.includes(big)) show.push(big);
+    const land = [at(T.sea, p) < 40 ? 'coast' : null, at(T.riverDist, p) - at(T.riverW, p) / 2 < 30 ? 'river' : null, at(T.mt, p) > 0.14 ? 'mountains' : at(T.hill, p) > 0.35 ? 'hills' : null, at(T.forest, p) > -0.35 ? 'forest' : null, at(T.marsh, p) > 0.1 ? 'marsh' : null].filter(Boolean);
+    return `<p><em>${pick(`Mood.${p.kind}`)}</em></p><ul>${row('land', cap(list(land.length ? land.map(k => A(`Land.${k}`)) : [A('Land.plain')])))}${row('road', A(p.road ? 'onRoad' : 'offRoad'))}${show.length ? row('near', show.map(({ q, d }) => `${esc(q.name)} (${kind(q).toLowerCase()}), ${dist(d)}, ${dir(q.x - p.x, q.y - p.y)}`).join('; ')) : ''}</ul>`;
+  });
+  const n = new Map(); for (const p of T.places) n.set(p.kind, (n.get(p.kind) ?? 0) + 1);
+  const o = T.o, land = [o.coast !== 'none' ? A('sea', { dir: dir(...{ n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] }[o.coast]) }) : null, ...['mountains', 'hills', 'forest', 'marsh'].filter(k => o[k] > 0).map(k => A(`Has.${k}`)), T.rivers.length ? A('Has.rivers') : null].filter(Boolean), cross = k => T.crossings.filter(c => c.kind === k).length;
+  const over = [row('size', `${opt.dims[0] * cell} × ${opt.dims[1] * cell} ${unit}`), land.length ? row('land', cap(list(land))) : '', row('places', cap(list([...n].map(([k, c]) => count(`Count.${k}`, c))))), T.places.some(p => MAJOR.includes(p.kind)) ? row('major', T.places.filter(p => MAJOR.includes(p.kind)).map(p => `${esc(p.name)} (${kind(p).toLowerCase()})`).join(', ')) : '', T.crossings.length ? row('crossings', list([['bridge', cross('bridge')], ['ford', cross('ford')]].filter(q => q[1]).map(([k, c]) => count(`Count.${k}`, c)))) : ''];
+  return { overview: `<p><em>${pick('Scene')}</em></p><ul>${over.join('')}</ul>`, rooms, marks: [] };
 }
 
 // ---------- Omien tekstien säilyttäminen ----------
