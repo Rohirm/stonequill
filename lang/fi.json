@@ -604,6 +604,11 @@
         "cliff": "jyrkänne, jonka päälle pääsee vain loivista kohdista",
         "lair": "luolan suu",
         "battlefield": "vanha taistelukenttä",
+        "grove": "pyhä lehto, jonka keskellä kasvaa ikivanha puu",
+        "wreck": "kahtia murtunut laivanhylky rannalla",
+        "gallows": "hirttopaikka",
+        "farm": "maatilan peltoja",
+        "spiders": "hämähäkinverkkoja puiden välissä",
         "sewer": "viemärikanavia",
         "mine_iron": "rautakaivos",
         "mine_copper": "kuparikaivos",
@@ -1194,7 +1199,7 @@
     "EncSetupTip": "Sijoittaa kohtaamisen osapuolet valmiiksi. Kartta ja väen määrä pysyvät samoina, joten asetelmaa voi vaihtaa vapaasti. Pelaajien saapumispaikka merkitään kartalle aina, kun asetelma on valittu; merkki näkyy vain pelinjohtajalle ja tarvitsee huoneiden muistiinpanot. Viholliset tarvitsevat valinnan Kuka täällä asuu. Väijytyksessä kannattaa piilottaa viholliset pelaajilta. Tavallinen väki ei väijy eikä aja takaa, vaan tulee tiellä vastaan.",
     "EncSetupChoice": {"none": "Vapaa (väki paikoillaan)", "random": "Satunnainen", "ambush": "Väijytys", "camp": "Yllätetty leiri", "chase": "Takaa-ajo", "meeting": "Kohtaaminen tiellä"},
     "EncSite": "Erikoispaikka",
-    "EncSiteTip": "Väijytys sillalla ja kahlaamo tuovat aina tien ja joen. Kahlaamossa ei ole siltaa, ja vesi hidastaa. Vuoristosolassa kallioseinät reunustavat tietä, eikä siellä ole vettä. Kivikehän pystykivet peittävät näkyvyyden. Telttaleirissä on aina nuotio, ja telttoihin pääsee sisään suuaukosta. Karavaani tuo aina tien, ja tienristeys kaksi. Hautakummun yli voi kulkea, mutta sen taakse ei näe. Rotkon yli pääsee vain riippusiltaa ja jyrkänteelle vain loivista kohdista, mutta molempien yli näkee. Luolan suu johtaa kolmeen pimeään kammioon. Taistelukentän aseet ja luut ovat vain kuvassa, mutta vaunut ja barrikadit estävät liikkumisen. Kaikki paikat noudattavat maastovalintaa: aavikolla sola on hiekkakivikanjoni ja lampi keidas.",
+    "EncSiteTip": "Väijytys sillalla ja kahlaamo tuovat aina tien ja joen. Kahlaamossa ei ole siltaa, ja vesi hidastaa. Vuoristosolassa kallioseinät reunustavat tietä, eikä siellä ole vettä. Kivikehän pystykivet peittävät näkyvyyden. Telttaleirissä on aina nuotio, ja telttoihin pääsee sisään suuaukosta. Karavaani tuo aina tien, ja tienristeys kaksi. Hautakummun yli voi kulkea, mutta sen taakse ei näe. Rotkon yli pääsee vain riippusiltaa ja jyrkänteelle vain loivista kohdista, mutta molempien yli näkee. Luolan suu johtaa kolmeen pimeään kammioon. Taistelukentän aseet ja luut ovat vain kuvassa, mutta vaunut ja barrikadit estävät liikkumisen. Haaksirikossa kartan reunalla on vettä, ja hylkyyn pääsee sisään katkenneista päistä. Hämähäkkien metsässä on aina puita, ja verkkojen läpi voi kulkea, mutta niiden taakse ei näe. Kaikki paikat noudattavat maastovalintaa: aavikolla sola on hiekkakivikanjoni ja lampi keidas.",
     "EncSiteChoice": {
       "random": "Satunnainen",
       "none": "Ei mitään (aukio)",
@@ -1210,7 +1215,12 @@
       "chasm": "Rotko ja riippusilta",
       "cliff": "Jyrkänne",
       "lair": "Luolan suu (pesä)",
-      "battlefield": "Taistelukenttä"
+      "battlefield": "Taistelukenttä",
+      "grove": "Pyhä lehto",
+      "wreck": "Haaksirikko rannalla",
+      "gallows": "Hirttopaikka",
+      "farm": "Maatilan pellot",
+      "spiders": "Hämähäkkien metsä"
     },
     "EncRuins": "Raunioita enintään",
     "EncRuinsChoice": {

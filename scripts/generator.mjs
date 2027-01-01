@@ -4494,10 +4494,78 @@ function castleWalkDoor(m, CP) {
   m.openings.push(op); openPassage(m, op);
 }
 // Kohtaamisen erikoispaikka: väijytys sillalla, kahlaamo, vuoristosola, kivikehä, telttaleiri, tienristeys, karavaani tai hautakummut. Puuttuva arvo (vanha kartta) = ei mitään.
-const ENC_SITES = ['ambush', 'ford', 'pass', 'circle', 'tents', 'crossroads', 'caravan', 'barrows', 'oasis', 'chasm', 'cliff', 'lair', 'battlefield'];
+const ENC_SITES = ['ambush', 'ford', 'pass', 'circle', 'tents', 'crossroads', 'caravan', 'barrows', 'oasis', 'chasm', 'cliff', 'lair', 'battlefield', 'grove', 'wreck', 'gallows', 'farm', 'spiders'];
+// Vanhassa kartassa (ei encMore) Satunnainen arpoo vain ensimmäisistä paikoista, joten se pysyy ennallaan
+const ENC_OLD = ENC_SITES.slice(0, 13);
 // Ulkoasu tulee aina maastovalinnasta. Entiset aavikkopaikat (kanjoni ja aavikon kahlaamo) ovat nyt sola ja kahlaamo; oasis = lampi ja kivikehä.
 const OLD_SITES = { canyon: 'pass', wadi: 'ford' }, encSiteChoice = f => OLD_SITES[f.encSite] ?? f.encSite ?? 'none';
-const encSiteOf = opt => { const v = encSiteChoice(opt); return v === 'random' ? makeRng((opt.seed ^ 0x51e7e) >>> 0).pick(['none', ...ENC_SITES]) : ENC_SITES.includes(v) ? v : 'none'; };
+const encSiteOf = opt => { const v = encSiteChoice(opt); return v === 'random' ? makeRng((opt.seed ^ 0x51e7e) >>> 0).pick(['none', ...(opt.encMore ? ENC_SITES : ENC_OLD)]) : ENC_SITES.includes(v) ? v : 'none'; };
+// Etäisyys suorakulmioon ja janaan
+const rectDist = (r, x, y) => { const dx = Math.max(r.x - x, x - r.x - r.w), dy = Math.max(r.y - y, y - r.y - r.h); return dx > 0 || dy > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy); };
+function planSite({ m, site, C, R, S, sr, anchors, cx, cy, clearR, shore, roadDist, wDist, blocks, blockD, prop }) {
+  const ok = (x, y, r) => x > r + 0.8 && y > r + 0.8 && x < C - r - 0.8 && y < R - r - 0.8 && roadDist(x, y) > r + 0.3 && wDist(x, y) > r + 0.3 && blockD(x, y) > r + 1 && !anchors.some(s => rectDist(s, x, y) < r + 1.2);
+  // Väljin paikka läheltä aukiota; ahtaalla kartalla kohde pienenee
+  const spot = (r, least) => { for (let at = 0; at < 3000; at++) { const k = at / 3000, q = r + (least - r) * k, w = 0.3 + k * 2.2, x = cx + sr.rf(-w, w) * clearR * C / S, y = cy + sr.rf(-w, w) * clearR; if (ok(x, y, q)) return [x, y, q]; } return null; };
+  const tree = (x, y, r, o = {}) => ({ x, y, r, s: sr.ri(1, 1e6), keep: true, ...o });
+  if (site === 'grove') {
+    // Ikipuu, sen juurella alttarikivi, ympärillä tasainen puukehä, josta puuttuu sisäänkäynnin puu
+    const q = spot(clamp(S * 0.19, 5, 7.2), 4); if (!q) return null;
+    const [x, y, rad] = q, n = Math.round(rad * 1.9), gate = Math.atan2(cy - y, cx - x) + sr.rf(-0.3, 0.3), ring = rad - 0.7, trees = [tree(x, y, rad * 0.38, { big: true })];
+    for (let k = 1; k < n; k++) { const a = gate + k / n * TAU; trees.push(tree(x + Math.cos(a) * ring, y + Math.sin(a) * ring, sr.rf(0.95, 1.2))); }
+    m.features.push({ kind: 'slab', x: x + Math.cos(gate) * rad * 0.56, y: y + Math.sin(gate) * rad * 0.56, r: 0.7, a: gate, s: sr.ri(1, 1e9) });
+    blocks.push((u, v) => Math.hypot(u - x, v - y) - rad - 0.5); m.grove = [x, y, rad]; return { trees, grove: [x, y, rad - 1.6] };
+  }
+  if (site === 'wreck') {
+    // Hylky rantahiekalla kahtena kappaleena: katkenneista päistä pääsee sisään
+    for (let at = 0; at < 3000; at++) {
+      const k = at / 3000, L = clamp(S * 0.34, 9, 13) * (1 - 0.3 * k), W = clamp(L * 0.3, 2.8, 3.7), [x, y] = shore.put(shore.along * sr.rf(0.25, 0.75), shore.depth + W / 2 + sr.rf(0.8, 2 + 4 * k)), [dx, dy] = shore.put(1, 0).map((v, i) => v - shore.put(0, 0)[i]), a = Math.atan2(dy, dx) + sr.rf(-0.3, 0.3) + (sr.f() < 0.5 ? Math.PI : 0), c = Math.cos(a), s = Math.sin(a);
+      if (![-0.5, -0.25, 0, 0.25, 0.5].every(t => ok(x + c * t * L, y + s * t * L, W / 2))) continue;
+      const len = L * 0.41, off = L / 2 - len / 2;
+      prop('bow', x + c * off, y + s * off, len, W, a + sr.rf(-0.12, 0.12)); prop('stern', x - c * off, y - s * off, len, W, a + sr.rf(-0.12, 0.12));
+      blocks.push((u, v) => { const t = clamp((u - x) * c + (v - y) * s, -L / 2, L / 2); return Math.hypot(u - x - c * t, v - y - s * t) - W / 2 - 0.4; });
+      const e = a + Math.PI / 2 * (sr.f() < 0.5 ? 1 : -1) + sr.rf(-0.4, 0.4); return { hull: [x, y, L], mast: [x + Math.cos(e) * 0.6, y + Math.sin(e) * 0.6, e] };
+    }
+    return null;
+  }
+  if (site === 'gallows') {
+    const g = spot(2.6, 2); if (!g) return null; const a = sr.pick([0, Math.PI / 2, Math.PI, -Math.PI / 2]) + sr.rf(-0.2, 0.2), out = { gallows: g, trees: [] };
+    prop('gallows', g[0], g[1], 2.4, 3.4, a); blocks.push((u, v) => Math.hypot(u - g[0], v - g[1]) - 2.1);
+    for (let at = 0; at < 1500; at++) { const t = sr.f() * TAU, d = sr.rf(4.5, 6 + at / 250), x = g[0] + Math.cos(t) * d, y = g[1] + Math.sin(t) * d; if (!ok(x, y, 2)) continue; out.trees.push(tree(x, y, 2.3, { big: true, dead: true, look: 'bare' })); blocks.push((u, v) => Math.hypot(u - x, v - y) - 2.2); m.debris ??= []; for (let k = 0; k < 3; k++) { const b = k / 3 * TAU + t; m.debris.push({ t: 'noose', x: x + Math.cos(b) * 1.35, y: y + Math.sin(b) * 1.35, a: b, c: 0 }); } break; }
+    for (let at = 0; at < 800; at++) { const t = sr.f() * TAU, d = sr.rf(3, 4.5 + at / 200), x = g[0] + Math.cos(t) * d, y = g[1] + Math.sin(t) * d; if (!ok(x, y, 0.5)) continue; prop('gibbet', x, y, 0.9, 0.9, sr.f() * TAU); blocks.push((u, v) => Math.hypot(u - x, v - y) - 0.7); break; }
+    return out;
+  }
+  if (site === 'farm') {
+    const fields = [], fences = [], want = C * R > 3000 ? 3 : 2;
+    for (let at = 0; at < 4000 && fields.length < want; at++) {
+      const k = at / 4000, w = Math.round(sr.rf(8, 13) - 4 * k), h = Math.round(sr.rf(6, 9) - 2.5 * k), u = 0.5 + k * 1.8, f = { x: cx + sr.rf(-u, u) * clearR * C / S - w / 2, y: cy + sr.rf(-u, u) * clearR - h / 2, w, h, vert: sr.f() < 0.5 };
+      const pad = fields.length ? 0.3 : 1; let fine = true;
+      for (let i = 0; i <= w && fine; i++) for (let j = 0; j <= h && fine; j++) fine = ok(f.x + i, f.y + j, pad);
+      if (!fine) continue;
+      fields.push(f); blocks.push((a, b) => rectDist(f, a, b) - pad);
+      // Ensimmäisellä pellolla aita, jossa on portin aukko aukion puolella; keskellä variksenpelätin
+      if (fields.length === 1) { const p = 0.6, x0 = f.x - p, y0 = f.y - p, x1 = f.x + w + p, y1 = f.y + h + p, mx = f.x + w / 2, my = f.y + h / 2, side = Math.abs(cx - mx) / w > Math.abs(cy - my) / h ? (cx > mx ? 1 : 3) : cy > my ? 2 : 0;
+        [[x0, y0, x1, y0], [x1, y0, x1, y1], [x0, y1, x1, y1], [x0, y0, x0, y1]].forEach(([a, b, c, d], i) => { if (i !== side) { fences.push([a, b, c, d]); return; } const qx = (a + c) / 2, qy = (b + d) / 2, ux = a === c ? 0 : 1, uy = 1 - ux; fences.push([a, b, qx - ux, qy - uy], [qx + ux, qy + uy, c, d]); });
+        m.debris ??= []; m.debris.push({ t: 'scarecrow', x: mx, y: my, a: sr.rf(-0.4, 0.4), c: sr.ri(0, 4) }); }
+    }
+    return fields.length ? { fields, fences, farm: [fields[0].x + fields[0].w / 2, fields[0].y + fields[0].h / 2] } : null;
+  }
+  return null;
+}
+// Hämähäkkien metsä: verkkoja puunrungosta runkoon, maassa suuri verkko, koteloita ja luita
+function spinWebs({ m, C, R, S, sr, cx, cy, fire, anchors, trees, roadDist, wDist, ruinSd, prop, clearOf, litter }) {
+  const webs = m.webs = [], pairs = [], want = clamp(Math.round(C * R / 85), 10, 34), inMap = t => t.x > 0.5 && t.y > 0.5 && t.x < C - 0.5 && t.y < R - 0.5;
+  for (let i = 0; i < trees.length; i++) for (let j = i + 1; j < trees.length; j++) { const a = trees[i], b = trees[j], d = Math.hypot(a.x - b.x, a.y - b.y); if (d > 2 && d < 5 && inMap(a) && inMap(b)) pairs.push([a, b, d + Math.hypot((a.x + b.x) / 2 - cx, (a.y + b.y) / 2 - cy) * 0.12 + sr.f() * 3]); }
+  const cross = (p, q, r, s) => { const t = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); return t(p, q, r) * t(p, q, s) < 0 && t(r, s, p) * t(r, s, q) < 0; };
+  for (const [a, b] of pairs.sort((p, q) => p[2] - q[2])) {
+    if (webs.length >= want) break; let ok = true;
+    for (let k = 0; k <= 8 && ok; k++) { const x = a.x + (b.x - a.x) * k / 8, y = a.y + (b.y - a.y) * k / 8; ok = roadDist(x, y) > 0.3 && wDist(x, y) > 0.2 && ruinSd(x, y) > 1 && !(fire && Math.hypot(fire[0] - x, fire[1] - y) < 3) && !anchors.some(s => rectDist(s, x, y) < 1.2); }
+    if (!ok || webs.some(w => cross(a, b, w.a, w.b)) || webs.filter(w => [w.a, w.b].includes(a) || [w.a, w.b].includes(b)).length > 2) continue;
+    a.keep = b.keep = true; webs.push({ a, b, s: sr.ri(1, 1e6) });
+  }
+  for (let at = 0, n = 0; at < 900 && n < 7; at++) { const a = sr.f() * TAU, d = sr.rf(1, 4 + at / 70), x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d; if (!clearOf(x, y, 0.8) || trees.some(t => Math.hypot(t.x - x, t.y - y) < t.r + 0.9)) continue; prop('cocoon', x, y, 1.5, 0.65, sr.f() * TAU); n++; }
+  for (let at = 0; at < 500; at++) { const w = 0.4 + at / 300, x = cx + sr.rf(-w, w) * 6, y = cy + sr.rf(-w, w) * 6; if (roadDist(x, y) < 2.3 || wDist(x, y) < 2.3 || ruinSd(x, y) < 3 || x < 3 || y < 3 || x > C - 3 || y > R - 3 || (fire && Math.hypot(fire[0] - x, fire[1] - y) < 4) || anchors.some(s => rectDist(s, x, y) < 2.6)) continue; (m.debris ??= []).push({ t: 'web', x, y, a: sr.f() * TAU, c: 0 }); break; }
+  litter(['bones'], 9, cx, cy, S * 0.3);
+}
 // Etäisyysfunktio taulukkona (neljännesruutu), kun sitä kysytään joka pikselille
 function gridFn(C, R, f) {
   const W = C * 4 + 9, H = R * 4 + 9, t = Float32Array.from({ length: W * H }, (_, k) => f((k % W) / 4 - 1, Math.floor(k / W) / 4 - 1));
@@ -4555,14 +4623,25 @@ function genEncounter(m, rng, opt) {
   const drop = site === 'chasm' || site === 'cliff' ? planDrop(site, sr, N, C, R, horiz, anchors, site === 'chasm' || on('encRoad')) : null, lair = site === 'lair' ? planLair(sr, N, C, R, anchors, on('encRoad')) : null;
   if (drop ?? lair) { const q = drop ?? lair; roads.length = 0; if (q.road) roads.push(q.road); cx = q.cx; cy = q.cy; if (lair) clearR = lair.clearR; }
   if (site === 'battlefield') clearR *= 1.25;
+  if (site === 'spiders') clearR *= 0.7;
+  // Haaksirikko: ranta kartan reunalla (leveä "lampi", jonka keskiviiva on kartan ulkopuolella), tie pois vedestä
+  let shore = null;
+  if (site === 'wreck') {
+    const across = horiz ? R : C, along = horiz ? C : R, gap = s => Math.min(...anchors.map(q => { const a = horiz ? q.y : q.x, b = a + (horiz ? q.h : q.w); return s ? across - b : a; }), Infinity);
+    const far = gap(0) === gap(1) ? sr.f() < 0.5 : gap(1) > gap(0), depth = clamp(Math.min(across * sr.rf(0.24, 0.3), gap(far ? 1 : 0) - 3), 2, 99), hw = depth + 6;
+    const put = (a, d) => { const c = far ? across - d : d; return horiz ? [a, c] : [c, a]; };
+    shore = { put, depth, along, across, pts: smoothLine(Array.from({ length: 11 }, (_, k) => put(-28 + (along + 56) * k / 10, depth - hw + sr.rf(-1.7, 1.2))), 3), hw };
+    if (roads.length) { const d = () => across * sr.rf(0.74, 0.84); roads.length = 0; roads.push({ pts: wavyRoad(sr, put(-1.5, d()), put(along + 1.5, d()), 3), hw: 1.1 }); }
+    [cx, cy] = put(along * sr.rf(0.42, 0.58), depth + across * 0.2);
+  }
   m.drop = drop; m.encCave = lair;
   const roadDist = (x, y) => { let d = Infinity; for (const r of roads) d = Math.min(d, polyDist(r.pts, x, y) - r.hw); return d; };
   m.roads = roads; m.roadDist = roadDist;
   // Vesi: joki poikittain tiehen nähden (silta risteyksessä) tai lampi aukion laidalla
   let water = opt.encWater ?? 'random';
   if (water === 'random') water = rng.pick(['none', 'river', 'lake']);
-  if (cross) water = 'river'; else if (site === 'pass' || drop || lair) water = 'none'; else if (site === 'crossroads' && water === 'river') water = 'lake'; else if (named === 'oasis') water = 'lake';
-  let stream = null;
+  if (cross) water = 'river'; else if (site === 'pass' || drop || lair) water = 'none'; else if (site === 'crossroads' && water === 'river') water = 'lake'; else if (named === 'oasis') water = 'lake'; else if (shore) water = 'shore';
+  let stream = shore && { pts: shore.pts, hw: shore.hw, lake: true, shore: true };
   if (water === 'river') {
     const a = horiz ? [C * rng.rf(0.2, 0.8), -1.5] : [-1.5, R * rng.rf(0.2, 0.8)], b = horiz ? [C * rng.rf(0.2, 0.8), R + 1.5] : [C + 1.5, R * rng.rf(0.2, 0.8)];
     stream = { pts: wavyRoad(rng, a, b, 4), hw: rng.rf(1.2, 1.9) };
@@ -4590,7 +4669,11 @@ function genEncounter(m, rng, opt) {
   const passW = clamp(S * sr.rf(0.13, 0.17), 4, 6.5), bowls = [];
   const cliffRaw = lair ? lair.rock : !spine ? () => Infinity : (x, y) => { let d = passW + 4 * Math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (clearR * clearR * 0.6)) + (N.fbm(x * 0.22 + 9, y * 0.22 + 5) - 0.5) * 5 - polyDist(spine, x, y); for (const b of bowls) d = Math.max(d, b[2] + (N.fbm(x * 0.35 + 31, y * 0.35 + 7) - 0.4) * 3 - Math.hypot(x - b[0], y - b[1])); return d; };
   if (spine) for (const s of anchors) bowls.push([s.x + s.w / 2, s.y + s.h / 2, 4]);
-  const offPass = (x, y, ext) => lair ? lair.rock(x, y) < ext + 0.6 : spine && polyDist(spine, x, y) > passW + ext * 0.6;   // raunio kiinni solan pohjassa
+  const props = [], prop = (kind, x, y, w, h, a) => { const f = { kind, prop: true, x, y, w, h, a, r: kind === 'mound' || kind === 'pavilion' || kind === 'haystack' ? w / 2 : Math.hypot(w, h) / 2, s: sr.ri(1, 1e9) }; props.push(f); m.features.push(f); return f; };
+  // Paikan pääkohde ennen raunioita: lehto, hylky, hirttopaikka tai pellot. blocks = etäisyydet, joita muut väistävät.
+  const blocks = [], blockD = (x, y) => { let d = Infinity; for (const f of blocks) d = Math.min(d, f(x, y)); return d; };
+  const site2 = planSite({ m, site, C, R, S, sr, anchors, cx, cy, clearR, shore, roadDist, wDist, blocks, blockD, prop });
+  const offPass = (x, y, ext) => blockD(x, y) < ext + 1 ? true : lair ? lair.rock(x, y) < ext + 0.6 : spine && polyDist(spine, x, y) > passW + ext * 0.6;   // raunio kiinni solan pohjassa
   // Raunio: sortunut torni tai talo aukion laidalla
   let ruin = null;
   if (on('encRuin')) {
@@ -4628,7 +4711,7 @@ function genEncounter(m, rng, opt) {
   m.cliff = rocky ? cliff : null;
   const sdOf = q => q.round ? (u, v) => Math.hypot(u - q.x, v - q.y) - q.ri
     : (u, v) => { const dx = Math.max(q.x0 - u, u - q.x0 - q.w), dy = Math.max(q.y0 - v, v - q.y0 - q.h); return dx > 0 || dy > 0 ? Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) : Math.max(dx, dy); };
-  const sds = ruins.map(q => [sdOf(q), q.t]), ruinSd = (u, v) => { let d = Infinity; for (const [f] of sds) d = Math.min(d, f(u, v)); return d; };
+  const sds = ruins.map(q => [sdOf(q), q.t]), ruinSd = (u, v) => { let d = blockD(u, v) + 0.6; for (const [f] of sds) d = Math.min(d, f(u, v)); return d; };
   m.classify = (u, v) => { for (const [f, t] of sds) { const d = f(u, v); if (d < 0) return 1; if (d < t) return M_MASONRY; } if (drop && drop.f(u, v) < 0 && !drop.bridge(u, v)) return M_AIR; return cliff(u, v) < 0 ? lair && lair.cave(u, v) < 0 ? 2 : 0 : M_GROUND; };
   if (drop) m.wallTypeAt = (x, y) => drop.f(x, y) < 0.3 ? 'rail' : 'wall';   // rotkon ja jyrkänteen yli näkee
   fillGrid(m);
@@ -4651,7 +4734,7 @@ function genEncounter(m, rng, opt) {
     // Kivikasoja raunion ympärillä
     for (let k = 0, at = 0; k < rng.ri(3, 6) && at < 80; at++) {
       const a = rng.f() * TAU, d = ruin.ext + rng.rf(0.4, 2.2), x = ruin.x + Math.cos(a) * d, y = ruin.y + Math.sin(a) * d;
-      if (roadDist(x, y) < 0.8 || wDist(x, y) < 0.8 || cliff(x, y) < 1 || Math.hypot(x - op.x, y - op.y) < 1.5) continue;
+      if (roadDist(x, y) < 0.8 || wDist(x, y) < 0.8 || cliff(x, y) < 1 || blockD(x, y) < 1 || Math.hypot(x - op.x, y - op.y) < 1.5) continue;
       m.rubble.push({ x, y, r: rng.rf(0.5, 0.9), n: rng.ri(8, 16), seed: rng.ri(1, 1e9) }); k++;
     }
     m.encRuin ??= ruin;
@@ -4704,7 +4787,6 @@ function genEncounter(m, rng, opt) {
       if (clearOf(ring[0], ring[1], 0.8)) stone('slab', ring[0], ring[1], 0.8, ph); }
   }
   // Teltat, vaunut, laatikot, kummut ja viitta (f.prop): esineitä, joita väki, puut ja ansat väistävät
-  const props = [], prop = (kind, x, y, w, h, a) => { const f = { kind, prop: true, x, y, w, h, a, r: kind === 'mound' || kind === 'pavilion' ? w / 2 : Math.hypot(w, h) / 2, s: sr.ri(1, 1e9) }; props.push(f); m.features.push(f); return f; };
   const crates = (n, x, y, far) => { for (let k = 0, q = 0; k < n && q < 60; q++) { const a = sr.f() * TAU, d = sr.rf(far * 0.6, far), u = x + Math.cos(a) * d, v = y + Math.sin(a) * d, w = sr.rf(0.55, 0.8); if (!clearOf(u, v, w * 0.7)) continue; prop('crate', u, v, w, w, sr.f() * TAU); k++; } };
   if (site === 'tents' && fire) {
     const want = clamp(Math.round(C * R / 260), 4, 12);
@@ -4750,8 +4832,16 @@ function genEncounter(m, rng, opt) {
       m.debris.push({ t: sr.pick(DEBRIS), x, y, a: sr.f() * TAU, c: sr.ri(0, 4) });
     }
   }
+  const litter = (kinds, want, x0, y0, span, gap = 0.4) => { m.debris ??= []; for (let at = 0, n = 0; n < want && at < want * 20; at++) { const a = sr.f() * TAU, d = Math.sqrt(sr.f()) * span, x = x0 + Math.cos(a) * d, y = y0 + Math.sin(a) * d;
+    if (x < 1 || y < 1 || x > C - 1 || y > R - 1 || roadDist(x, y) < 0.3 || wDist(x, y) < 0.3 || ruins.some(q => Math.hypot(q.x - x, q.y - y) < q.ext + 0.5) || m.features.some(f => Math.hypot(f.x - x, f.y - y) < (f.r ?? 2) + gap) || m.debris.some(q => Math.hypot(q.x - x, q.y - y) < (q.t === 'grave' || kinds[0] === 'grave' ? 1.5 : 0.8)) || anchors.some(s => x > s.x - 1 && x < s.x + s.w + 1 && y > s.y - 1 && y < s.y + s.h + 1)) continue;
+    m.debris.push({ t: sr.pick(kinds), x, y, a: kinds[0] === 'grave' ? sr.rf(-0.15, 0.15) : sr.f() * TAU, c: sr.ri(0, 4) }); n++; } };
+  const free2 = (n, x0, y0, span, r, make) => { for (let at = 0, k = 0; k < n && at < 700; at++) { const d = span * (0.4 + at / 700), x = x0 + sr.rf(-d, d), y = y0 + sr.rf(-d, d); if (!clearOf(x, y, r)) continue; make(x, y); k++; } };
+  if (site2?.grove) litter(['flowers'], 22, ...site2.grove);
+  if (site2?.hull) { const [x, y, L] = site2.hull; crates(4, x, y, L * 0.75); litter(['plank', 'plank', 'plank', 'sail', 'bones'], 14, x, y, L * 0.95, -0.4); m.debris.push({ t: 'mast', x: site2.mast[0], y: site2.mast[1], a: site2.mast[2], c: 0 }); }
+  if (site2?.gallows) { const [x, y] = site2.gallows; litter(['grave'], sr.ri(4, 7), x, y, 8.5, 0.9); litter(['bones'], 5, x, y, 7); }
+  if (site2?.farm) { const [x, y] = site2.farm; free2(sr.ri(3, 5), x, y, 9, 1, (u, v) => prop('haystack', u, v, sr.rf(1.5, 2), 1.7, sr.f() * TAU)); free2(1, x, y, 9, 1.55, (u, v) => prop('wagon', u, v, 2.7, 1.5, sr.f() * TAU)); crates(3, x, y, 9); }
   // Metsä: tiheä puusto aukion ympärillä (tiheys säätää määrää); ilman metsää muutama yksittäinen puu
-  const trees = [], forest = on('encForest');
+  const trees = site2?.trees ?? [], forest = on('encForest') || site === 'spiders';
   const nT = forest ? Math.round(C * R / (7 + (5 - (opt.density ?? 5)) * 4)) : rng.ri(3, 7);
   const inClear = (x, y) => Math.hypot((x - cx) * S / C, (y - cy) * S / R) < clearR * (0.85 + 0.35 * N.v(x * 0.25, y * 0.25));
   for (let at = 0; at < nT * 14 && trees.length < nT; at++) {
@@ -4767,7 +4857,8 @@ function genEncounter(m, rng, opt) {
     if (x < 0.5 || y < 0.5 || x > C - 0.5 || y > R - 0.5 || wDist(x, y) < 0.45 || !clearOf(x, y, 0.4) || (ring && Math.hypot(x - ring[0], y - ring[1]) < ring[2] + 0.6) || trees.some(t => Math.hypot(t.x - x, t.y - y) < (t.keep ? 1.3 : 0.9))) continue;
     trees.push({ x, y, r, s: sr.ri(1, 1e6), keep: true }); k++;
   }
-  m.trees = trees; m.fields = []; m.fences = []; m.fenceRects = [];
+  m.trees = trees; m.fields = site2?.fields ?? []; m.fences = site2?.fences ?? []; m.fenceRects = [];
+  if (site === 'spiders') spinWebs({ m, C, R, S, sr, cx, cy, fire, anchors, trees, roadDist, wDist, ruinSd, prop, clearOf, litter });
   // Suojaa: siirtolohkareita (estävät liikkumisen) ja pensaita (estävät näkyvyyden läpi)
   const bushes = m.bushes = [], openTo = (x, y, r) => clearOf(x, y, r) && !trees.some(t => Math.hypot(t.x - x, t.y - y) < r + t.r * 0.8) && !bushes.some(b => Math.hypot(b.x - x, b.y - y) < r + b.r);
   if (opt.encCover) {
@@ -8020,7 +8111,7 @@ function dressLand(m, opt) {
   // Aavikolla, vuorilla ja suolla on harvempi puusto
   const keep = { green: 1, marsh: 0.75, mountain: 0.7, desert: 0.22 }[L.terrain];
   if (keep < 1 && m.trees) m.trees = m.trees.filter(t => t.fruit || t.keep || h(t) < keep);
-  for (const t of m.trees ?? []) { const v = h({ x: t.y, y: t.x }); t.look = L.terrain === 'desert' ? 'palm' : L.terrain === 'mountain' && !t.fruit ? 'fir' : winter || (L.terrain === 'marsh' && v < 0.35 && !t.fruit) ? 'bare' : 'broad'; }
+  for (const t of m.trees ?? []) { const v = h({ x: t.y, y: t.x }); t.look = t.dead ? 'bare' : L.terrain === 'desert' ? 'palm' : L.terrain === 'mountain' && !t.fruit ? 'fir' : winter || (L.terrain === 'marsh' && v < 0.35 && !t.fruit) ? 'bare' : 'broad'; }
   if (winter) m.ice = freeze(m);
   if (L.terrain === 'green' || m.outside !== 'ground') return;
   const S = m.scatter = [], roads = m.roads ?? [];
@@ -8293,6 +8384,8 @@ function drawStream(ctx, m, P, onGround) {
     if (onRoad(a[0], a[1]) || onRoad(b[0], b[1]) || a[0] < 0 || a[1] < 0 || a[0] > C || a[1] > R) continue;
     flow.moveTo(a[0] * P, a[1] * P); flow.lineTo(b[0] * P, b[1] * P);
   }
+  // Ranta: laineita koko veden alueella, rannan suuntaisesti
+  if (st.shore && !m.ice) { const a = Math.atan2(st.pts.at(-1)[1] - st.pts[0][1], st.pts.at(-1)[0] - st.pts[0][0]); for (let n = 0; n < C * R * 0.5; n++) { const x = fr.rf(0, C), y = fr.rf(0, R), d = m.streamDist(x, y), l = fr.rf(0.3, 0.6); if (d > -0.5 || fr.f() > 0.35) continue; const c = Math.cos(a) * l, s = Math.sin(a) * l; flow.moveTo((x - c) * P, (y - s) * P); flow.quadraticCurveTo((x + s * 0.3) * P, (y - c * 0.3) * P, (x + c) * P, (y + s) * P); } }
   ctx.stroke(flow);
   if (m.ice) {
     const cr = makeRng(Math.round(st.pts[0][0] * 613 + st.pts[0][1] * 277) >>> 0), spots = [];
@@ -8368,11 +8461,26 @@ function bridgeLine(D) {
   return { T, n: T.map((_, i) => { const a = T[Math.max(0, i - 1)], b = T[Math.min(T.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; }) };
 }
 // Taistelukentän jäänteet; tint = väritys musteen alle
+function siteDebris(ctx, q, tint, dot, path, col) {
+  const shape = (pts, c) => { ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fillStyle = tint ? rgb(c) : '#fff'; ctx.fill(); if (!tint) ctx.stroke(); }, wood = [196, 160, 116];
+  const box = (x, y, w, h, c = wood) => shape([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c);
+  if (q.t === 'flowers') { if (tint) ctx.fillStyle = rgb([[236, 120, 140], [250, 214, 96], [170, 150, 226], [250, 250, 250], [240, 160, 90]][q.c]); for (const [x, y] of [[-0.22, 0.05], [0.05, -0.16], [0.22, 0.12]]) dot(x, y, 0.075); }
+  else if (q.t === 'plank') { box(-0.7, -0.11, 1.4, 0.22); if (!tint) path([-0.5, 0.02, 0.3, 0.02]); }
+  else if (q.t === 'sail') { shape([[-0.7, -0.4], [0.1, -0.55], [0.75, -0.3], [0.5, 0.1], [0.7, 0.45], [-0.1, 0.35], [-0.6, 0.55]], [236, 226, 202]); if (!tint) path([-0.45, -0.3, -0.35, 0.3], [0.15, -0.4, 0.2, 0.25]); }
+  else if (q.t === 'mast') { shape([[1.2, 0.1], [2.1, -1.1], [3.5, -0.9], [3.3, 0.2], [3.7, 1.1], [2, 1.2]], [236, 226, 202]); box(0, -0.13, 4.6, 0.26); box(2.4, -1.5, 0.18, 3, [170, 134, 96]); }
+  else if (q.t === 'grave') { shape([[-0.35, -0.55], [0.35, -0.55], [0.42, 0.6], [-0.42, 0.6]], [176, 146, 110]); shape([[-0.26, -0.5], [-0.26, -0.78], [-0.12, -0.92], [0.12, -0.92], [0.26, -0.78], [0.26, -0.5]], [196, 196, 192]); }
+  else if (q.t === 'noose') { if (!tint) { path([-0.9, 0, 0, 0]); ctx.fillStyle = '#fff'; dot(0.16, 0, 0.16); } }
+  else if (q.t === 'scarecrow') { shape([[-0.22, -0.1], [0.22, -0.1], [0.32, 0.5], [-0.32, 0.5]], col); if (!tint) { ctx.lineWidth *= 2; path([-0.75, 0, 0.75, 0]); ctx.lineWidth /= 2; } if (tint) ctx.fillStyle = rgb([232, 200, 104]); dot(0, -0.1, 0.24); }
+  else { const r = 2.1, pt = (k, f) => [Math.cos(k / 12 * TAU) * r * f, Math.sin(k / 12 * TAU) * r * f]; if (tint) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); for (let k = 0; k < 12; k++) ctx.lineTo(...pt(k, 1)); ctx.fill(); }
+    else { path(...Array.from({ length: 12 }, (_, k) => [0, 0, ...pt(k, 1)])); ctx.beginPath(); for (const f of [0.18, 0.36, 0.55, 0.75, 0.95]) for (let k = 0; k < 12; k++) { const a = pt(k, f), b = pt(k + 1, f), c = pt(k + 0.5, f * 0.86); ctx.moveTo(...a); ctx.quadraticCurveTo(...c, ...b); } ctx.stroke(); } }
+}
 function drawDebris(ctx, m, P, tint = false) {
   ctx.save(); ctx.lineCap = ctx.lineJoin = 'round'; const dot = (x, y, r) => { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); tint ? ctx.fill() : (ctx.fillStyle = '#fff', ctx.fill(), ctx.stroke()); }, path = (...l) => { ctx.beginPath(); for (const [a, b, c, d] of l) { ctx.moveTo(a, b); ctx.lineTo(c, d); } ctx.stroke(); };
   for (const q of m.debris) {
+    if (q.t === 'flowers' && snowy(m)) continue;
     ctx.save(); ctx.translate(q.x * P, q.y * P); ctx.rotate(q.a); ctx.scale(P, P); ctx.strokeStyle = INK; ctx.lineWidth = Math.max(0.035, 0.8 / P);
     const col = [[176, 66, 54], [70, 104, 150], [196, 156, 72], [86, 122, 82], [150, 142, 130]][q.c]; if (tint) ctx.fillStyle = rgb(['shield', 'banner'].includes(q.t) ? col : q.t === 'bones' ? [240, 232, 212] : [168, 172, 180]);
+    if (['flowers', 'plank', 'sail', 'mast', 'grave', 'noose', 'scarecrow', 'web'].includes(q.t)) { siteDebris(ctx, q, tint, dot, path, col); ctx.restore(); continue; }
     if (q.t === 'shield') { dot(0, 0, 0.3); if (!tint) { path([-0.3, 0, 0.3, 0], [0, -0.3, 0, 0.3]); dot(0, 0, 0.08); } }
     else if (q.t === 'helmet') { dot(0, 0, 0.17); if (!tint) path([-0.17, 0, 0.17, 0], [0.17, 0, 0.28, 0]); }
     else if (q.t === 'banner') { ctx.beginPath(); ctx.moveTo(-0.5, 0); ctx.lineTo(-0.45, 0.5); ctx.lineTo(-0.2, 0.34); ctx.lineTo(0.05, 0.5); ctx.lineTo(0.1, 0); ctx.closePath(); if (!tint) { ctx.fillStyle = '#fff'; } ctx.fill(); if (!tint) { ctx.stroke(); ctx.lineWidth *= 1.6; path([-0.6, 0, 0.8, 0]); } }
@@ -8400,8 +8508,41 @@ function drawStones(ctx, m, P) {
 const propPoint = (f, x, y) => { const c = Math.cos(f.a), s = Math.sin(f.a); return [f.x + x * c - y * s, f.y + x * s + y * c]; };
 function propShape(f) {
   if (f.kind === 'pavilion') return Array.from({ length: 12 }, (_, k) => { const a = (k + 0.5) / 12 * TAU; return propPoint(f, Math.cos(a) * f.r, Math.sin(a) * f.r); });
+  if (f.kind === 'bow') { const w = f.w / 2, h = f.h / 2; return [[-w, h], [-w * 0.1, h * 0.98], [w * 0.5, h * 0.66], [w, 0], [w * 0.5, -h * 0.66], [-w * 0.1, -h * 0.98], [-w, -h]].map(([x, y]) => propPoint(f, x, y)); }
+  if (f.kind === 'stern') { const w = f.w / 2, h = f.h / 2; return [[w, h], [-w * 0.5, h * 0.94], [-w, h * 0.6], [-w, -h * 0.6], [-w * 0.5, -h * 0.94], [w, -h]].map(([x, y]) => propPoint(f, x, y)); }
+  if (f.kind === 'cocoon' || f.kind === 'haystack' || f.kind === 'gibbet') return Array.from({ length: 10 }, (_, k) => { const a = k / 10 * TAU; return propPoint(f, Math.cos(a) * f.w / 2, Math.sin(a) * (f.kind === 'cocoon' ? f.h : f.w) / 2); });
   if (f.kind === 'mound') { const q = makeRng(f.s); return Array.from({ length: 16 }, (_, k) => { const a = (k + 0.5) / 16 * TAU, d = f.r * q.rf(0.92, 1); return propPoint(f, Math.cos(a) * d, Math.sin(a) * d); }); }
   const w = f.w / 2, h = f.h / 2; return [[w, h], [-w, h], [-w, -h], [w, -h]].map(([x, y]) => propPoint(f, x, y));
+}
+function drawSiteProp(ctx, f, P, line, at, q, thin, bold) {
+  const w = f.w / 2, h = f.h / 2, shape = propShape(f), dot = (x, y, r, fill) => { ctx.beginPath(); ctx.arc(...at(x, y), r * P, 0, TAU); ctx.fillStyle = fill; ctx.fill(); ctx.stroke(); };
+  polyPath(ctx, shape, P); ctx.fill();
+  if (f.kind === 'bow' || f.kind === 'stern') {   // hylyn puolikas: kaaret, kannen lankut, rosoinen katkennut pää
+    const e = f.kind === 'bow' ? -1 : 1, half = x => f.kind === 'bow' ? (x < -w * 0.1 ? h : h * (1 - ((x + w * 0.1) / (w * 1.1)) ** 1.6)) : x > -w * 0.5 ? h * 0.96 : h * (0.6 + 0.34 * (x + w) / (w * 0.5));
+    ctx.save(); ctx.clip(); ctx.lineWidth = thin; ctx.beginPath(); for (let y = -h + 0.32; y < h; y += 0.32) line([-w, y, w, y]); ctx.stroke();
+    ctx.lineWidth = bold * 0.8; ctx.beginPath(); for (let x = -w + 0.5; x < w - 0.4; x += 0.75) { const b = half(x); line([x, b, x, b * 0.62], [x, -b, x, -b * 0.62]); } ctx.stroke(); ctx.restore();
+    ctx.lineWidth = bold * 1.7; ctx.beginPath(); shape.forEach(([x, y], k) => k ? ctx.lineTo(x * P, y * P) : ctx.moveTo(x * P, y * P)); ctx.stroke();
+    ctx.lineWidth = bold * 0.8; ctx.beginPath(); for (let y = -h + 0.16; y < h; y += 0.32) { const x = e * w, d = e * q.rf(0.1, 0.55); line([x, y - 0.14, x + d, y], [x + d, y, x, y + 0.14]); } ctx.stroke(); return;
+  }
+  ctx.lineWidth = bold; ctx.stroke(); ctx.lineWidth = thin; ctx.beginPath();
+  if (f.kind === 'gallows') {   // lava, portaat, kaksi pylvästä, orsi ja silmukat
+    for (let x = -w + 0.3; x < w; x += 0.3) line([x, -h, x, h]); line([w, -0.5, w + 0.6, -0.5], [w, 0.5, w + 0.6, 0.5], [w + 0.3, -0.5, w + 0.3, 0.5], [w + 0.6, -0.5, w + 0.6, 0.5]); ctx.stroke();
+    ctx.lineWidth = bold * 2.6; ctx.beginPath(); line([-0.2, -h + 0.25, -0.2, h - 0.25]); ctx.stroke(); ctx.lineWidth = bold; for (const y of [-h + 0.25, h - 0.25]) dot(-0.2, y, 0.2, INK);
+    for (const y of [-0.75, 0, 0.75]) { ctx.beginPath(); line([-0.2, y, 0.25, y]); ctx.stroke(); dot(0.42, y, 0.16, '#fff'); }
+  } else if (f.kind === 'gibbet') { for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI; line([Math.cos(a) * w, Math.sin(a) * w, -Math.cos(a) * w, -Math.sin(a) * w]); } ctx.stroke(); dot(0, 0, 0.13, '#fff'); }
+  else if (f.kind === 'haystack') { for (let k = 0; k < 34; k++) { const a = q.f() * TAU, d = Math.sqrt(q.f()) * w * 0.85, b = a + q.rf(-0.5, 0.5); line([Math.cos(a) * d, Math.sin(a) * d, Math.cos(a) * d + Math.cos(b) * 0.2, Math.sin(a) * d + Math.sin(b) * 0.2]); } ctx.stroke(); }
+  else { for (let k = -4; k <= 4; k++) { const x = k * w / 5, b = h * Math.sqrt(1 - (x / w) ** 2) * 0.95; line([x - 0.06, -b, x + 0.1, b], [x + 0.1, -b, x - 0.06, b]); } ctx.stroke(); }
+}
+// Hämähäkinverkko kahden rungon välissä: kuituja, jotka roikkuvat puolin ja toisin, ja poikkilangat
+function drawWebs(ctx, m, P, tint = false) {
+  ctx.save(); ctx.lineCap = 'round'; ctx.strokeStyle = tint ? 'rgba(255,255,255,0.95)' : INK; ctx.lineWidth = tint ? P * 0.09 : Math.max(0.6, P * 0.024);
+  for (const { a, b } of m.webs) {
+    const L = Math.hypot(b.x - a.x, b.y - a.y), ux = (b.x - a.x) / L, uy = (b.y - a.y) / L, W = Math.min(0.75, L * 0.2), pt = (t, v) => { const o = v * W * Math.sin(Math.PI * t) ** 0.7; return [(a.x + ux * L * t - uy * o) * P, (a.y + uy * L * t + ux * o) * P]; };
+    if (tint) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); for (const s of [-1, 1]) for (let k = 0; k <= 12; k++) ctx.lineTo(...pt(s < 0 ? k / 12 : 1 - k / 12, s)); ctx.closePath(); ctx.fill(); }
+    ctx.beginPath(); for (const v of [-1, -0.5, 0, 0.5, 1]) for (let k = 0; k <= 12; k++) { const p = pt(k / 12, v); k ? ctx.lineTo(...p) : ctx.moveTo(...p); }
+    const n = Math.round(L / 0.42); for (let k = 1; k < n; k++) { ctx.moveTo(...pt(k / n, -1)); for (const v of [-0.5, 0, 0.5, 1]) ctx.lineTo(...pt(k / n + (Math.abs(v) < 1 ? 0.25 / n : 0), v)); } ctx.stroke();
+  }
+  ctx.restore();
 }
 function drawProps(ctx, m, P) {
   ctx.save(); ctx.strokeStyle = INK; ctx.lineJoin = ctx.lineCap = 'round';
@@ -8419,6 +8560,7 @@ function drawProps(ctx, m, P) {
       ctx.lineWidth = Math.max(1, P * 0.075); ctx.beginPath(); for (let y = -h + 0.15; y < h; y += 0.42) line([-w - 0.1, y - 0.14, w + 0.22, y + 0.14], [-w - 0.1, y + 0.14, w + 0.22, y - 0.14]); ctx.stroke();
       polyPath(ctx, [[0.13, h], [-0.13, h], [-0.13, -h], [0.13, -h]].map(([x, y]) => propPoint(f, x, y)), P); ctx.fill(); ctx.lineWidth = thin * 1.4; ctx.stroke(); continue;
     }
+    if (['bow', 'stern', 'gallows', 'gibbet', 'haystack', 'cocoon'].includes(f.kind)) { drawSiteProp(ctx, f, P, line, at, q, thin, bold); continue; }
     if (f.kind === 'catapult') { ctx.lineWidth = Math.max(1.4, P * 0.1); ctx.beginPath(); line([w * 0.45, h + 0.1, w * 0.95, h + 0.1], [w * 0.45, -h - 0.1, w * 0.95, -h - 0.1], [-w * 0.95, h + 0.1, -w * 0.45, h + 0.1], [-w * 0.95, -h - 0.1, -w * 0.45, -h - 0.1]); ctx.stroke(); }
     polyPath(ctx, propShape(f), P); ctx.fill(); ctx.lineWidth = bold; ctx.stroke(); ctx.lineWidth = thin; ctx.beginPath();
     if (f.kind === 'tent') { line([-w, 0, w, 0]); for (let k = 1; k < 5; k++) { const x = -w + f.w * k / 5; line([x, h * 0.12, x, h * 0.55], [x, -h * 0.12, x, -h * 0.55]); } line([w, 0, w * 0.72, h * 0.6], [w, 0, w * 0.72, -h * 0.6]); }
@@ -8439,7 +8581,7 @@ function tintProps(x, m, Q, snow) {
   for (const f of m.features) if (f.prop) {
     const p = propShape(f); x.fillStyle = 'rgba(40,45,40,0.3)'; polyPath(x, p.map(([a, b]) => [a + 0.18, b + 0.22]), Q); x.fill();
     if (f.kind === 'mound') { const g = x.createRadialGradient((f.x - f.r * 0.3) * Q, (f.y - f.r * 0.3) * Q, 0, f.x * Q, f.y * Q, f.r * Q); g.addColorStop(0, 'rgba(255,255,235,0.5)'); g.addColorStop(0.65, 'rgba(255,255,235,0.12)'); g.addColorStop(1, 'rgba(30,40,20,0.22)'); x.fillStyle = g; polyPath(x, p, Q); x.fill(); continue; }
-    const cloth = f.kind === 'tent' || f.kind === 'pavilion', c = cloth ? CANVAS[f.s % CANVAS.length] : f.kind === 'wagon' && !f.wreck ? CANVAS[4] : [204, 164, 112];
+    const cloth = f.kind === 'tent' || f.kind === 'pavilion', c = cloth ? CANVAS[f.s % CANVAS.length] : f.kind === 'wagon' && !f.wreck ? CANVAS[4] : f.kind === 'haystack' ? [232, 200, 104] : f.kind === 'cocoon' ? [240, 238, 230] : f.kind === 'gibbet' ? [176, 172, 168] : f.kind === 'bow' || f.kind === 'stern' ? [186, 150, 110] : [204, 164, 112];
     x.fillStyle = sn(c); polyPath(x, p, Q); x.fill();
     if (f.kind === 'tent') { x.fillStyle = 'rgba(40,30,20,0.16)'; const w = f.w / 2, h = f.h / 2; polyPath(x, [[-w, 0], [w, 0], [w, h], [-w, h]].map(([a, b]) => propPoint(f, a, b)), Q); x.fill(); }
     if (f.kind === 'pavilion') { x.fillStyle = 'rgba(255,255,255,0.45)'; for (let k = 0; k < 12; k += 2) { polyPath(x, [[f.x, f.y], p[k], p[(k + 1) % 12]], Q); x.fill(); } }
@@ -8531,6 +8673,7 @@ function drawVillageOutdoors(ctx, m, P, mask, rng, pix) {
     ctx.stroke();
     ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(t.x * P, t.y * P, Math.max(1, P * 0.07), 0, TAU); ctx.fill();
   }
+  if (m.webs) drawWebs(ctx, m, P);
   // Aidat: viiva ja tolpat
   ctx.lineWidth = Math.max(1, P * 0.045); ctx.beginPath();
   for (const [x0, y0, x1, y1] of m.fences || []) { ctx.moveTo(x0 * P, y0 * P); ctx.lineTo(x1 * P, y1 * P); }
@@ -9322,6 +9465,7 @@ function colorize(ctx, m, opt, P, mask, pix) {
     if (t.look === 'bare') continue;
     if (m.land) { const [a, b] = treeTones(t, m.land, Math.abs(Math.sin(t.x * 91.7 + t.y * 47.3))); gx.fillStyle = rgb(blend(a, b, 0.3)); }
     if (t.look === 'fir') firPath(gx, t, P); else if (t.look === 'palm') palmPath(gx, t, P); else { gx.beginPath(); gx.arc(t.x * P, t.y * P, t.r * 0.95 * P, 0, TAU); } gx.fill(); }
+  if (m.webs) drawWebs(gx, m, P, true);
   let k = 0; for (const f of m.features) if (f.kind === 'stall') { gx.fillStyle = PAL.awning[k++ % 3]; gx.fillRect((f.x - f.w / 2) * P, (f.y - f.h / 2) * P, f.w * P, f.h * P); }
   // Rajataan maahan: kerrotaan maski (maan kohdalla läpinäkymätön)
   const gm = gx.getImageData(0, 0, W, H), gd = gm.data;
@@ -9526,6 +9670,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
     gr.addColorStop(0, rgb(lt)); gr.addColorStop(1, rgb(dk)); ox.fillStyle = gr; if (t.look === 'fir') firPath(ox, t, Q); else if (t.look === 'palm') palmPath(ox, t, Q); else { ox.beginPath(); ox.arc(x, y, rr, 0, TAU); } ox.fill();
     if (t.fruit && t.look !== 'palm' && m.land?.season !== 'spring') { ox.fillStyle = h < 0.5 ? '#c8483a' : '#e0a030'; for (let q = 0; q < 5; q++) { const a = hsh(q, Math.round(t.x * 10), 43) * TAU, dd = rr * (0.25 + 0.5 * hsh(q, Math.round(t.y * 10), 44)); ox.beginPath(); ox.arc(x + Math.cos(a) * dd, y + Math.sin(a) * dd, Math.max(1, rr * 0.1), 0, TAU); ox.fill(); } }
   }
+  if (m.webs) drawWebs(ox, m, Q, true);
   let k = 0;
   for (const f of m.features) if (f.kind === 'stall') {
     const col = PAL.awning[k++ % 3], x0 = (f.x - f.w / 2) * Q, y0 = (f.y - f.h / 2) * Q, w = f.w * Q, h = f.h * Q;
@@ -9846,7 +9991,7 @@ function foundryGeometry(m, opt, P) {
     return foundryGeometry(L, opt, P).map(w => ({ ...w, c: [...xf(w.c[0], w.c[1]), ...xf(w.c[2], w.c[3])] })); }
   return foundryGeometryLocal(m, opt, P);
 }
-const trunkR = t => clamp(t.r * 0.2, 0.16, 0.28);
+const trunkR = t => t.big ? clamp(t.r * 0.24, 0.45, 0.75) : clamp(t.r * 0.2, 0.16, 0.28);
 function foundryGeometryLocal(m, opt, P) {
   const s = P / WALL_PX, walls = [];
   const push = (type, x0, y0, x1, y1, solid = false, locked = false) => walls.push({ type, c: [x0, y0, x1, y1].map(v => Math.round(v)), solid, ...(locked ? { locked } : {}) });
@@ -9880,9 +10025,10 @@ function foundryGeometryLocal(m, opt, P) {
   // Teltan suu on auki; vaunut peittävät näkyvyyden, laatikoiden yli näkee; kummun yli voi kulkea, mutta sen taakse ei näe
   for (const f of m.features) if (f.prop && f.kind !== 'signpost') {
     const p = propShape(f), n = p.length;
-    if (f.kind === 'tent' || f.kind === 'pavilion') p.forEach(([x, y], k) => { if (k === n - 1) return; const [a, b] = p[k + 1]; push('wall', x * P, y * P, a * P, b * P, true); });
-    else ringOf(f.kind === 'mound' ? 'bush' : ['crate', 'barricade', 'catapult'].includes(f.kind) ? 'rail' : 'wall', p);
+    if (['tent', 'pavilion', 'bow', 'stern'].includes(f.kind)) p.forEach(([x, y], k) => { if (k === n - 1) return; const [a, b] = p[k + 1]; push('wall', x * P, y * P, a * P, b * P, true); });
+    else ringOf(f.kind === 'mound' ? 'bush' : ['crate', 'barricade', 'catapult', 'gallows', 'gibbet', 'cocoon'].includes(f.kind) ? 'rail' : 'wall', p);
   }
+  if (opt.treeWalls !== false) for (const { a, b } of m.webs || []) { const L = Math.hypot(b.x - a.x, b.y - a.y), q = trunkR(a) / L, e = 1 - trunkR(b) / L, at = t => [(a.x + (b.x - a.x) * t) * P, (a.y + (b.y - a.y) * t) * P]; push('bush', ...at(q), ...at(e), true); }   // verkon läpi voi kulkea, mutta sen taakse ei näe
   if (opt.treeWalls !== false) for (const b of m.bushes || []) ringOf('bush', Array.from({ length: 6 }, (_, k) => [b.x + Math.cos(k / 6 * TAU) * b.r * 0.85, b.y + Math.sin(k / 6 * TAU) * b.r * 0.85]));
   for (const o of m.openings) {
     if (o.kind === 'door' && o.broken) continue;

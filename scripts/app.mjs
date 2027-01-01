@@ -25,7 +25,7 @@ const newFloor = (n, from = {}) => ({
   ...(from.type === 'ship' ? { deck: from.deck ?? 'below' } : {}),
   ...(from.part === 'upper' ? { innRooms: 'random' } : {}),
   ...(from.type === 'area' ? { areaDelta: 'random', areaIsles: true } : {}),
-  ...(from.type === 'encounter' ? { encSite: 'random', encRuins: 'random', encCover: true } : {}),
+  ...(from.type === 'encounter' ? { encSite: 'random', encRuins: 'random', encCover: true, encMore: true } : {}),
 });
 // Kohtaamisen maasto arvotaan oletuksena. Itse valittu maasto säilyy, ja muihin karttatyyppeihin palatessa arvonta poistuu.
 const defaultTerrain = (type, prev, now = 'green') => type === 'encounter' && now === 'green' ? { terrain: 'random' } : prev === 'encounter' && now === 'random' ? { terrain: 'green' } : {};
@@ -526,7 +526,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     f.variant = str('f-variant', f.variant ?? 'random'); f.fortShape = str('f-fortShape', f.fortShape ?? 'random'); if (f.type === 'fortress') { f.wallTowers = str('f-wallTowers', f.wallTowers ?? 'random'); f.keepShape = str('f-keepShape', f.keepShape ?? 'random'); } { const acc = floorAccess(f, isEntryFloor(d, f)); if (acc) f.access = str('f-access', acc); } f.caveShape = str('f-caveShape', f.caveShape ?? 'random'); f.mixLayout = str('f-mixLayout', f.mixLayout ?? 'split'); f.mixStairs = str('f-mixStairs', f.mixStairs ?? 'built'); f.water = str('f-water', f.water ?? 'random');
     f.density = num('f-density', f.density);
     f.loops = num('f-loops', f.loops * 100) / 100;
-    const wasSeed = f.seed; f.seed = Math.max(0, Math.floor(num('f-seed', f.seed) || 0)); if (f.type === 'area' && f.seed !== wasSeed) f.areaIsles = true;   // uusi siemen: saaret mukaan arvontaan
+    const wasSeed = f.seed; f.seed = Math.max(0, Math.floor(num('f-seed', f.seed) || 0)); if (f.type === 'area' && f.seed !== wasSeed) f.areaIsles = true; if (f.type === 'encounter' && f.seed !== wasSeed) f.encMore = true;   // uusi siemen: saaret mukaan arvontaan
     Object.assign(d, {
       style: str('mapStyle', d.style), doorStyle: str('doorStyle', d.doorStyle ?? 'swing'), condition: str('condition', d.condition ?? 'intact'), size: str('size', d.size), scale: str('scale', d.scale), title: str('mapTitle', d.title).trim(),
       numbers: bool('numbers', d.numbers), showTitle: bool('showTitle', d.showTitle !== false), frame: bool('frame', d.frame), grid: bool('grid', d.grid),
@@ -645,7 +645,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.element.querySelector('[name="stairSeed"]').value = randomSeed();
     this.#readForm();
     // Koko kartta uusiksi: jokainen kerros saa myös oman uuden siemenen (luolan muoto, vesi, muunnelma, huoneet).
-    for (const f of this.#design.floors) f.seed = randomSeed();
+    for (const f of this.#design.floors) { f.seed = randomSeed(); if (f.type === 'area') f.areaIsles = true; if (f.type === 'encounter') f.encMore = true; }
     const fs = this.element.querySelector('[name="f-seed"]'); if (fs) fs.value = this.#floor.seed;
     this.#save(); this.#drawPreview();
   }

@@ -604,6 +604,11 @@
         "cliff": "a cliff that can only be climbed at the gentle slopes",
         "lair": "a cave mouth",
         "battlefield": "an old battlefield",
+        "grove": "a sacred grove around an ancient tree",
+        "wreck": "a shipwreck broken in two on the shore",
+        "gallows": "a place of execution",
+        "farm": "farm fields",
+        "spiders": "spider webs between the trees",
         "sewer": "sewer channels",
         "mine_iron": "an iron mine",
         "mine_copper": "a copper mine",
@@ -1194,7 +1199,7 @@
     "EncSetupTip": "Puts both sides in position. The map and the number of people stay the same, so the situation can be changed freely. The place where the players arrive is always marked when a situation is chosen; only the GM sees the mark, and it needs the room notes. Enemies need a choice in Who lives here. For an ambush, consider hiding enemies from players. Ordinary folk do not lie in wait or give chase; they come along the road instead.",
     "EncSetupChoice": {"none": "Free (people where they are)", "random": "Random", "ambush": "Ambush", "camp": "Surprised camp", "chase": "Chase", "meeting": "Meeting on the road"},
     "EncSite": "Special place",
-    "EncSiteTip": "The ambush bridge and the ford always bring a road and a river. A ford has no bridge, and the water slows movement. In a mountain pass, cliffs line the road and there is no water. The standing stones of a circle block sight. A tent camp always has a campfire, and tents can be entered through the open end. A caravan always brings a road, and a crossroads two. You can walk over a burial mound, but not see past it. A chasm can only be crossed by its rope bridge and a cliff only climbed at the gentle slopes, but you can see across both. A cave mouth leads to three dark chambers. The weapons and bones of a battlefield are only in the picture, but its wagons and barricades block movement. Every site follows the chosen terrain: in the desert the pass is a sandstone canyon and the pool an oasis.",
+    "EncSiteTip": "The ambush bridge and the ford always bring a road and a river. A ford has no bridge, and the water slows movement. In a mountain pass, cliffs line the road and there is no water. The standing stones of a circle block sight. A tent camp always has a campfire, and tents can be entered through the open end. A caravan always brings a road, and a crossroads two. You can walk over a burial mound, but not see past it. A chasm can only be crossed by its rope bridge and a cliff only climbed at the gentle slopes, but you can see across both. A cave mouth leads to three dark chambers. The weapons and bones of a battlefield are only in the picture, but its wagons and barricades block movement. A shipwreck has water along one edge of the map, and you can enter the hull through its broken ends. A spider wood always has trees; you can walk through the webs, but not see past them. Every site follows the chosen terrain: in the desert the pass is a sandstone canyon and the pool an oasis.",
     "EncSiteChoice": {
       "random": "Random",
       "none": "None (clearing)",
@@ -1210,7 +1215,12 @@
       "chasm": "Chasm and rope bridge",
       "cliff": "Cliff",
       "lair": "Cave mouth (lair)",
-      "battlefield": "Battlefield"
+      "battlefield": "Battlefield",
+      "grove": "Sacred grove",
+      "wreck": "Shipwreck on the shore",
+      "gallows": "Gallows",
+      "farm": "Farm fields",
+      "spiders": "Spider wood"
     },
     "EncRuins": "Ruins at most",
     "EncRuinsChoice": {
