@@ -2,7 +2,7 @@
   "id": "stonequill",
   "title": "Stonequill",
   "description": "Procedural battle maps in old-school ink style, with optional colours: dungeons, caves, towers, fortresses, castles, temples, barrows, mines, sewers, villages, inns, harbours, cities, mansions, camps, ships, encounter sites and whole area maps. Creates a complete multi-level scene with walls, doors, secret doors, windows, stairs between levels, water regions, lights and roofs, with optional inhabitants, room descriptions and player maps.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "authors": [
     {
       "name": "Rohirm",
@@ -11,7 +11,7 @@
   ],
   "url": "https://github.com/Rohirm/stonequill",
   "manifest": "https://github.com/Rohirm/stonequill/releases/latest/download/module.json",
-  "download": "https://github.com/Rohirm/stonequill/releases/download/v1.3.0/module.zip",
+  "download": "https://github.com/Rohirm/stonequill/releases/download/v1.4.0/module.zip",
   "readme": "https://github.com/Rohirm/stonequill/blob/main/README.md",
   "changelog": "https://github.com/Rohirm/stonequill/blob/main/CHANGELOG.md",
   "bugs": "https://github.com/Rohirm/stonequill/issues",

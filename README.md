@@ -35,6 +35,8 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
   - lights from torches, lanterns, candles, windows and fires, which the GM and nearby players can light and put out with a button
   - roofs that hide building interiors until a token goes inside
   - tree trunks that block movement, sight and light, while the foliage does not
+- **Events on a finished scene:** fire, smoke, flood, collapse, a wall breach or a floor that gives way. They grow stage by stage and can be undone.
+- **Loose furniture:** tables, chests, barrels, beds and shelves as separate tiles that the GM can move during play.
 - **Styles:** stipple, hatch, solid and grey ink, with no colours, simple colours or advanced colours (materials, water depth, shadows and warm light glows).
 - **Many options, each with a *Random* choice.** Examples:
   - tower, keep and wall shapes
@@ -48,6 +50,8 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
   - zoom and pan
   - a seed for the whole map and one for each floor
   - click a room to reroll only that room or pick its purpose
+  - draw your own floor plan for dungeons and caves
+  - move, turn, add and delete furniture, and edit doors
   - map codes for sharing a map with another Stonequill user
   - *Reset to defaults*
   - *Open in Stonequill* to edit and update a scene you made earlier
@@ -70,7 +74,7 @@ Then enable the module in your world under **Manage Modules**.
 3. Roll new seeds until you like the map. To change a single room, click it in the preview and choose **Reroll room**.
 4. Click **Create scene**.
 
-To change a scene later, right-click it in the Scenes tab and choose **Open in Stonequill**, then **Update scene**.
+To change a scene later, right-click it in the Scenes tab and choose **Open in Stonequill**, then **Update scene**. To start a fire, a flood or another event, right-click the scene and choose **Event…**.
 
 Map images are saved to `worlds/<world>/stonequill` by default. You can change the folder in the module settings.
 
@@ -87,7 +91,7 @@ game.modules.get("stonequill").api.generator;    // the map generator functions
 
 ## Suomeksi
 
-Stonequill tekee Foundryyn karttoja vanhan ajan mustetyylillä, halutessasi värillisinä, ja luo niistä valmiin scenen: seinät, ovet, salaovet, ikkunat, portaat kerrosten välillä, vesialueet, valot ja katot. Karttatyyppejä on 19, luolastosta, kaivoksesta ja tornista kylään, kaupunkiin, laivaan, kohtaamispaikkaan ja kokonaiseen aluekarttaan, jonka paikoista voi avata omat kartat. Paikoille saa asukkaat tokeneineen, huonekuvaukset journaliin ja pelaajille annettavan kartan. Avaa editori Scenes-välilehden Stonequill-napista. Moduulissa on suomenkielinen käännös.
+Stonequill tekee Foundryyn karttoja vanhan ajan mustetyylillä, halutessasi värillisinä, ja luo niistä valmiin scenen: seinät, ovet, salaovet, ikkunat, portaat kerrosten välillä, vesialueet, valot ja katot. Karttatyyppejä on 19, luolastosta, kaivoksesta ja tornista kylään, kaupunkiin, laivaan, kohtaamispaikkaan ja kokonaiseen aluekarttaan, jonka paikoista voi avata omat kartat. Paikoille saa asukkaat tokeneineen, huonekuvaukset journaliin ja pelaajille annettavan kartan. Valmiiseen sceneen voi kesken pelin tehdä tulipalon, tulvan, sortuman tai muun tapahtuman, ja pelinjohtaja voi siirtää kalusteita. Avaa editori Scenes-välilehden Stonequill-napista. Moduulissa on suomenkielinen käännös.
 
 ## License
 

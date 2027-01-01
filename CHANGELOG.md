@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.4.0
+
+### Events on a finished scene
+
+Right-click a scene and choose **Event…** to change a map in the middle of the game. Every event has three stages and can be undone, which puts the map back as it was. Updating the scene also ends its events.
+
+- **Fire** spreads through doors, lights its surroundings and burns roofs away. It can also be shown as already out.
+- **Smoke or gas** fills rooms and blocks the view, then clears to a thin haze.
+- **Flood** rises stage by stage, slows movement and puts out fires.
+- **Collapse** closes a passage. You are told which rooms are cut off, and tokens are never buried.
+- **Wall breach:** a crack you can see through, then a gap to walk through.
+- **Floor gives way:** first cracks, then a hole. A token that steps in falls to the floor below.
+
+### Draw your own floor plan
+
+- **Sketch** for dungeons, caves and mixed maps: paint halls, round halls, caves, corridors and water, and Stonequill turns them into a finished map. You can also start from a rolled map and edit it.
+
+### Furniture and doors
+
+- **Move furniture in the editor:** move, turn, delete and add pieces before you create the scene.
+- **Loose furniture:** tables, chests, barrels, crates, sacks, beds and shelves are now separate tiles that the GM can move during play. A candle on a table moves with it. At most 150 items per scene are loose; the rest stay in the picture. On by default for new maps.
+- **Edit doors in the editor:** change a door to an open doorway, door, locked door, iron grate or secret door, choose how it is drawn, turn it, add new doors or wall them up.
+
+### Fixes
+
+- **Secret doors inside buildings**, for example in towers, showed as gaps in the map picture, so players could see them.
+- The line under the preview showed an error on almost every map type.
+
+### When you update a scene made with an earlier version
+
+- Choose **Update scene** once for maps with secret doors inside buildings, so that the picture no longer shows them.
+- Furniture stays in the picture on scenes made earlier, unless you turn on **Loose furniture**. Moved and deleted furniture is kept when you update the same map.
+
 ## 1.3.0
 
 ### Lights
