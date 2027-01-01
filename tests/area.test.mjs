@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { g, design, build, loadApp, translator } from './helpers.mjs';
-import { riverPath, seaAt } from '../scripts/area.mjs';
+import { openSea, riverPath, seaAt } from '../scripts/area.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
 import { decodeDesign, encodeDesign } from '../scripts/mapcode.mjs';
 import { textWidth } from '../scripts/lettering.mjs';
@@ -93,4 +93,13 @@ test('the title can be left off the map, on every floor', () => {
   assert.ok(g.floorOptions(design([{ type: 'dungeon', seed: 1 }], { title: 'Oma' }), 0).title, 'old maps keep their title');
   const words = showTitle => build(area({ seed: 9 }, { title: 'Oma maa', showTitle })).m.area, shown = words(true), hidden = words(false);
   assert.deepEqual(hidden.names, shown.names, 'hiding the title changed other names'); assert.deepEqual(hidden.places.map(p => p.name), shown.places.map(p => p.name));
+});
+
+test('area: a great river runs to the open sea, not into a pond by the shore', () => {
+  let n = 0;
+  for (const [areaCoast, seeds] of [['n', [19, 25, 1, 2]], ['e', [17, 24, 1, 2]], ['w', [14, 1, 2, 3]], ['s', [1, 2, 3, 4]]]) for (const seed of seeds) {
+    const T = build(area({ seed, areaCoast, areaRiver: 'river', areaSettle: 'none' }, { size: 's' })).m.area, open = openSea(T);
+    for (const s of T.rivers) { if (!s.mouth || s[0][2] < 9) continue; n++; const p = riverPath(T, s); let hit = false; for (const [x, y] of p.slice(0, 25)) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (open[(Math.round(y / 5) + b) * T.C + Math.round(x / 5) + a]) hit = true; assert.ok(hit, `${areaCoast}/${seed}`); }
+  }
+  assert.ok(n >= 10, `only ${n} great rivers`);
 });

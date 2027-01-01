@@ -47,6 +47,13 @@ export function areaTerrain(o) {
   return T;
 }
 // Joet: vesi laskee korkeuskarttaa pitkin mereen tai kartan reunalle; leveys seuraa valuma-aluetta
+// Kartan reunaan yhteydessä oleva meri (1); muut merialueet ovat lampareita
+export function openSea({ C, R, sea }) {
+  const o = new Uint8Array(C * R), q = []; const add = k => { if (sea[k] <= 0 && !o[k]) { o[k] = 1; q.push(k); } };
+  for (let i = 0; i < C; i++) { add(i); add((R - 1) * C + i); } for (let j = 0; j < R; j++) { add(j * C); add(j * C + C - 1); }
+  while (q.length) { const k = q.pop(), i = k % C; if (i) add(k - 1); if (i < C - 1) add(k + 1); if (k >= C) add(k - C); if (k < C * (R - 1)) add(k + C); }
+  return o;
+}
 function rivers(T) {
   const { C, R, e, mt, sea, nz } = T, N = C * R, par = new Int32Array(N).fill(-2), heap = [], order = [], acc = new Float32Array(N), lvl = new Float32Array(N);
   const push = (k, v) => { let i = heap.push([v, k]) - 1; while (i) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
@@ -55,7 +62,10 @@ function rivers(T) {
   while (heap.length) { const [v, k] = pop(); order.push(k); const i = k % C, j = (k / C) | 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = i + a, y = j + b, q = y * C + x; if ((!a && !b) || x < 0 || y < 0 || x >= C || y >= R || par[q] !== -2) continue; par[q] = k; lvl[q] = Math.max(e[q], v + 1e-5 * (1 + nz[2](x * 0.3, y * 0.3, 1))); push(q, lvl[q]); } }
   for (let z = order.length - 1; z >= 0; z--) { const k = order[z]; if (sea[k] <= 0) continue; acc[k] += 0.5 + mt[k] * 3; if (par[k] >= 0 && sea[par[k]] > 0) acc[par[k]] += acc[k]; else if (par[k] >= 0) acc[par[k]] = Math.max(acc[par[k]], acc[k]); }
   // Valtavirta: iso joki tulee kartan reunalta ja kulkee pisintä reittiä
-  let inj = -1; if (T.o.river !== false) { const len = new Float32Array(N), c = []; for (const k of order) if (par[k] >= 0 && sea[k] > 0) len[k] = len[par[k]] + 1; for (let k = 0; k < N; k++) { const i = k % C, j = (k / C) | 0, d = Math.min(i, j, C - 1 - i, R - 1 - j); if (d === 3 && mt[k] < 0.15 && sea[k] > 60) c.push(k); } c.sort((a, b) => len[b] - len[a]); if (c.length && len[c[0]] > 90) inj = c[Math.floor(T.r.f() * Math.max(1, c.length * 0.04))]; for (let k = inj; k >= 0 && sea[k] > 0; k = par[k]) acc[k] += 620 * (N / 66000) * 230; }
+  let inj = -1; if (T.o.river !== false) { const len = new Float32Array(N), c = []; for (const k of order) if (par[k] >= 0 && sea[k] > 0) len[k] = len[par[k]] + 1; for (let k = 0; k < N; k++) { const i = k % C, j = (k / C) | 0, d = Math.min(i, j, C - 1 - i, R - 1 - j); if (d === 3 && mt[k] < 0.15 && sea[k] > 60) c.push(k); } c.sort((a, b) => len[b] - len[a]); if (c.length && len[c[0]] > 90) inj = c[Math.floor(T.r.f() * Math.max(1, c.length * 0.04))];
+    // Suuri joki ei saa päättyä rannan lampareeseen: silloin valitaan pisin reitti, joka vie avomereen tai kartan reunalle
+    if (inj >= 0) { const open = openSea(T), ok = k => { while (par[k] >= 0 && sea[k] > 0) k = par[k]; return sea[k] > 0 || open[k] === 1; }; if (!ok(inj)) inj = c.find(k => len[k] > 40 && ok(k)) ?? inj; }
+    for (let k = inj; k >= 0 && sea[k] > 0; k = par[k]) acc[k] += 620 * (N / 66000) * 230; }
   const min = 620 * (N / 66000), on = k => acc[k] > min, kids = new Map(); for (const k of order) if (sea[k] > 0 && on(k) && par[k] >= 0) { if (!kids.has(par[k])) kids.set(par[k], []); kids.get(par[k]).push(k); }
   const wOf = a => clamp(0.9 + Math.sqrt((a - min) / min) * 0.95, 0.9, 24), disp = (x, y) => [x + (nz[0](x / 38, y / 38, 2) - 0.5) * 40, y + (nz[1](x / 38, y / 38, 2) - 0.5) * 40];
   T.rivers = []; const todo = order.filter(k => (par[k] === -1) && (sea[k] <= 0 ? kids.has(k) : on(k)));
@@ -136,11 +146,13 @@ export function seaAt(T, a, b) { const u = clamp(a / G, 0, T.C - 1.001), v = cla
 // Joen piirrettävä reitti: suu katkaistaan rantaan tai jatketaan mereen asti ja levitetään hieman
 export function riverPath(T, s) {
   if (!s.mouth) return s;
-  let cut = 0, l = 0; for (let i = 1; i < s.length - 4; i++) { l += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); if (l > 80) break; if (seaAt(T, s[i][0], s[i][1]) < 0) cut = i; }
+  // Suurelle joelle kelpaa vain avomeri, ei rannan lampare
+  const big = s[0][2] >= 9, open = big ? T.open ??= openSea(T) : null, isOpen = (u, v) => !big || [-1, 0, 1].some(b => [-1, 0, 1].some(a => { const i = Math.round(u / G) + a, j = Math.round(v / G) + b; return i >= 0 && j >= 0 && i < T.C && j < T.R && open[j * T.C + i]; })), wet = (u, v) => seaAt(T, u, v) < 0 && isOpen(u, v);
+  let cut = 0, l = 0; for (let i = 1; i < s.length - 4; i++) { l += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); if (l > 80) break; if (wet(s[i][0], s[i][1])) cut = i; }
   const p = s.slice(cut), w = p[0][2], out = []; let [x, y] = p[0], dx = x - p[3][0], dy = y - p[3][1], deep = 0; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
   // Maalla suunnataan lähimpään mereen
-  let aim = null, near = 1e9; if (seaAt(T, x, y) > 0) for (let j = -24; j <= 24; j++) for (let i = -24; i <= 24; i++) { const u = Math.round(x / G) + i, v = Math.round(y / G) + j, d = Math.hypot(u * G - x, v * G - y); if (u >= 0 && v >= 0 && u < T.C && v < T.R && d < near && T.sea[v * T.C + u] < -2) { near = d; aim = [u * G, v * G]; } }
-  for (let i = 0; i < 60 && deep < 16 + w; i++) { if (aim && !deep) { const a = aim[0] - x, b = aim[1] - y, l = Math.hypot(a, b) || 1, t = Math.min(1, 0.25 + i * 0.06); dx = mix(dx, a / l, t); dy = mix(dy, b / l, t); } let gx = seaAt(T, x - 4, y) - seaAt(T, x + 4, y), gy = seaAt(T, x, y - 4) - seaAt(T, x, y + 4); const g = Math.hypot(gx, gy) || 1; if (!aim || deep) { dx = mix(dx, gx / g, 0.22); dy = mix(dy, gy / g, 0.22); } const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m; if (deep && seaAt(T, x + dx * (w * 0.8 + 3), y + dy * (w * 0.8 + 3)) > 0) break; x += dx * 3; y += dy * 3; if (x < -20 || y < -20 || x > T.W + 20 || y > T.H + 20) break; out.push([x, y, w]); if (seaAt(T, x, y) < 0) deep += 3; }
+  let aim = null, near = 1e9; if (!wet(x, y)) for (let j = -24; j <= 24; j++) for (let i = -24; i <= 24; i++) { const u = Math.round(x / G) + i, v = Math.round(y / G) + j, d = Math.hypot(u * G - x, v * G - y); if (u >= 0 && v >= 0 && u < T.C && v < T.R && d < near && T.sea[v * T.C + u] < -2 && (!big || open[v * T.C + u])) { near = d; aim = [u * G, v * G]; } }
+  for (let i = 0; i < 60 && deep < 16 + w; i++) { if (aim && !deep) { const a = aim[0] - x, b = aim[1] - y, l = Math.hypot(a, b) || 1, t = Math.min(1, 0.25 + i * 0.06); dx = mix(dx, a / l, t); dy = mix(dy, b / l, t); } let gx = seaAt(T, x - 4, y) - seaAt(T, x + 4, y), gy = seaAt(T, x, y - 4) - seaAt(T, x, y + 4); const g = Math.hypot(gx, gy) || 1; if (!aim || deep) { dx = mix(dx, gx / g, 0.22); dy = mix(dy, gy / g, 0.22); } const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m; if (deep && seaAt(T, x + dx * (w * 0.8 + 3), y + dy * (w * 0.8 + 3)) > 0) break; x += dx * 3; y += dy * 3; if (x < -20 || y < -20 || x > T.W + 20 || y > T.H + 20) break; out.push([x, y, w]); if (wet(x, y)) deep += 3; }
   const q = [...out.reverse(), ...p].map(z => z.slice()), L = 14 + w * 2.2; let from = q.findIndex(z => seaAt(T, z[0], z[1]) > 0), d = 0; if (from < 0) from = 0;
   for (let i = 0; i < q.length && d < L; i++) { if (i > from) d += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]); q[i][2] *= 1 + 0.55 * (1 - Math.min(1, d / L)) ** 2; }
   const a = q[Math.max(0, from - 2)], b = q[Math.min(q.length - 1, from + 3)], g = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;

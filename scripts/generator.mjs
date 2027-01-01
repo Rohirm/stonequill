@@ -7,7 +7,7 @@ import { areaTerrain, drawArea, drawAreaGrid, AREA_K } from './area.mjs';
 const TAU = Math.PI * 2;
 // Kasvata yhdellä, kun sama siemen ja samat asetukset alkavat tuottaa eri kartan (tests/update-snapshots.mjs muistuttaa).
 // Karttakoodi (mapcode.mjs) varoittaa, jos koodi on tehty eri versiolla.
-const MAP_GENERATION = 2;
+const MAP_GENERATION = 3;
 const DX4 = [1, 0, -1, 0], DY4 = [0, 1, 0, -1];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
