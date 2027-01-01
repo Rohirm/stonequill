@@ -92,7 +92,8 @@
       "barrow": "Hautakumpu",
       "sewer": "Viemäristö",
       "encounter": "Kohtaaminen (taistelupaikka ulkona)",
-      "mine": "Kaivos"
+      "mine": "Kaivos",
+      "inn": "Majatalo tien varrella (piha, talli, kerrokset)"
     },
     "Style": {
       "stipple": "Pisteitys ja lohkareet",
@@ -266,7 +267,8 @@
       "hoisthall": "Nostokuilun halli",
       "toolroom": "Työkaluhuone",
       "stash": "Kaivosmiesten kätkö",
-      "minestair": "Porraskuilu"
+      "minestair": "Porraskuilu",
+      "brewhouse": "Panimo"
     },
     "DoorStyle": "Ovityyli",
     "DoorStyleChoice": {
@@ -562,7 +564,9 @@
         "mine_silver": "hopeakaivos",
         "mine_gold": "kultakaivos",
         "mine_gems": "jalokivikaivos",
-        "mine_coal": "hiilikaivos"
+        "mine_coal": "hiilikaivos",
+        "courtyard": "muurattu piha",
+        "paddock": "hevoshaka"
       },
       "Light": {
         "hearth": "tulisija|{n} tulisijaa",
@@ -646,7 +650,8 @@
         "siege": "Savu leijuu muurien yllä, ja ulkoa kuuluu vasaroiden kalke.|Kaikki odottavat seuraavaa hyökkäystä.",
         "barrow": "Ruoho kumpujen päällä huojuu, vaikka ei tuule.|Pystykivet vartioivat suuaukkoa kuin ne odottaisivat jotakuta.",
         "sewer": "Vesi valuu pimeässä, ja haju tulee vastaan ennen kuin mitään näkyy.|Holvien alla kaikuu, ja jossain edempänä jokin molskahtaa veteen.",
-        "mine": "Tukipuut narahtavat, ja kiskot katoavat pimeään.|Jokainen seinä on hakattu käsin, ja hakun jäljet näkyvät yhä."
+        "mine": "Tukipuut narahtavat, ja kiskot katoavat pimeään.|Jokainen seinä on hakattu käsin, ja hakun jäljet näkyvät yhä.",
+        "inn": "Ikkunoista lankeaa valoa tielle, ja tallista kuuluu hevosten hirnuntaa.|Viitta narisee tuulessa, ja pihan muta on täynnä vaununpyörien jälkiä."
       },
       "Mood": {
         "hall": "Askeleet kaikuvat korkeassa salissa, ja katto katoaa varjoihin.|Sali on rakennettu tekemään vaikutus: jokainen ääni palaa seinistä hetken myöhässä.|Vuosien askeleet ovat hioneet lattiaan sileän uran salin poikki.",
@@ -721,7 +726,8 @@
         "hoisthall": "Köysi riippuu kuilussa liikkumatta, ja alhaalta nousee kylmää ilmaa.|Vintturi narisee, vaikka kukaan ei ole koskenut siihen.",
         "toolroom": "Hakut ja lapiot ovat rivissä, mutta yksi paikka on tyhjä.|Ilmassa haisee rasva ja märkä köysi.",
         "stash": "Kasa on pieni, mutta se on kerätty salassa pala kerrallaan.|Seinään on raaputettu nimikirjaimia ja osuuksia.",
-        "minestair": "Askelmat on hakattu suoraan kallioon, ja keskeltä ne ovat kuluneet.|Kaiteena on köysi, jonka solmut ovat käsien kiillottamat."
+        "minestair": "Askelmat on hakattu suoraan kallioon, ja keskeltä ne ovat kuluneet.|Kaiteena on köysi, jonka solmut ovat käsien kiillottamat.",
+        "brewhouse": "Ilma on kosteaa ja tuoksuu maltaalta.|Yksi tynnyreistä sihisee hiljaa."
       },
       "Folk": {
         "Name": {
@@ -1094,6 +1100,14 @@
       "gold": "Kulta",
       "gems": "Jalokivet",
       "coal": "Hiili"
+    },
+    "InnShape": "Majatalon piha",
+    "InnShapeTip": "Avoin piha: talo, talli ja paja tai vaja valtatien varrella. Muurattu piha: muuri ja portti koko pihan ympärillä. Tienristeys: kaksi tietä ja viitta talon vieressä. Tiheys lisää ulkorakennuksia. Yläkerrassa on vierashuoneet ja alla kellari kuten kapakassa.",
+    "InnShapeChoice": {
+      "random": "Satunnainen",
+      "roadside": "Avoin piha tien varrella",
+      "court": "Muurattu piha ja portti",
+      "crossroads": "Tienristeys"
     }
   }
 }

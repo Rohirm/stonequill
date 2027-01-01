@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { g, SIZES, design, build } from './helpers.mjs';
-const TAVERN = ['village', 'harbor', 'city', 'mansion', 'castle'];
+const TAVERN = ['village', 'harbor', 'city', 'mansion', 'castle', 'inn'];
 const ground = t => TAVERN.includes(t) ? { part: 'ground' } : {};
 
 export function buildTests(types) {

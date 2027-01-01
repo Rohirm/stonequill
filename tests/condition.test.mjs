@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { g, SIZES, design, build, buildAll, stairMismatch, translator } from './helpers.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
-const BUILT = g.CONDITION_TYPES.filter(t => t !== 'encounter'), CAMP = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'mansion', 'castle'];
+const BUILT = g.CONDITION_TYPES.filter(t => t !== 'encounter'), CAMP = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'mansion', 'castle', 'inn'];
 const make = (type, seed, condition, size = 'm', f = {}) => build(design([{ type, seed, ...f }], { condition, size }));
 // Cells a token can reach, stepping from cell centre to cell centre; doors count as open.
 function reach(m, walls) {

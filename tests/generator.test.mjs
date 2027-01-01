@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { g, SIZES, FLOOR, design, build, buildAll, stairMismatch, inWall, flood } from './helpers.mjs';
 
-const TAVERN = ['village', 'harbor', 'city', 'mansion', 'castle'];
+const TAVERN = ['village', 'harbor', 'city', 'mansion', 'castle', 'inn'];
 const ground = t => TAVERN.includes(t) ? { part: 'ground' } : {};
 
 test('density 0 leaves one building', () => {
-  for (const type of ['village', 'harbor', 'city', 'mansion', 'camp']) for (let k = 0; k < 6; k++) {
+  for (const type of ['village', 'harbor', 'city', 'mansion', 'inn', 'camp']) for (let k = 0; k < 6; k++) {
     const { m } = build(design([{ type, ...ground(type), density: 0, seed: 500 + k }]));
     assert.equal((m.houses ?? m.huts).length, 1, `${type}/${k}`);
   }
@@ -19,7 +19,7 @@ test('furniture stays out of walls in towers of every shape', () => {
   }
 });
 
-for (const type of ['mansion', 'castle']) test(`${type}: attic, upper floor, ground floor and cellar fit together`, () => {
+for (const type of ['mansion', 'castle', 'inn']) test(`${type}: attic, upper floor, ground floor and cellar fit together`, () => {
   for (const size of SIZES) for (let k = 1; k <= 8; k++) {
     const d = design(['attic', 'upper', 'ground', 'cellar'].map((part, i) => ({ type, part, seed: 5 + 2 * i + k })), { size, stairSeed: 500 + k * 13 });
     const maps = buildAll(d).map(f => f.m);

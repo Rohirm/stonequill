@@ -92,7 +92,8 @@
       "barrow": "Barrow",
       "sewer": "Sewers",
       "encounter": "Encounter (outdoor battle site)",
-      "mine": "Mine"
+      "mine": "Mine",
+      "inn": "Roadside inn (yard, stable, floors)"
     },
     "Style": {
       "stipple": "Stipple and boulders",
@@ -266,7 +267,8 @@
       "hoisthall": "Hoist hall",
       "toolroom": "Tool room",
       "stash": "Miners' stash",
-      "minestair": "Stair shaft"
+      "minestair": "Stair shaft",
+      "brewhouse": "Brewhouse"
     },
     "DoorStyle": "Door style",
     "DoorStyleChoice": {
@@ -562,7 +564,9 @@
         "mine_silver": "a silver mine",
         "mine_gold": "a gold mine",
         "mine_gems": "a gem mine",
-        "mine_coal": "a coal mine"
+        "mine_coal": "a coal mine",
+        "courtyard": "a walled yard",
+        "paddock": "a horse paddock"
       },
       "Light": {
         "hearth": "a hearth|{n} hearths",
@@ -646,7 +650,8 @@
         "siege": "Smoke hangs over the walls, and hammering carries in from outside.|Everyone is waiting for the next assault.",
         "barrow": "The grass on the mounds sways, though there is no wind.|Standing stones guard the entrance as if they were waiting for someone.",
         "sewer": "Water runs in the dark, and the smell arrives before anything can be seen.|The vaults echo, and somewhere ahead something splashes into the water.",
-        "mine": "The props creak, and the rails run on into the dark.|Every wall was cut by hand, and the pick marks still show."
+        "mine": "The props creak, and the rails run on into the dark.|Every wall was cut by hand, and the pick marks still show.",
+        "inn": "Light falls from the windows onto the road, and horses whinny in the stable.|The signpost creaks in the wind, and the mud of the yard is full of wheel tracks."
       },
       "Mood": {
         "hall": "Footsteps echo in the high hall, and the ceiling is lost in shadow.|The hall was built to impress: every sound comes back from the walls a moment late.|Years of footsteps have worn a smooth path across the floor.",
@@ -721,7 +726,8 @@
         "hoisthall": "The rope hangs still in the shaft, and cold air rises from below.|The windlass creaks, though no one has touched it.",
         "toolroom": "Picks and shovels hang in a row, but one place is empty.|The air smells of grease and wet rope.",
         "stash": "The heap is small, but it was gathered in secret, piece by piece.|Initials and shares are scratched into the wall.",
-        "minestair": "The steps are cut straight into the rock and worn hollow in the middle.|A rope serves as a rail, its knots polished by hands."
+        "minestair": "The steps are cut straight into the rock and worn hollow in the middle.|A rope serves as a rail, its knots polished by hands.",
+        "brewhouse": "The air is damp and smells of malt.|One of the barrels hisses quietly."
       },
       "Folk": {
         "Name": {
@@ -1094,6 +1100,14 @@
       "gold": "Gold",
       "gems": "Gems",
       "coal": "Coal"
+    },
+    "InnShape": "Inn yard",
+    "InnShapeTip": "Open yard: the inn, a stable and a smithy or shed beside the highway. Walled yard: a wall with a gate around the whole yard. Crossroads: two roads and a signpost beside the inn. Density adds outbuildings. Guest rooms are upstairs and a cellar lies below, as in a tavern.",
+    "InnShapeChoice": {
+      "random": "Random",
+      "roadside": "Open yard by the road",
+      "court": "Walled yard with a gate",
+      "crossroads": "Crossroads"
     }
   }
 }

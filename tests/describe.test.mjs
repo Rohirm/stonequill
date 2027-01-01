@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { g, TYPES, SIZES, design, buildAll, build, translator } from './helpers.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from '../scripts/describe.mjs';
 
-const TAVERN = ['village', 'harbor', 'city', 'mansion', 'castle'];
+const TAVERN = ['village', 'harbor', 'city', 'mansion', 'castle', 'inn'];
 const describe = (d, i, lang = 'fi') => { const { m, opt } = build(d, i); return { m, ...describeFloor(m, opt, d, i, translator(lang), j => `Floor ${j}`) }; };
 
 for (const lang of ['fi', 'en']) test(`every room gets a complete text (${lang})`, () => {

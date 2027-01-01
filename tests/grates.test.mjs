@@ -22,5 +22,5 @@ test('only a few ordinary dungeon doors are grates', () => {
   assert.ok(grate / all > 0.04 && grate / all < 0.18, `${grate}/${all}`);
 });
 test('homes, taverns and ships keep their wooden doors', () => {
-  for (const type of ['village', 'harbor', 'city', 'mansion', 'ship']) for (let seed = 1; seed <= 4; seed++) { const { m, opt } = build(design([{ type, seed }])); assert.equal(walls(m, opt), 0, `${type}/${seed}`); }
+  for (const type of ['village', 'harbor', 'city', 'mansion', 'inn', 'ship']) for (let seed = 1; seed <= 4; seed++) { const { m, opt } = build(design([{ type, seed }])); assert.equal(walls(m, opt), 0, `${type}/${seed}`); }
 });

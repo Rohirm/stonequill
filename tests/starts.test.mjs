@@ -20,7 +20,7 @@ for (const type of TYPES) test(`${type}: the players arrive on the main floor on
       if (!main) return;
       const p = (m.orientOf?.m ?? m).start.party; standable(m, p.x, p.y, at);
       // Buildings are entered from outside
-      if (['tower', 'fortress', 'camp', 'village', 'castle', 'mansion', 'city', 'harbor', 'barrow', 'encounter'].includes(type)) { const L = m.orientOf?.m ?? m; assert.equal(L.grid[Math.floor(p.y) * L.cols + Math.floor(p.x)], 3, `${at}: inside`); }
+      if (['tower', 'fortress', 'camp', 'village', 'inn', 'castle', 'mansion', 'city', 'harbor', 'barrow', 'encounter'].includes(type)) { const L = m.orientOf?.m ?? m; assert.equal(L.grid[Math.floor(p.y) * L.cols + Math.floor(p.x)], 3, `${at}: inside`); }
       if (type === 'fortress') assert.ok(Math.hypot(p.x - m.cols / 2, p.y - m.rows / 2) > Math.hypot(m.road.x - m.cols / 2, m.road.y - m.rows / 2), `${at}: inside the walls`);
       assert.ok(m.start.party.x > 0 && m.start.party.x < m.cols && m.start.party.y > 0 && m.start.party.y < m.rows, at);
       for (const lang of ['fi', 'en']) { const r = describeFloor(m, opt, d, i, translator(lang), () => 'F'); assert.match(r.overview, /Pelaajat saapuvat|The players arrive/, at); assert.doesNotMatch(r.overview + r.marks.map(q => q.text).join(), /STONEQUILL|Desc\.|undefined|NaN|[{}|]/, at); }

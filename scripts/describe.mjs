@@ -202,6 +202,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     if (C0.moat) env.push(D('Env.moat')); else if (C0.stream) env.push(D(C0.stream.lake ? 'Env.pond' : 'Env.river'));
     if (C0.sewer) env.push(D('Env.sewer')); if (C0.mine) env.push(D(`Env.mine_${C0.mine.ore}`)); if (C0.river) env.push(D('Env.river')); if (C0.lake) env.push(D('Env.lake')); if (C0.seaPool) env.push(D('Env.sea'));
     if (opt.type === 'harbor' && (f.part ?? 'ground') === 'ground') env.push(D('Env.harbor'));
+    if (C0.inn === 'court') env.push(D('Env.courtyard')); if (C0.inn === 'crossroads') env.push(D('Env.crossroads')); if (C0.paddock) env.push(D('Env.paddock'));
     if (C0.trees?.length) env.push(D(C0.trees.length > 60 ? 'Env.forest' : 'Env.trees'));
     if (C0.roads?.length) env.push(D('Env.road')); if (C0.encRuins?.length > 1) env.push(D('Env.ruins')); else if (C0.encRuin) env.push(D('Env.ruin'));
     if (C0.encSite) env.unshift(D(`Env.${C0.encSite === 'oasis' && C0.land?.terrain !== 'desert' ? 'pool' : C0.encSite}`)); if (C0.bushes?.length) env.push(D('Env.bushes'));
@@ -222,7 +223,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
         rows.push(`<li><p><strong>${trapName(t, n)}</strong> (${place}). ${['sign', 'effect', 'disarm'].map(s => `${D(s)}: ${D(`Trap.${t.kind}.${s}`)}`).join(' ')}</p></li>`);
       });
     }
-    return `<p><em>${pick(who && who !== 'locals' ? `Folk.Scene.${who}` : opt.time === 'night' && ['village', 'city', 'harbor'].includes(opt.type) && opt.outside === 'ground' ? 'Scene.night' : `Scene.${scene}`)}</em></p><ul>${rows.join('')}</ul>`;
+    return `<p><em>${pick(who && who !== 'locals' ? `Folk.Scene.${who}` : opt.time === 'night' && ['village', 'city', 'harbor', 'inn'].includes(opt.type) && opt.outside === 'ground' ? 'Scene.night' : `Scene.${scene}`)}</em></p><ul>${rows.join('')}</ul>`;
   }
 }
 

@@ -72,6 +72,12 @@
         <select name="f-moat">{{#each moatList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
       </div>
       {{/if}}
+      {{#if showInnShape}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.InnShapeTip'}}">
+        <label>{{localize "STONEQUILL.InnShape"}}</label>
+        <select name="f-innShape">{{#each innShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
       {{#if showStream}}
       <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.StreamTip'}}">
         <label>{{localize "STONEQUILL.Stream"}}</label>
