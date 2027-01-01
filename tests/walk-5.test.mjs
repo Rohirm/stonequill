@@ -8,5 +8,8 @@ stackTests([
   ['temple over dungeon', [{ type: 'temple' }, { type: 'dungeon' }]],
   ['camp over cave', [{ type: 'camp' }, { type: 'cave' }]],
   ['castle over dungeon', [{ type: 'castle' }, { type: 'dungeon' }]],
+  ['city over cellar over sewer', [{ type: 'city' }, { type: 'city', part: 'cellar' }, { type: 'sewer' }]],
+  ['city over sewer', [{ type: 'city' }, { type: 'sewer' }]],
+  ...['grid', 'main', 'cistern'].map(sewerShape => [`${sewerShape} sewer over dungeon`, [{ type: 'sewer', sewerShape }, { type: 'dungeon' }], { stairsPerLink: 3 }]),
   ['barrow over barrow', [{ type: 'barrow' }, { type: 'barrow' }]],
 ]);

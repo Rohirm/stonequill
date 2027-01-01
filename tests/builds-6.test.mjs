@@ -1,2 +1,2 @@
 import { buildTests } from './builds.mjs';
-buildTests(['mansion', 'barrow', 'encounter']);
+buildTests(['mansion', 'barrow', 'sewer', 'encounter']);

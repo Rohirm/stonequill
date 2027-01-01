@@ -3,7 +3,7 @@
 // vain tavalliset arvot (teksti, luku, kyllä/ei) ja rajaa koon; mitään koodista ei ajeta.
 import { SIZES, SCALES, MAX_FLOORS, MAP_GENERATION } from './generator.mjs';
 
-const TYPES = ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'encounter'];
+const TYPES = ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'sewer', 'encounter'];
 // Oman koneen ja näkymän asetukset eivät kuulu koodiin
 const LOCAL = ['current', 'showWalls', 'exportP'];
 const MAX_CODE = 20000, MAX_JSON = 100000;

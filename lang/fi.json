@@ -90,6 +90,7 @@
       "ship": "Laiva",
       "temple": "Temppeli (krypta alla)",
       "barrow": "Hautakumpu",
+      "sewer": "Viemäristö",
       "encounter": "Kohtaaminen (taistelupaikka ulkona)"
     },
     "Style": {
@@ -249,7 +250,14 @@
       "kingtomb": "Kuninkaan hauta",
       "treasury": "Aarrekammio",
       "antechamber": "Esikammio",
-      "tombhall": "Hautasali"
+      "tombhall": "Hautasali",
+      "basin": "Kokooma-allas",
+      "cistern": "Pylväikköallas",
+      "maintenance": "Huoltohuone",
+      "sluice": "Sulkuhuone",
+      "collapse": "Sortunut huone",
+      "smugglers": "Salakuljettajien piilo",
+      "shaft": "Nousukuilu"
     },
     "DoorStyle": "Ovityyli",
     "DoorStyleChoice": {
@@ -418,6 +426,14 @@
       "royal": "Kuninkaan kumpu",
       "field": "Kumpukenttä"
     },
+    "SewerShape": "Viemäristön muoto",
+    "SewerShapeTip": "Risteävät kanavat: kanavaverkko ja huoneita sen väleissä. Pääviemäri: yksi leveä kanava ja kapeita sivuhaaroja. Pylväikköallas: suuri vesisali, josta lähtee kanavia. Kanavien reunoilla on kapeat kävelyreunukset, ja siltoja pitkin pääsee joka paikkaan kuivin jaloin. Vedessä liikkuminen on hitaampaa. Huoneiden määrä seuraa tiheyttä. Viemäristössä on aina pimeää.",
+    "SewerShapeChoice": {
+      "random": "Satunnainen",
+      "grid": "Risteävät kanavat",
+      "main": "Pääviemäri ja sivuhaarat",
+      "cistern": "Pylväikköallas"
+    },
     "TempleShape": "Temppelin pohja",
     "TempleShapeTip": "Temppelisalin pohja. Ristikirkossa poikkilaiva kuorin edessä ja sakaristot poikkilaivan päissä. Krypta on aina suorakaide. Koskee kaikkia temppelin kerroksia.",
     "TempleShapeChoice": {
@@ -495,7 +511,9 @@
         "open": "oviaukko",
         "secret": "salaovi",
         "gate": "portti",
-        "broken": "sortunut oviaukko"
+        "broken": "sortunut oviaukko",
+        "grate": "rautaristikko",
+        "portcullis": "portti ja laskuristikko"
       },
       "Env": {
         "moat": "vallihauta",
@@ -528,7 +546,8 @@
         "caravan": "pysähtynyt karavaani",
         "barrows": "hautakumpuja",
         "oasis": "keidas ja muinainen kivikehä",
-        "pool": "lampi ja muinainen kivikehä"
+        "pool": "lampi ja muinainen kivikehä",
+        "sewer": "viemärikanavia"
       },
       "Light": {
         "hearth": "tulisija|{n} tulisijaa",
@@ -607,7 +626,8 @@
         "encounter": "Linnut vaikenevat, ja hetken ajan on aivan hiljaista.|Paikka on sopiva levähdykselle, ja yhtä sopiva väijytykselle.",
         "night": "Ikkunat ovat pimeinä, ja omat askeleet kuulostavat liian äänekkäiltä.|Jossain haukkuu koira, ja sitten on taas hiljaista.",
         "siege": "Savu leijuu muurien yllä, ja ulkoa kuuluu vasaroiden kalke.|Kaikki odottavat seuraavaa hyökkäystä.",
-        "barrow": "Ruoho kumpujen päällä huojuu, vaikka ei tuule.|Pystykivet vartioivat suuaukkoa kuin ne odottaisivat jotakuta."
+        "barrow": "Ruoho kumpujen päällä huojuu, vaikka ei tuule.|Pystykivet vartioivat suuaukkoa kuin ne odottaisivat jotakuta.",
+        "sewer": "Vesi valuu pimeässä, ja haju tulee vastaan ennen kuin mitään näkyy.|Holvien alla kaikuu, ja jossain edempänä jokin molskahtaa veteen."
       },
       "Mood": {
         "hall": "Askeleet kaikuvat korkeassa salissa, ja katto katoaa varjoihin.|Sali on rakennettu tekemään vaikutus: jokainen ääni palaa seinistä hetken myöhässä.|Vuosien askeleet ovat hioneet lattiaan sileän uran salin poikki.",
@@ -668,7 +688,14 @@
         "kingtomb": "Suuri kiviarkku hallitsee huonetta, ja sen kannessa makaa kiveen hakattu hahmo.|Askelten kaiku palaa hitaammin kuin sen pitäisi.",
         "treasury": "Kultaa ei näy heti, mutta pölyssä kiiltää jotakin.|Hautalahjat on ladottu huolella, kuin matkaa varten.",
         "antechamber": "Seinien piirrokset kertovat hautajaissaatosta.|Kynnyksen kiveen on hakattu varoitus, jonka loppu on kulunut pois.",
-        "tombhall": "Pylväiden välissä lepää kokonainen suku.|Jokaisen haudan kannessa on eri merkki."
+        "tombhall": "Pylväiden välissä lepää kokonainen suku.|Jokaisen haudan kannessa on eri merkki.",
+        "basin": "Vedet kohtaavat täällä ja pyörivät hetken ennen kuin jatkavat matkaa.|Altaan pinnalla kelluu jotakin, mitä kukaan ei halua katsoa tarkemmin.",
+        "cistern": "Pylväät nousevat mustasta vedestä, ja jokainen pisara kaikuu pitkään.|Holvit on rakennettu kauniimmiksi kuin viemäriin olisi tarvinnut.",
+        "maintenance": "Seinällä riippuu ruostuneita koukkuja ja pitkiä varsia.|Joku on joskus pitänyt tätä paikkaa kunnossa, mutta siitä on aikaa.",
+        "sluice": "Iso ratas on juuttunut ruosteeseen, mutta ketjut ovat yhä paikoillaan.|Seinän takaa kuuluu veden painava kohina.",
+        "collapse": "Katto on antanut periksi, ja kivien välistä tihkuu vettä.|Irtokivi vierähtää, vaikka kukaan ei ole koskenut siihen.",
+        "smugglers": "Täällä on kuivempaa kuin muualla, ja tavarat on pinottu huolella.|Lattialla on tuoreita jälkiä, ja ilmassa haisee lampunöljy.",
+        "shaft": "Ylhäältä tulee raikkaampaa ilmaa ja vaimeaa kadun melua.|Kuluneet askelmat ovat liukkaat kosteudesta."
       },
       "Folk": {
         "Name": {

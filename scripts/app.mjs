@@ -33,7 +33,7 @@ const DEFAULT_DESIGN = () => ({
   floors: [newFloor(1)], current: 0,
 });
 
-const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['encounter']].map(([v, dis]) => [v, `Type.${v}`, dis]);
+const TYPES = [['dungeon'], ['cave'], ['mixed'], ['tower'], ['fortress'], ['village'], ['camp'], ['harbor'], ['temple'], ['city'], ['mansion'], ['castle'], ['ship'], ['barrow'], ['sewer'], ['encounter']].map(([v, dis]) => [v, `Type.${v}`, dis]);
 const keyed = (prefix, vals) => vals.map(v => [v, `${prefix}.${String(v).replace('.', '_')}`]);   // piste on käännösavaimissa erotin
 const STYLES = keyed('Style', ['stipple', 'hatch', 'solid', 'grey']);
 const SIZE_LABELS = keyed('SizeChoice', ['s', 'm', 'l']);
@@ -84,6 +84,7 @@ const LAYOUTS = keyed('LayoutChoice', ['random', 'rooms', 'corridor', 'hall', 'm
 const VARIANTS = keyed('VariantChoice', ['random', 'classic', 'greathall', 'halls', 'cells', 'maze', 'dwarf']);
 const ENTRIES = keyed('EntryChoice', ['none', 'stairs', 'gate', 'edge']);
 const ENTRY_TYPES = { dungeon: ['none', 'stairs', 'gate'], cave: ['none', 'edge'], mixed: ['none', 'edge'] };
+const SEWER_SHAPE_LIST = keyed('SewerShapeChoice', ['random', 'grid', 'main', 'cistern']);
 const MIX_STAIRS = keyed('MixStairsChoice', ['built', 'any']);
 const CAVE_SHAPES = keyed('CaveShapeChoice', ['random', 'chambers', 'cavern', 'tunnels']);
 const SHIP_LAYOUTS = keyed('LayoutChoice', ['random', 'rooms', 'corridor', 'hall', 'mixed', 'cabins']);
@@ -137,7 +138,7 @@ function floorTemplate(d, where) {
   const e = d.floors[edgeIndex(d, where)], mf = d.floors[mainIndex(d)], base = { density: e.density ?? 5, loops: e.loops ?? 1 };
   if (TAVERN_TYPES.includes(mf.type) && TAVERN_TYPES.includes(e.type)) {
     if (where === 'up') { const p = ['upper', 'attic'].find(q => !d.floors.some(f => partOf(f) === q)); return p ? { type: mf.type, part: p, density: e.density, loops: 1 } : null; }
-    return d.floors.some(f => partOf(f) === 'cellar') ? { ...base, type: 'dungeon' } : { type: mf.type, part: 'cellar', density: e.density, loops: 1 };
+    return d.floors.some(f => partOf(f) === 'cellar') ? { ...base, type: mf.type === 'city' ? 'sewer' : 'dungeon' } : { type: mf.type, part: 'cellar', density: e.density, loops: 1 };
   }
   if (e.type === 'ship') {
     if (where === 'up') return d.floors.some((f, i) => f.type === 'ship' && deckOf(d, i) === 'castle') ? null : { ...base, type: 'ship', deck: 'castle' };
@@ -145,6 +146,7 @@ function floorTemplate(d, where) {
   }
   if (where === 'up') {
     if (e.type === 'fortress' || e.type === 'tower') return { ...base, type: 'tower', layout: e.layout };
+    if (e.type === 'sewer') return { ...base, type: 'dungeon' };
     return ['dungeon', 'cave', 'mixed'].includes(e.type) ? { ...base, type: e.type, layout: e.layout } : null;
   }
   if (['temple', 'tower', 'barrow'].includes(e.type) || ['dungeon', 'cave', 'mixed'].includes(e.type)) return { ...base, type: e.type, layout: e.layout };
@@ -158,7 +160,7 @@ function defaultStack(type) {
   const f = newFloor(1, tavern ? { type, part: 'ground' } : { type });
   f.density = 5; f.loops = 1; f.layout = 'random'; delete f.deck;
   Object.assign(f, { variant: 'random', caveShape: 'random', water: 'random', towerShape: 'random', fortShape: 'random', wallTowers: 'random', keepShape: 'random',
-    templeShape: 'random', templeSite: 'random', barrowShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', alehouse: 'random', harborSide: 'random' });
+    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', alehouse: 'random', harborSide: 'random' });
   const d = { floors: [f], current: 0, direction: 'down', main: 0 };
   if (type === 'ship') {
     f.deck = 'deck'; f.layout = 'random';
@@ -256,7 +258,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
       shipStairsChoices: choices(SHIP_STAIRS, d.shipStairs ?? 'ends'), showPerLink: !isShipDesign(d) || d.shipStairs === 'random',
       layoutLabel: t(f.type === 'fortress' ? 'LayoutKeep' : f.type === 'ship' ? 'LayoutBelow' : 'Layout'),
-      layouts: choices(f.type === 'ship' ? SHIP_LAYOUTS : LAYOUTS, f.layout ?? 'random'), isTowerType: f.type === 'tower' && !d.floors.some(x => x.type === 'fortress'), towerShapes: choices(TOWER_SHAPES, d.floors.find(x => x.type === 'tower')?.towerShape ?? 'random'), isBarrow: f.type === 'barrow', barrowShapes: choices(BARROW_SHAPE_LIST.filter(([v]) => v !== 'field' || levelOf(d, d.current) >= 0), f.barrowShape ?? 'random'), isTemple: f.type === 'temple', templeShapes: choices(TEMPLE_SHAPES, d.floors.find(x => x.type === 'temple')?.templeShape ?? 'rect'), templeSites: choices(TEMPLE_SITES, d.floors.find(x => x.type === 'temple')?.templeSite ?? 'ground'), isFortress: f.type === 'fortress', fortShapes: choices(FORT_SHAPES, f.fortShape ?? 'random'), wallTowerShapes: choices(WALL_TOWERS, f.wallTowers ?? 'random'), keepShapes: choices(KEEP_SHAPES, f.keepShape ?? 'random'),
+      layouts: choices(f.type === 'ship' ? SHIP_LAYOUTS : LAYOUTS, f.layout ?? 'random'), isTowerType: f.type === 'tower' && !d.floors.some(x => x.type === 'fortress'), towerShapes: choices(TOWER_SHAPES, d.floors.find(x => x.type === 'tower')?.towerShape ?? 'random'), isSewer: f.type === 'sewer', sewerShapes: choices(SEWER_SHAPE_LIST, f.sewerShape ?? 'random'), isBarrow: f.type === 'barrow', barrowShapes: choices(BARROW_SHAPE_LIST.filter(([v]) => v !== 'field' || levelOf(d, d.current) >= 0), f.barrowShape ?? 'random'), isTemple: f.type === 'temple', templeShapes: choices(TEMPLE_SHAPES, d.floors.find(x => x.type === 'temple')?.templeShape ?? 'rect'), templeSites: choices(TEMPLE_SITES, d.floors.find(x => x.type === 'temple')?.templeSite ?? 'ground'), isFortress: f.type === 'fortress', fortShapes: choices(FORT_SHAPES, f.fortShape ?? 'random'), wallTowerShapes: choices(WALL_TOWERS, f.wallTowers ?? 'random'), keepShapes: choices(KEEP_SHAPES, f.keepShape ?? 'random'),
       isDungeon: f.type === 'dungeon', showVariant: f.type === 'dungeon' || f.type === 'mixed', isCave: f.type === 'cave' || f.type === 'mixed', isMixed: f.type === 'mixed', mixLayouts: choices(MIX_LAYOUTS, f.mixLayout ?? 'split'),
       variants: choices(VARIANTS, f.variant ?? 'random'), showEntry: !!ENTRY_TYPES[f.type], entries: choices(ENTRIES.filter(([v]) => ENTRY_TYPES[f.type]?.includes(v)), floorAccess(f, d.current === mainIndex(d) && (f.type !== 'dungeon' || d.floors.length === 1 || topLevel(d) === 0))),
       showMixStairs: f.type === 'mixed' && (f.mixLayout ?? 'split') === 'split' && d.floors.length > 1, mixStairsList: choices(MIX_STAIRS, f.mixStairs ?? 'built'), caveShapes: choices(CAVE_SHAPES, f.caveShape ?? 'random'), waters: choices(WATERS, f.water ?? 'random'),
@@ -340,6 +342,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (canBattle(d, d.current)) f.battlements = bool('f-battlements', f.battlements ?? false);
     if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random');
       const fresh = prevType !== 'encounter'; f.encCover = bool('f-encCover', f.encCover ?? fresh); f.encSite = str('f-encSite', f.encSite ?? (fresh ? 'random' : 'none')); f.encRuins = str('f-encRuins', f.encRuins ?? (fresh ? 'random' : '1')); }
+    if (f.type === 'sewer') f.sewerShape = str('f-sewerShape', f.sewerShape ?? 'random');
     if (f.type === 'barrow') f.barrowShape = str('f-barrowShape', f.barrowShape ?? 'random');   // jokaisella hautakerroksella oma muoto
     if (f.type === 'temple') { const ts = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeShape) ? 'random' : str('f-templeShape', null); if (ts) for (const x of d.floors) if (x.type === 'temple') x.templeShape = ts;
       const tsite = prevType !== 'temple' && !d.floors.some(x => x !== f && x.type === 'temple' && x.templeSite) ? 'random' : str('f-templeSite', null); if (tsite) for (const x of d.floors) if (x.type === 'temple') x.templeSite = tsite; }

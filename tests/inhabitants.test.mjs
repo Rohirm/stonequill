@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { g, TYPES, SIZES, design, build, inWall, translator } from './helpers.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
 
-const shell = m => JSON.stringify([Buffer.from(m.grid).toString('base64'), m.doors, m.openings, m.stairs, m.labels.map(l => [l.x, l.y, l.text])]);
+// A cell that comes with the inhabitants gets an iron grate: the same door in the same place, so the mark is left out
+const plainDoor = ({ grate, ...d }) => d;
+const shell = m => JSON.stringify([Buffer.from(m.grid).toString('base64'), m.doors.map(plainDoor), m.openings.map(plainDoor), m.stairs, m.labels.map(l => [l.x, l.y, l.text])]);
 for (const type of g.FOLK_TYPES) test(`${type}: every group settles without touching walls, doors, stairs or numbers`, () => {
   for (const size of SIZES) for (const seed of [21, 22]) {
     const base = shell(build(design([{ type, seed }], { size })).m);

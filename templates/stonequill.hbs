@@ -170,6 +170,12 @@
         <select name="f-barrowShape">{{#each barrowShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
       </div>
       {{/if}}
+      {{#if isSewer}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.SewerShapeTip'}}">
+        <label>{{localize "STONEQUILL.SewerShape"}}</label>
+        <select name="f-sewerShape">{{#each sewerShapes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
+      {{/if}}
       {{#if isTemple}}
       <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.TempleShapeTip'}}">
         <label>{{localize "STONEQUILL.TempleShape"}}</label>

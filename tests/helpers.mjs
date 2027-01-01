@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import * as g from '../scripts/generator.mjs';
 export { g };
 
-export const TYPES = ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'encounter'];
+export const TYPES = ['dungeon', 'cave', 'mixed', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'sewer', 'encounter'];
 export const SIZES = ['s', 'm', 'l'];
 export const FLOOR = 1, CAVE = 2;   // grid values
 const ROCK = 0, MASONRY = 4;        // classify() values

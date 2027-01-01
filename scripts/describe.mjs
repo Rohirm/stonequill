@@ -48,10 +48,10 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
 
   // Kaikki kulkuaukot kahden paikan välillä: { a, b (ruudut), dx, dy, kind }
   const links = [];
-  for (const d of C0.doors) links.push({ a: [d.rx + 0.5, d.ry + 0.5], b: [d.rx + d.dx + 0.5, d.ry + d.dy + 0.5], dx: d.dx, dy: d.dy, kind: d.type, locked: d.locked });
-  for (const o of C0.openings ?? []) { const q = o.hd + 0.55; links.push({ a: [o.x - o.nx * q, o.y - o.ny * q], b: [o.x + o.nx * q, o.y + o.ny * q], dx: o.nx, dy: o.ny, kind: o.kind === 'door' && o.broken ? 'broken' : o.kind }); }
+  for (const d of C0.doors) links.push({ a: [d.rx + 0.5, d.ry + 0.5], b: [d.rx + d.dx + 0.5, d.ry + d.dy + 0.5], dx: d.dx, dy: d.dy, kind: d.grate && d.type === 'door' ? 'grate' : d.type, locked: d.locked });
+  for (const o of C0.openings ?? []) { const q = o.hd + 0.55; links.push({ a: [o.x - o.nx * q, o.y - o.ny * q], b: [o.x + o.nx * q, o.y + o.ny * q], dx: o.nx, dy: o.ny, kind: o.kind === 'door' && o.broken ? 'broken' : o.grate ? (o.kind === 'gate' ? 'portcullis' : 'grate') : o.kind }); }
   const stairName = s => { const lv = levelOf(design, index) + (s.goes === 'up' ? 1 : -1), to = s.goes ? design.floors.findIndex((_, j) => levelOf(design, j) === lv) : -1;
-    return to >= 0 ? D(s.goes === 'up' ? 'stairsUp' : 'stairsDown', { floor: esc(levelName(to)) }) : D(!s.goes ? 'stairs' : s.goes === 'down' ? 'stairsNoDown' : ['dungeon', 'cave', 'mixed'].includes(opt.type) ? 'stairsOut' : 'stairsNoUp'); };
+    return to >= 0 ? D(s.goes === 'up' ? 'stairsUp' : 'stairsDown', { floor: esc(levelName(to)) }) : D(!s.goes ? 'stairs' : s.goes === 'down' ? 'stairsNoDown' : ['dungeon', 'cave', 'mixed', 'sewer'].includes(opt.type) ? 'stairsOut' : 'stairsNoUp'); };
   const stairRooms = s => { const ids = new Set(); for (let j = Math.floor(s.y); j < s.y + s.h; j++) for (let i = Math.floor(s.x); i < s.x + s.w; i++) { const id = roomAt(i, j); if (id >= 0) ids.add(id); } return ids; };
   const furnName = t => has(`Furn.${t}`) ? `Furn.${t}` : null;
   const tally = (arr, key) => { const n = new Map(); for (const a of arr) { const k = key(a); if (k) n.set(k, (n.get(k) ?? 0) + 1); } return [...n].map(([k, c]) => count(k, c)); };
@@ -170,7 +170,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
   function overview() {
     const rows = [], f = design.floors[index];
     const part = f.part && f.part !== 'ground' ? f.part : null, under = part ? part === 'cellar' : levelOf(design, index) < 0;
-    const natural = ['dungeon', 'cave', 'mixed', 'ship'].includes(opt.type), scene = cond === 'ruin' || (cond === 'siege' && !natural && !under) ? cond : natural ? opt.type : under ? 'below' : part ? 'above' : opt.type;
+    const natural = ['dungeon', 'cave', 'mixed', 'ship', 'sewer'].includes(opt.type), scene = cond === 'ruin' || (cond === 'siege' && !natural && !under) ? cond : natural ? opt.type : under ? 'below' : part ? 'above' : opt.type;
     rows.push(row('type', (part ? tr(`${{ mansion: 'Mansion', castle: 'Castle' }[opt.type] ?? 'Tavern'}PartChoice.${part}`) : tr(`Type.${opt.type}`)) + (cond && cond !== 'intact' ? ` (${tr(`ConditionChoice.${cond}`).toLowerCase()})` : '')));
     const W = m.cols, H = m.rows; rows.push(row('area', D('rect', { w: size(W), h: size(H), unit: U })));
     if (C0.condition && opt.type !== 'encounter') {
@@ -200,7 +200,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     const env = [];
     if (C0.land) { if (C0.land.terrain !== 'green') env.push(D(`Env.${C0.land.terrain}`)); if (C0.land.terrain !== 'desert') env.push(D(`Env.${C0.land.season}`)); }
     if (C0.moat) env.push(D('Env.moat')); else if (C0.stream) env.push(D(C0.stream.lake ? 'Env.pond' : 'Env.river'));
-    if (C0.river) env.push(D('Env.river')); if (C0.lake) env.push(D('Env.lake')); if (C0.seaPool) env.push(D('Env.sea'));
+    if (C0.sewer) env.push(D('Env.sewer')); if (C0.river) env.push(D('Env.river')); if (C0.lake) env.push(D('Env.lake')); if (C0.seaPool) env.push(D('Env.sea'));
     if (opt.type === 'harbor' && (f.part ?? 'ground') === 'ground') env.push(D('Env.harbor'));
     if (C0.trees?.length) env.push(D(C0.trees.length > 60 ? 'Env.forest' : 'Env.trees'));
     if (C0.roads?.length) env.push(D('Env.road')); if (C0.encRuins?.length > 1) env.push(D('Env.ruins')); else if (C0.encRuin) env.push(D('Env.ruin'));

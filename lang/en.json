@@ -90,6 +90,7 @@
       "ship": "Ship",
       "temple": "Temple (crypt below)",
       "barrow": "Barrow",
+      "sewer": "Sewers",
       "encounter": "Encounter (outdoor battle site)"
     },
     "Style": {
@@ -249,7 +250,14 @@
       "kingtomb": "King's tomb",
       "treasury": "Treasury",
       "antechamber": "Antechamber",
-      "tombhall": "Hall of tombs"
+      "tombhall": "Hall of tombs",
+      "basin": "Collecting basin",
+      "cistern": "Pillared cistern",
+      "maintenance": "Maintenance room",
+      "sluice": "Sluice room",
+      "collapse": "Collapsed room",
+      "smugglers": "Smugglers' hideout",
+      "shaft": "Access shaft"
     },
     "DoorStyle": "Door style",
     "DoorStyleChoice": {
@@ -418,6 +426,14 @@
       "royal": "Royal barrow",
       "field": "Barrow field"
     },
+    "SewerShape": "Sewer shape",
+    "SewerShapeTip": "Crossing channels: a network of channels with rooms in between. Main sewer: one wide channel with narrow side branches. Pillared cistern: a great hall of water with channels leading away. Narrow walkways line the channels, and bridges let you reach every place with dry feet. Moving through water is slower. The number of rooms follows density. Sewers are always dark.",
+    "SewerShapeChoice": {
+      "random": "Random",
+      "grid": "Crossing channels",
+      "main": "Main sewer and side branches",
+      "cistern": "Pillared cistern"
+    },
     "TempleShape": "Temple plan",
     "TempleShapeTip": "Plan of the temple hall. A cruciform temple has a transept before the sanctuary, with vestries at the transept ends. The crypt is always rectangular. Applies to all temple floors.",
     "TempleShapeChoice": {
@@ -495,7 +511,9 @@
         "open": "open doorway",
         "secret": "secret door",
         "gate": "gate",
-        "broken": "collapsed doorway"
+        "broken": "collapsed doorway",
+        "grate": "iron grate",
+        "portcullis": "gate with a portcullis"
       },
       "Env": {
         "moat": "a moat",
@@ -528,7 +546,8 @@
         "caravan": "a halted caravan",
         "barrows": "burial mounds",
         "oasis": "an oasis with an ancient stone circle",
-        "pool": "a pool with an ancient stone circle"
+        "pool": "a pool with an ancient stone circle",
+        "sewer": "sewer channels"
       },
       "Light": {
         "hearth": "a hearth|{n} hearths",
@@ -607,7 +626,8 @@
         "encounter": "The birds fall silent, and for a moment everything is still.|It is a good place to rest, and just as good for an ambush.",
         "night": "The windows are dark, and your own footsteps sound too loud.|Somewhere a dog barks, and then it is quiet again.",
         "siege": "Smoke hangs over the walls, and hammering carries in from outside.|Everyone is waiting for the next assault.",
-        "barrow": "The grass on the mounds sways, though there is no wind.|Standing stones guard the entrance as if they were waiting for someone."
+        "barrow": "The grass on the mounds sways, though there is no wind.|Standing stones guard the entrance as if they were waiting for someone.",
+        "sewer": "Water runs in the dark, and the smell arrives before anything can be seen.|The vaults echo, and somewhere ahead something splashes into the water."
       },
       "Mood": {
         "hall": "Footsteps echo in the high hall, and the ceiling is lost in shadow.|The hall was built to impress: every sound comes back from the walls a moment late.|Years of footsteps have worn a smooth path across the floor.",
@@ -668,7 +688,14 @@
         "kingtomb": "A great stone coffin rules the room, a carved figure lying on its lid.|The echo of footsteps returns more slowly than it should.",
         "treasury": "No gold is in plain sight, but something glints in the dust.|The grave goods are stacked with care, as if for a journey.",
         "antechamber": "Drawings on the walls tell of a funeral procession.|A warning is cut into the threshold stone, its ending worn away.",
-        "tombhall": "A whole lineage rests between the pillars.|Each tomb lid bears a different mark."
+        "tombhall": "A whole lineage rests between the pillars.|Each tomb lid bears a different mark.",
+        "basin": "The waters meet here and turn for a while before moving on.|Something floats on the surface that nobody wants to look at closely.",
+        "cistern": "Pillars rise from black water, and every drop echoes for a long time.|The vaults are finer than a sewer ever needed.",
+        "maintenance": "Rusty hooks and long poles hang on the wall.|Someone once kept this place in order, but that was a while ago.",
+        "sluice": "The great wheel has rusted fast, but the chains are still in place.|The heavy rush of water sounds from behind the wall.",
+        "collapse": "The ceiling has given way, and water seeps between the stones.|A loose stone rolls, though nobody touched it.",
+        "smugglers": "It is drier here than elsewhere, and the goods are stacked with care.|There are fresh tracks on the floor and a smell of lamp oil.",
+        "shaft": "Fresher air comes from above, with the muffled noise of the street.|The worn steps are slick with damp."
       },
       "Folk": {
         "Name": {
