@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { g, design, build, loadApp, translator } from './helpers.mjs';
+import { riverPath, seaAt } from '../scripts/area.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
 import { decodeDesign, encodeDesign } from '../scripts/mapcode.mjs';
 import { textWidth } from '../scripts/lettering.mjs';
@@ -72,4 +73,24 @@ test('area: one floor only, also in map codes', async () => {
   assert.equal(A.addFloorTo(d, 'up'), false); assert.equal(A.addFloorTo(d, 'down'), false);
   const back = (await decodeDesign(await encodeDesign(d))).design; assert.equal(back.floors[0].type, 'area'); assert.equal(back.floors[0].seed, d.floors[0].seed);
   d.floors.push({ ...d.floors[0] }); await assert.rejects(decodeDesign(await encodeDesign(d)));
+});
+
+test('area: every river that ends at the coast is drawn out into the sea', () => {
+  let n = 0;
+  for (const areaCoast of ['n', 's', 'e', 'w']) for (let seed = 1; seed <= 20; seed++) {
+    const T = build(area({ seed, areaCoast })).m.area, sea = ([x, y]) => seaAt(T, x, y);
+    for (const s of T.rivers.filter(q => q.mouth)) { const p = riverPath(T, s), id = `${areaCoast}/${seed}`; n++; assert.ok(p.every(q => q.every(Number.isFinite)), id); const k = p.indexOf(p.at); assert.ok(k > 0 && sea(p[k - 1]) <= 0, `${id}: the river stops on land`); assert.deepEqual(p[p.length - 1].slice(0, 2), s[s.length - 1].slice(0, 2), id); }
+  }
+  assert.ok(n > 250, `only ${n} mouths`);
+});
+
+test('the title can be left off the map, on every floor', () => {
+  for (const showTitle of [true, false]) {
+    const d = design([{ type: 'dungeon', seed: 1 }, { type: 'dungeon', seed: 2 }], { title: 'Oma', showTitle });
+    for (const i of [0, 1]) assert.equal(!!g.floorOptions(d, i).title, showTitle);
+    assert.equal(build(area({ seed: 9 }, { title: 'Oma maa', showTitle })).m.area.texts.some(t => t.text === 'Oma maa'), showTitle);
+  }
+  assert.ok(g.floorOptions(design([{ type: 'dungeon', seed: 1 }], { title: 'Oma' }), 0).title, 'old maps keep their title');
+  const words = showTitle => build(area({ seed: 9 }, { title: 'Oma maa', showTitle })).m.area, shown = words(true), hidden = words(false);
+  assert.deepEqual(hidden.names, shown.names, 'hiding the title changed other names'); assert.deepEqual(hidden.places.map(p => p.name), shown.places.map(p => p.name));
 });

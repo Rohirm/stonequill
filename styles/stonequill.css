@@ -45,3 +45,14 @@
 
 .stonequill-place { display: flex; gap: 6px; margin: 4px 0 8px; }
 .stonequill-place button { flex: 0 1 auto; width: auto; }
+
+.sq-player { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 12px; height: 100%; min-height: 0; }
+.sq-player-opts { overflow: hidden auto; display: flex; flex-direction: column; gap: 4px; max-height: 470px; padding-right: 8px; }
+.sq-player-field { flex: 0 0 auto; margin-bottom: 4px; }
+.sq-player-field label { display: block; margin-bottom: 2px; }
+.sq-player-field input, .sq-player-field select { width: 100%; }
+.sq-player-opts .sq-check { display: flex; align-items: center; gap: 6px; }
+.sq-player-opts summary .sq-check { display: inline-flex; }
+.sq-player-opts details > .sq-check { margin-left: 26px; }
+.sq-player-view { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; background: rgba(0, 0, 0, .35); border-radius: 4px; padding: 8px; }
+.sq-player-view canvas { max-width: 100%; max-height: 454px; }

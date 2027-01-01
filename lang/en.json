@@ -1262,6 +1262,24 @@
     "ZoomOut": "Zoom out",
     "ZoomFit": "Show the whole map",
     "ZoomTip": "Show the whole map (or double-click the map). Zoom with the mouse wheel and drag to move around.",
-    "MapSeed": "Map seed"
+    "MapSeed": "Map seed",
+    "PlayerMapMake": "Make a player map",
+    "PlayerMapTip": "Makes a picture of the map to hand to the players: no numbers or secret rooms, and as old parchment if you like. The scene does not change.",
+    "PlayerMap": "Player map",
+    "PlayerName": "Journal name (players see it)",
+    "PlayerLook": "Look",
+    "PlayerParchment": "Old parchment",
+    "PlayerSame": "Same as the map",
+    "PlayerTorn": "Part of the map has burnt away",
+    "PlayerNumbers": "Numbers and letter codes",
+    "PlayerSecrets": "Secret rooms",
+    "PlayerFloors": "Floors (a page for each):",
+    "PlayerPlaces": "Places the players know:",
+    "PlayerMake": "Make the map",
+    "Cancel": "Cancel",
+    "PlayerDrawing": "Drawing the player map…",
+    "PlayerDone": "The player map “{name}” is in the journal. Players see it only when you show it to them.",
+    "ShowTitle": "Draw the title on the map",
+    "ShowTitleTip": "Off: neither the title nor the floor name is written on the map. The scene is still named after the title."
   }
 }

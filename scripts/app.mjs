@@ -3,6 +3,7 @@
 import { drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
+import { hideSecrets, hidePlaces, secretCells, parchment, KNOWN_KINDS } from './player.mjs';
 import { placeTraits, findPlace } from './places.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
 
@@ -29,7 +30,7 @@ const newFloor = (n, from = {}) => ({
 const defaultTerrain = (type, prev, now = 'green') => type === 'encounter' && now === 'green' ? { terrain: 'random' } : prev === 'encounter' && now === 'random' ? { terrain: 'green' } : {};
 const DEFAULT_DESIGN = () => ({
   style: 'stipple', size: 'm', scale: '5ft', title: '', colors: 'advanced', letters: true,
-  numbers: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true, tokens: true,
+  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true, tokens: true,
   direction: 'down', floorHeight: 10, stairsPerLink: 1, stairSeed: randomSeed(), shipStairs: 'ends', tavernShape: 'random',
   floors: [newFloor(1)], current: 0,
 });
@@ -188,7 +189,7 @@ function defaultStack(type) {
 }
 
 // Aluekartan paikan oma kartta: tyylin asetukset nykyisestä suunnitelmasta, sisältö paikasta
-const PLACE_PREFS = ['style', 'doorStyle', 'colors', 'scale', 'letters', 'numbers', 'frame', 'grid', 'showWalls', 'exportP', 'lights', 'lightsOn', 'tokens', 'roofs', 'treeWalls', 'notes', 'descriptions', 'furniture', 'floorTex', 'starts', 'traps', 'locks', 'treasure', 'time', 'season', 'floorHeight'];
+const PLACE_PREFS = ['style', 'doorStyle', 'colors', 'scale', 'letters', 'numbers', 'showTitle', 'frame', 'grid', 'showWalls', 'exportP', 'lights', 'lightsOn', 'tokens', 'roofs', 'treeWalls', 'notes', 'descriptions', 'furniture', 'floorTex', 'starts', 'traps', 'locks', 'treasure', 'time', 'season', 'floorHeight'];
 function placeDesign(T, p, prefs = {}) {
   const q = placeTraits(T, p), d = { ...DEFAULT_DESIGN(), ...Object.fromEntries(PLACE_PREFS.filter(k => prefs[k] !== undefined).map(k => [k, prefs[k]])), ...defaultStack(q.type) };
   Object.assign(d, { title: p.name, size: q.size, terrain: q.terrain, condition: q.condition, stairSeed: q.seed('stairs') });
@@ -220,6 +221,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       copyCode: StonequillApp.#onCopyCode,
       openCode: StonequillApp.#onOpenCode,
       renamePlaces: StonequillApp.#onRenamePlaces,
+      playerMap: StonequillApp.#onPlayerMap,
       rerollNames: StonequillApp.#onRerollNames,
       zoomIn: StonequillApp.#onZoomIn,
       zoomOut: StonequillApp.#onZoomOut,
@@ -281,7 +283,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       floorTabs: d.floors.map((fl, i) => ({ index: i, name: fl.name, active: i === d.current, main: i === mainIndex(d), lv: levelOf(d, i) }))
         .sort((a, b) => b.lv - a.lv).map(x => ({ ...x, lvText: x.lv > 0 ? `+${x.lv}` : x.lv < 0 ? `−${-x.lv}` : '0' })),
       canAddUp: d.floors.length < MAX_FLOORS && !!floorTemplate(d, 'up'), canAddDown: d.floors.length < MAX_FLOORS && !!floorTemplate(d, 'down'), maxFloors: MAX_FLOORS,
-      isArea: f.type === 'area', areaFields: f.type === 'area' ? AREA_FIELDS.map(([k, pre, vals, def]) => ({ name: `f-${k}`, label: t(k[0].toUpperCase() + k.slice(1)), tip: t(k[0].toUpperCase() + k.slice(1) + 'Tip'), list: choices(keyed(pre, vals), f[k] ?? def) })) : [],
+      isArea: f.type === 'area', showTitle: d.showTitle !== false, areaFields: f.type === 'area' ? AREA_FIELDS.map(([k, pre, vals, def]) => ({ name: `f-${k}`, label: t(k[0].toUpperCase() + k.slice(1)), tip: t(k[0].toUpperCase() + k.slice(1) + 'Tip'), list: choices(keyed(pre, vals), f[k] ?? def) })) : [],
       types: choices(TYPES.filter(([v]) => v !== 'area' || d.current === mainIndex(d)), f.type), styles: choices(STYLES, d.style), doorStyles: choices(DOOR_STYLES, d.doorStyle ?? 'swing'), sizes: choices(SIZE_LABELS, d.size),
       scales: choices(SCALE_LABELS, d.scale), exportPs: choices(EXPORT_P, d.exportP),
       directions: choices(DIRECTIONS, d.direction), stairs: choices(STAIRS, d.stairsPerLink),
@@ -475,7 +477,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     f.seed = Math.max(0, Math.floor(num('f-seed', f.seed) || 0));
     Object.assign(d, {
       style: str('mapStyle', d.style), doorStyle: str('doorStyle', d.doorStyle ?? 'swing'), condition: str('condition', d.condition ?? 'intact'), size: str('size', d.size), scale: str('scale', d.scale), title: str('mapTitle', d.title).trim(),
-      numbers: bool('numbers', d.numbers), frame: bool('frame', d.frame), grid: bool('grid', d.grid),
+      numbers: bool('numbers', d.numbers), showTitle: bool('showTitle', d.showTitle !== false), frame: bool('frame', d.frame), grid: bool('grid', d.grid),
       showWalls: bool('showWalls', d.showWalls), time: str('time', timeOf(d)), season: str('season', seasonChoice(d)), terrain: str('terrain', terrainChoice(d)), exportP: num('exportP', d.exportP),
       lights: bool('lights', d.lights), lightsOn: bool('lightsOn', d.lightsOn),
       direction: str('direction', d.direction), floorHeight: Math.max(1, num('floorHeight', d.floorHeight) || 10),
@@ -608,6 +610,49 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   }
 
   static #onDetachPlace() { this.#place = null; this.render(); }
+
+  // ---------- Pelaajien kartta ----------
+  // Valinnat → esikatselu → kuva levylle ja journalsivu. Ei koske sceneen eikä suunnitelmaan.
+  static async #onPlayerMap() {
+    const d = structuredClone(this.#readForm()), esc = foundry.utils.escapeHTML, T = d.floors[d.current].type === 'area' ? buildMap(floorOptions(d, d.current)).area : null;
+    const many = d.floors.length > 1, secrets = !T && d.floors.some((_, i) => secretCells(buildMap(floorOptions(d, i))));
+    const check = (name, label, on, attrs = '') => `<label class="sq-check"><input type="checkbox" name="${name}" ${on ? 'checked' : ''} ${attrs}> ${esc(label)}</label>`;
+    const kinds = T ? [...new Set(T.places.map(p => p.kind))].sort((a, b) => KNOWN_KINDS.includes(b) - KNOWN_KINDS.includes(a)) : [];
+    const places = kinds.map(k => { const l = T.places.filter(p => p.kind === k), on = KNOWN_KINDS.includes(k); return `<details><summary><label class="sq-check"><input type="checkbox" data-kind="${k}" ${on ? 'checked' : ''}> ${esc(t(`RoomKind.area_${k}`))} (${l.length})</label></summary>${l.map(p => check('place', p.name, on, `value="${esc(p.key)}" data-of="${k}"`)).join('')}</details>`; }).join('');
+    const content = `<div class="sq-player"><div class="sq-player-opts">
+      <div class="sq-player-field"><label>${esc(t('PlayerName'))}</label><input type="text" name="pmName" maxlength="100" value="${esc(d.title || t('PlayerMap'))}"></div>
+      <div class="sq-player-field"><label>${esc(t('PlayerLook'))}</label><select name="look"><option value="parchment">${esc(t('PlayerParchment'))}</option><option value="same">${esc(t('PlayerSame'))}</option></select></div>
+      ${check('torn', t('PlayerTorn'), false)}
+      ${T ? `<p class="hint">${esc(t('PlayerPlaces'))}</p>${places}` : `${check('pmNumbers', t('PlayerNumbers'), false)}${check('pmFurniture', t('Furniture'), false)}${secrets ? check('secrets', t('PlayerSecrets'), false) : ''}
+      ${many ? `<p class="hint">${esc(t('PlayerFloors'))}</p>${d.floors.map((f, i) => check('floor', f.name, i === d.current, `value="${i}"`)).join('')}` : ''}`}
+      </div><div class="sq-player-view"></div></div>`;
+    const read = form => ({ name: form.querySelector('[name="pmName"]').value.trim() || t('PlayerMap'), look: form.querySelector('[name="look"]').value, torn: form.querySelector('[name="torn"]').checked,
+      numbers: !!form.querySelector('[name="pmNumbers"]')?.checked, furniture: !!form.querySelector('[name="pmFurniture"]')?.checked, secrets: !!form.querySelector('[name="secrets"]')?.checked,
+      floors: T ? [d.current] : many ? [...form.querySelectorAll('[name="floor"]:checked')].map(i => Number(i.value)) : [0], known: new Set([...form.querySelectorAll('[name="place"]:checked')].map(i => i.value)) });
+    const pick = await foundry.applications.api.DialogV2.wait({
+      window: { title: t('PlayerMap'), resizable: true }, position: { width: 900, height: 640 }, rejectClose: false, content,
+      render: (event, dialog) => {
+        const el = dialog.element, form = el.querySelector('form') ?? el, cv = document.createElement('canvas'); let timer = 0; el.querySelector('.sq-player-view').replaceChildren(cv);   // Foundry poistaisi canvasin ikkunan sisällöstä
+        const draw = () => { const q = read(form), ok = el.querySelector('button[data-action="ok"]'); if (ok) ok.disabled = !q.floors.length; if (!q.floors.length) return;
+          try { const c = playerImage(d, q.floors[0], q, 1000); cv.width = c.width; cv.height = c.height; cv.getContext('2d').drawImage(c, 0, 0); } catch (err) { console.error(err); } };
+        form.addEventListener('input', ev => { const k = ev.target.dataset?.kind; if (k) for (const i of form.querySelectorAll(`[data-of="${k}"]`)) i.checked = ev.target.checked; if (ev.target.name === 'pmName') return; clearTimeout(timer); timer = setTimeout(draw, 150); });
+        draw();
+      },
+      buttons: [{ action: 'ok', label: t('PlayerMake'), icon: 'fa-solid fa-scroll', default: true, callback: (event, button) => read(button.form) }, { action: 'cancel', label: t('Cancel'), icon: 'fa-solid fa-xmark', callback: () => null }],
+    });
+    if (!pick || typeof pick !== 'object') return;
+    try {
+      ui.notifications.info(t('PlayerDrawing'));
+      const folder = `${this.#folder()}/player`, FP = foundry.applications.apps.FilePicker.implementation, pages = [], stamp = Date.now().toString(36); await ensureFolder(folder);
+      for (const i of pick.floors) {
+        await new Promise(r => setTimeout(r, 20));
+        const cv = playerImage(d, i, pick, 3600), blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 0.92)), ext = blob.type === 'image/webp' ? 'webp' : 'png', file = `pelaajat-${stamp}-${i + 1}.${ext}`;   // satunnainen nimi ei paljasta kartan siementä
+        const res = await FP.upload('data', folder, new File([blob], file, { type: blob.type }), {}, { notify: false }); if (!res || res.status === 'error') throw new Error(res?.message ?? t('SaveFailed'));
+        pages.push({ name: pick.floors.length > 1 ? `${pick.name} ${pages.length + 1}` : pick.name, type: 'image', src: res.path ?? `${folder}/${file}`, sort: (pages.length + 1) * 100000 });
+      }
+      const entry = await JournalEntry.create({ name: pick.name, pages }); ui.notifications.info(t('PlayerDone', { name: pick.name })); entry?.sheet?.render(true);
+    } catch (err) { console.error(err); ui.notifications.error(`Stonequill: ${err.message}`); }
+  }
 
   // Nimien noppa: vain nimet vaihtuvat; maasto, paikat ja itse kirjoitetut nimet säilyvät
   static async #onRerollNames() { this.#readForm(); this.#floor.nameSeed = Math.max(1, randomSeed()); this.#save(); this.#drawPreview(); }
@@ -770,6 +815,14 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       return floors;
     }
   }
+}
+
+// Pelaajien kartan kuva kerroksesta i; side = pisimmän sivun enimmäispituus pikseleinä
+function playerImage(d, i, q, side) {
+  const area = d.floors[i].type === 'area', old = q.look === 'parchment', o = floorOptions({ ...d, ...(area ? {} : { numbers: q.numbers, furniture: q.furniture, colors: old ? 'off' : d.colors }) }, i);
+  const m = buildMap(o); if (area) hidePlaces(m.area, q.known); else if (!q.secrets) hideSecrets(m);
+  stairWords(); const cv = render(m, o, Math.max(10, Math.min(70, Math.floor(side / (Math.max(m.cols, m.rows) * (old || q.torn ? 1.07 : 1))))));
+  return old || q.torn ? parchment(cv, { seed: o.seed, colour: area || !old, torn: q.torn, plain: !old }) : cv;
 }
 
 // Paikan journalsivu muistaa oman scenensä. Poistettu sivu ei saa kaataa scenen luontia.

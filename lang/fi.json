@@ -1262,6 +1262,24 @@
     "ZoomOut": "Pienennä",
     "ZoomFit": "Näytä koko kartta",
     "ZoomTip": "Näytä koko kartta (tai kaksoisnapsauta karttaa). Zoomaa hiiren rullalla ja siirrä karttaa raahaamalla.",
-    "MapSeed": "Kartan siemen"
+    "MapSeed": "Kartan siemen",
+    "PlayerMapMake": "Tee pelaajien kartta",
+    "PlayerMapTip": "Tekee kartasta kuvan, jonka voit antaa pelaajille: ilman numeroita ja salahuoneita, halutessasi vanhana pergamenttina. Scene ei muutu.",
+    "PlayerMap": "Pelaajien kartta",
+    "PlayerName": "Journalin nimi (näkyy pelaajille)",
+    "PlayerLook": "Ulkoasu",
+    "PlayerParchment": "Vanha pergamentti",
+    "PlayerSame": "Sama kuin kartassa",
+    "PlayerTorn": "Osa kartasta on palanut pois",
+    "PlayerNumbers": "Numerot ja kirjainkoodit",
+    "PlayerSecrets": "Salahuoneet",
+    "PlayerFloors": "Kerrokset (jokaisesta oma sivu):",
+    "PlayerPlaces": "Paikat, jotka pelaajat tuntevat:",
+    "PlayerMake": "Tee kartta",
+    "Cancel": "Peruuta",
+    "PlayerDrawing": "Piirretään pelaajien karttaa…",
+    "PlayerDone": "Pelaajien kartta ”{name}” on journalissa. Pelaajat näkevät sen vasta, kun näytät sen heille.",
+    "ShowTitle": "Piirrä otsikko kartalle",
+    "ShowTitleTip": "Pois päältä: kartalle ei kirjoiteta otsikkoa eikä kerroksen nimeä. Scene saa silti nimensä otsikosta."
   }
 }

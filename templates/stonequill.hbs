@@ -280,6 +280,7 @@
         <label>{{localize "STONEQUILL.MapTitle"}}</label>
         <input type="text" name="mapTitle" value="{{d.title}}" placeholder="{{localize 'STONEQUILL.MapTitlePlaceholder'}}">
       </div>
+      <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.ShowTitleTip'}}"><input type="checkbox" name="showTitle" {{checked showTitle}}> {{localize "STONEQUILL.ShowTitle"}}</label>
       {{#unless isArea}}
       <div class="form-group stacked">
         <label>{{localize "STONEQUILL.RockStyle"}}</label>
@@ -425,6 +426,7 @@
     {{else}}
     <button type="button" class="sq-create" data-action="createScene"><i class="fa-solid fa-map"></i> {{localize "STONEQUILL.CreateScene"}}</button>
     {{/if}}
+    <button type="button" class="sq-create sq-secondary" data-action="playerMap" data-tooltip="{{localize 'STONEQUILL.PlayerMapTip'}}"><i class="fa-solid fa-scroll"></i> {{localize "STONEQUILL.PlayerMapMake"}}</button>
   </aside>
   <section class="sq-view">
     <div class="sq-canvas-wrap"><canvas class="sq-preview"></canvas></div>

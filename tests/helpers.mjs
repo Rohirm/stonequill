@@ -58,6 +58,7 @@ export async function loadApp() {
   const src = readFileSync(new URL('../scripts/app.mjs', import.meta.url), 'utf8').replace("from './generator.mjs'", `from '${gen}'`)
     .replace("from './mapcode.mjs'", `from '${new URL('../scripts/mapcode.mjs', import.meta.url).href}'`)
     .replace("from './actors.mjs'", `from '${new URL('../scripts/actors.mjs', import.meta.url).href}'`)
+    .replace("from './player.mjs'", `from '${new URL('../scripts/player.mjs', import.meta.url).href}'`)
     .replace("from './places.mjs'", `from '${new URL('../scripts/places.mjs', import.meta.url).href}'`)
     .replace("from './describe.mjs'", `from '${new URL('../scripts/describe.mjs', import.meta.url).href}'`);
   const dir = mkdtempSync(join(tmpdir(), 'stonequill-')), file = join(dir, 'app.mjs');

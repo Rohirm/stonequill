@@ -65,7 +65,7 @@ function rivers(T) {
       const pts = []; cells.forEach((q, z) => { if (z % (acc[q] > min * 40 ? 7 : 3) && z !== cells.length - 1) return; const [x, y] = disp((q % C) * G, ((q / C) | 0) * G); pts.push([x, y, wOf(sea[q] <= 0 ? acc[cells[1]] : acc[q])]); });
       if (ends) { const z = pts[pts.length - 1]; for (const t of [25, 50, 75]) pts.push([z[0] + ends[0] * t, z[1] + ends[1] * t, z[2]]); }
       // Alkulähde ohenee; liitoskohdan leveys on sivujoen oma
-      if (from >= 0 && pts.length > 1) pts[0][2] = pts[1][2]; let s = pts; for (let z = 0; z < 2; z++) { const n = [s[0]]; for (let i = 1; i < s.length; i++) { const a = s[i - 1], b = s[i]; n.push(a.map((v, t) => mix(v, b[t], 0.25)), a.map((v, t) => mix(v, b[t], 0.75))); } n.push(s[s.length - 1]); s = n; } T.rivers.push(s); } }
+      if (from >= 0 && pts.length > 1) pts[0][2] = pts[1][2]; let s = pts; for (let z = 0; z < 2; z++) { const n = [s[0]]; for (let i = 1; i < s.length; i++) { const a = s[i - 1], b = s[i]; n.push(a.map((v, t) => mix(v, b[t], 0.25)), a.map((v, t) => mix(v, b[t], 0.75))); } n.push(s[s.length - 1]); s = n; } s.mouth = from >= 0 && sea[from] <= 0; T.rivers.push(s); } }
   // Etäisyys jokeen ja joen leveys ruuduittain
   const rw = T.riverW = new Float32Array(N), rd = T.riverDist = new Float32Array(N).fill(1e3);
   for (const s of T.rivers) for (const [x, y, w] of s) { const k = clamp(Math.round(y / G), 0, R - 1) * C + clamp(Math.round(x / G), 0, C - 1); rd[k] = 0; rw[k] = Math.max(rw[k], w); }
@@ -131,12 +131,37 @@ function coast(x, T, r) {
   [9, 19, 33, 52, 78].forEach((v, i) => { x.strokeStyle = `rgba(92,116,170,${0.85 - i * 0.13})`; x.lineWidth = 0.95 - i * 0.07; for (const p of contours(T, d, v)) { x.beginPath(); poly(x, smooth(p, 2)); x.stroke(); } });
   for (const p0 of contours(T, T.sea, 0)) { const p = smooth(p0, 1); x.strokeStyle = BLUE; x.lineWidth = 6.5; x.beginPath(); poly(x, p); x.stroke(); x.strokeStyle = NAVY; x.lineWidth = 2.2; x.beginPath(); walk(p, 5, (a, b) => x.lineTo(a + r.rf(-0.8, 0.8), b + r.rf(-0.8, 0.8))); x.stroke(); }
 }
+// Merenpinnan kenttä ruutujen välistä: < 0 = meri
+export function seaAt(T, a, b) { const u = clamp(a / G, 0, T.C - 1.001), v = clamp(b / G, 0, T.R - 1.001), i = u | 0, j = v | 0, k = j * T.C + i; return mix(mix(T.sea[k], T.sea[k + 1], u - i), mix(T.sea[k + T.C], T.sea[k + T.C + 1], u - i), v - j); }
+// Joen piirrettävä reitti: suu katkaistaan rantaan tai jatketaan mereen asti ja levitetään hieman
+export function riverPath(T, s) {
+  if (!s.mouth) return s;
+  let cut = 0, l = 0; for (let i = 1; i < s.length - 4; i++) { l += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); if (l > 80) break; if (seaAt(T, s[i][0], s[i][1]) < 0) cut = i; }
+  const p = s.slice(cut), w = p[0][2], out = []; let [x, y] = p[0], dx = x - p[3][0], dy = y - p[3][1], deep = 0; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+  // Maalla suunnataan lähimpään mereen
+  let aim = null, near = 1e9; if (seaAt(T, x, y) > 0) for (let j = -24; j <= 24; j++) for (let i = -24; i <= 24; i++) { const u = Math.round(x / G) + i, v = Math.round(y / G) + j, d = Math.hypot(u * G - x, v * G - y); if (u >= 0 && v >= 0 && u < T.C && v < T.R && d < near && T.sea[v * T.C + u] < -2) { near = d; aim = [u * G, v * G]; } }
+  for (let i = 0; i < 60 && deep < 16 + w; i++) { if (aim && !deep) { const a = aim[0] - x, b = aim[1] - y, l = Math.hypot(a, b) || 1, t = Math.min(1, 0.25 + i * 0.06); dx = mix(dx, a / l, t); dy = mix(dy, b / l, t); } let gx = seaAt(T, x - 4, y) - seaAt(T, x + 4, y), gy = seaAt(T, x, y - 4) - seaAt(T, x, y + 4); const g = Math.hypot(gx, gy) || 1; if (!aim || deep) { dx = mix(dx, gx / g, 0.22); dy = mix(dy, gy / g, 0.22); } const m = Math.hypot(dx, dy) || 1; dx /= m; dy /= m; if (deep && seaAt(T, x + dx * (w * 0.8 + 3), y + dy * (w * 0.8 + 3)) > 0) break; x += dx * 3; y += dy * 3; if (x < -20 || y < -20 || x > T.W + 20 || y > T.H + 20) break; out.push([x, y, w]); if (seaAt(T, x, y) < 0) deep += 3; }
+  const q = [...out.reverse(), ...p].map(z => z.slice()), L = 14 + w * 2.2; let from = q.findIndex(z => seaAt(T, z[0], z[1]) > 0), d = 0; if (from < 0) from = 0;
+  for (let i = 0; i < q.length && d < L; i++) { if (i > from) d += Math.hypot(q[i][0] - q[i - 1][0], q[i][1] - q[i - 1][1]); q[i][2] *= 1 + 0.55 * (1 - Math.min(1, d / L)) ** 2; }
+  const a = q[Math.max(0, from - 2)], b = q[Math.min(q.length - 1, from + 3)], g = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+  return Object.assign(q, { mouth: true, at: q[from], dir: [(a[0] - b[0]) / g, (a[1] - b[1]) / g] });
+}
 function riversInk(x, T, r) {
-  const seg = (c, k, min, max = 99) => { x.strokeStyle = c; for (const s of T.rivers) for (let i = 1; i < s.length; i++) { const w = (s[i - 1][2] + s[i][2]) / 2; if (w < min || w >= max) continue; x.lineWidth = k(w, i); x.beginPath(); x.moveTo(s[i - 1][0], s[i - 1][1]); x.lineTo(s[i][0], s[i][1]); x.stroke(); } };
+  const main = x, scale = x.getTransform().a, rivers = T.rivers.map(s => riverPath(T, s)), land = new Path2D(); for (const p of contours(T, T.sea, 0, true)) { smooth(p, 1).forEach(([a, b], i) => i ? land.lineTo(a, b) : land.moveTo(a, b)); land.closePath(); }
+  let list = rivers, skip = null; const seg = (c, k, min, max = 99) => { x.strokeStyle = c; for (const s of list) for (let i = 1; i < s.length; i++) { const w = (s[i - 1][2] + s[i][2]) / 2; if (w < min || w >= max || skip?.(s[i], w)) continue; x.lineWidth = k(w, i); x.beginPath(); x.moveTo(s[i - 1][0], s[i - 1][1]); x.lineTo(s[i][0], s[i][1]); x.stroke(); } };
   // Vaalea rantakaista, tumma epätasainen ääriviiva ja sininen vesi
-  seg('rgba(253,238,214,0.9)', w => w < 1.9 ? 4.5 : w + 5, 0); seg('#5f80bb', w => w + 0.45, 0, 1.9); seg(NAVY, (w, i) => w + Math.min(1.1, 0.5 + (w - 1.9) * 0.5) + 0.7 * T.nz[0](i * 0.9, w, 1), 1.9); seg(BLUE, (w, i) => Math.max(0.8, w - 1.4 - (w > 6 ? 0.8 * T.nz[1](i * 0.7, w, 1) : 0)), 1.9);
+  const water = () => { seg('#5f80bb', w => w + 0.45, 0, 1.9); seg(BLUE, (w, i) => Math.max(0.8, w - 1.4 - (w > 6 ? 0.8 * T.nz[1](i * 0.7, w, 1) : 0)), 1.9); };
+  x.save(); x.clip(land, 'evenodd');   // joen ääriviiva päättyy rantaviivaan
+  skip = (p, w) => T.side !== 'none' && seaAt(T, p[0], p[1]) < w / 2 + 9; seg('rgba(253,238,214,0.9)', w => w < 1.9 ? 4.5 : w + 5, 0); skip = null;
+  seg(NAVY, (w, i) => w + Math.min(1.1, 0.5 + (w - 1.9) * 0.5) + 0.7 * T.nz[0](i * 0.9, w, 1), 1.9); water();
   // Vesivärin läikät leveässä virrassa
   for (const s of T.rivers) for (const [a, b, w] of s) if (w > 7) for (let k = 0; k < 3; k++) { x.fillStyle = r.f() < 0.5 ? 'rgba(112,140,196,0.22)' : 'rgba(44,58,112,0.16)'; const q = (w / 2 - 2.5) * 0.9; x.beginPath(); x.ellipse(a + r.rf(-q, q) * 0.7, b + r.rf(-q, q) * 0.7, r.rf(0.8, 2.6), r.rf(0.8, 2.2), r.f() * 3, 0, TAU); x.fill(); }
+  x.restore();
+  // Suu: joen vesi avaa rantaviivan ja häipyy mereen
+  for (const s of rivers) { if (!s.mouth) continue; const [a, b, w] = s.at, h = w * 1.3 + 16, n = Math.ceil(h * 2 * scale), c = document.createElement('canvas'), m = document.createElement('canvas'), M = Math.ceil(h * 1.4), X = Math.round((a - h) * scale), Y = Math.round((b - h) * scale); c.width = c.height = n; m.width = m.height = M;
+    x = c.getContext('2d'); x.setTransform(scale, 0, 0, scale, -X, -Y); x.lineJoin = x.lineCap = 'round'; list = [s]; water(); x.setTransform(1, 0, 0, 1, 0, 0);
+    const q = m.getContext('2d'), im = q.createImageData(M, M); for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const u = (i + 0.5) / M * 2 - 1, v = (j + 0.5) / M * 2 - 1; const z = seaAt(T, a + u * h, b + v * h), f = (u * s.dir[0] + v * s.dir[1]) * h, o = Math.hypot(u, v) * h; im.data[(j * M + i) * 4 + 3] = 255 * (z > 0 ? step(w * 0.55 + 7, w * 0.55 + 2, f) : step(-5 - w * 0.5, 0, z) * step(w * 0.85 + 9, w * 0.25, f)) * step(h, h * 0.8, o); } q.putImageData(im, 0, 0);
+    x.globalCompositeOperation = 'destination-in'; x.imageSmoothingQuality = 'high'; x.drawImage(m, 0, 0, n, n); x = main; x.save(); x.setTransform(1, 0, 0, 1, 0, 0); x.drawImage(c, X, Y); x.restore(); }
 }
 function lakes(x, T, r) {
   for (const { a, b, s, t } of T.lakes) { const q = Array.from({ length: 11 }, (_, k) => { const g = k * TAU / 11, l = s * r.rf(0.75, 1.15), u = Math.cos(g) * l * 1.5, v = Math.sin(g) * l * 0.62; return [a + u * Math.cos(t) - v * Math.sin(t), b + u * Math.sin(t) + v * Math.cos(t)]; }); q.push(q[0]); x.beginPath(); poly(x, smooth(q, 2)); x.closePath(); x.fillStyle = '#43578f'; x.fill(); x.strokeStyle = NAVY; x.lineWidth = 1.5; x.stroke(); }
@@ -267,7 +292,7 @@ function areaTexts(T) {
   if (show !== 'none') { for (const p of T.places) if (['city', 'town', 'harbor', 'castle'].includes(p.kind)) label(p, p.kind === 'city' ? 9 : 6.6, 9); }
   // Alueiden nimet suurina punaisina; kartan oma nimi tulee ensimmäiseksi
   const A = T.W * T.H / (1568 * 1120), title = (o.title || '').trim(), nR = Math.max(1, Math.round(1 + A * 1.2));
-  if (show !== 'none' || title) for (let i = 0; i < (show === 'none' ? 1 : nR); i++) { const text = i || !title ? T.name('region') : title, size0 = (i ? 17 : 23) * Math.min(1.15, 0.75 + A * 0.25); let best = null; for (let t = 0; t < 420; t++) { const size = size0 * (t > 300 ? 0.75 : 1), w = textWidth(text, size), a = r.rf(-0.55, 0.3), at = line(r.rf(20, T.W - 20), r.rf(50, T.H - 30), a, w, r.rf(-0.05, 0.05)), s = cost(at, w, size, 1.1) + (T.sea[cellOf(T, ...at(w / 2))] < 0 ? 3 : 0); if (!best || s < best.s) best = { at, s, w, size }; } if (best.w < T.W * 0.8) add(text, best.size, best.at, best.w, 'region'); }
+  if (show !== 'none' || title) for (let i = 0; i < (show === 'none' ? 1 : nR); i++) { const text = i || !title ? T.name('region') : title, size0 = (i ? 17 : 23) * Math.min(1.15, 0.75 + A * 0.25); let best = null; for (let t = 0; t < 420; t++) { const size = size0 * (t > 300 ? 0.75 : 1), w = textWidth(text, size), a = r.rf(-0.55, 0.3), at = line(r.rf(20, T.W - 20), r.rf(50, T.H - 30), a, w, r.rf(-0.05, 0.05)), s = cost(at, w, size, 1.1) + (T.sea[cellOf(T, ...at(w / 2))] < 0 ? 3 : 0); if (!best || s < best.s) best = { at, s, w, size }; } if (best.w < T.W * 0.8 && (i || !title || !o.hideTitle)) add(text, best.size, best.at, best.w, 'region'); }   // piilotettu otsikko ei muuta muita nimiä
   if (show !== 'none') {
     // Joet: kirjaimet seuraavat uomaa
     const long = T.rivers.map(s => { let l = 0; for (let i = 1; i < s.length; i++) l += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); return { s, l }; }).filter(q => q.l > 200).sort((a, b) => b.l * (1 + b.s[2][2]) - a.l * (1 + a.s[2][2])).slice(0, Math.round(2 + A * 3));
