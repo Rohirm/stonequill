@@ -1101,6 +1101,13 @@
       "server": "Server"
     },
     "RerollFolkTip": "Roll new positions for the inhabitants. Their number, the rooms, furniture, traps and the rest of the map stay the same, and the leader stays in their own room. Does not move tokens already created in a scene.",
+    "RoomHint": "Click a room to roll it again",
+    "RoomCave": "Cave chamber",
+    "RerollRoom": "Reroll room",
+    "RerollRoomTip": "Rolls a new purpose and furniture for this room. Walls, stairs and the other rooms stay the same. Some rooms, such as a taproom or a cell, keep their purpose and only the furniture changes.",
+    "RestoreRoom": "Restore original",
+    "RestoreRoomTip": "Puts the room back as it was before rerolling.",
+    "CloseRoom": "Clear selection",
     "RerollFolkNone": "First choose who lives here.",
     "RerollFolkHidden": "The inhabitants have new positions. Turn on Starting position markers or Create inhabitants as movable tokens to see them in the preview.",
     "FolkAmount": "Number of inhabitants",

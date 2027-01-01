@@ -1101,6 +1101,13 @@
       "server": "Tarjoilija"
     },
     "RerollFolkTip": "Arvo asukkaille uudet paikat. Väen määrä, huoneet, kalusteet, ansat ja muu kartta pysyvät samoina, ja johtaja pysyy omassa huoneessaan. Ei siirrä sceneen jo luotuja tokeneita.",
+    "RoomHint": "Napsauta huonetta, niin voit arpoa sen uudelleen",
+    "RoomCave": "Luolan kammio",
+    "RerollRoom": "Arvo huone uudelleen",
+    "RerollRoomTip": "Arpoo tämän huoneen käyttötarkoituksen ja kalusteet. Seinät, portaat ja muut huoneet pysyvät samoina. Esimerkiksi kapakan sali ja selli säilyttävät käyttönsä, ja vain kalusteet vaihtuvat.",
+    "RestoreRoom": "Palauta alkuperäinen",
+    "RestoreRoomTip": "Palauttaa huoneen sellaiseksi kuin se oli ennen arpomista.",
+    "CloseRoom": "Poista valinta",
     "RerollFolkNone": "Valitse ensin, kuka täällä asuu.",
     "RerollFolkHidden": "Asukkaat saivat uudet paikat. Ne näkyvät esikatselussa, kun Aloituspaikkojen merkit tai Luo asukkaat liikuteltavina tokeneina on päällä.",
     "FolkAmount": "Asukkaiden määrä",

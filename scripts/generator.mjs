@@ -310,7 +310,7 @@ const stairHitsWall = (m, q) => { if (!m.classify) return false;
 function designLinks(design) {
   if (LINKS_OVERRIDE) return LINKS_OVERRIDE;
   if (design.floors.length < 2 || !mixedStack(design)) return rawDesignLinks(design);
-  const key = JSON.stringify({ ...design, title: undefined, current: undefined, floors: design.floors.map(f => ({ ...f, name: undefined })) });
+  const key = JSON.stringify({ ...design, title: undefined, current: undefined, floors: design.floors.map(f => ({ ...f, name: undefined, roomDice: undefined })) });
   if (linksCache.has(key)) return linksCache.get(key);
   // Tornin tai linnoituksen muurit tunnetaan jo suunnitelmasta: portaat eivät saa osua niihin.
   const [cols, rows] = designDims(design), ff = design.floors.find(f => f.type === 'fortress');
@@ -6853,9 +6853,10 @@ function drawHidden(ctx, m, P, code = 'A') {
   ctx.restore();
 }
 
-function furnish(m, opt) {
-  const rng = makeRng((opt.seed ^ 0x2f1e7) >>> 0), C = m.cols, R = m.rows;
-  m.furniture = [];
+// only = { items, rng, block }: kalustetaan vain nämä huoneet (yhden huoneen noppa), muiden kalusteet jäävät ennalleen
+function furnish(m, opt, only = null) {
+  const rng = only?.rng ?? makeRng((opt.seed ^ 0x2f1e7) >>> 0), C = m.cols, R = m.rows;
+  if (!only) m.furniture = [];
   if (!m.roomKinds?.length) return;
   // Varatut ruudut: portaat ympäristöineen, ovien edustat, numerot, pylväät, vesi, tulisijat ym. kohteet.
   const busy = new Uint8Array(C * R), doorPts = [];
@@ -6878,8 +6879,9 @@ function furnish(m, opt) {
   if (m.entrance) { for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) mark(m.entrance[0] + dx, m.entrance[1] + dy); doorPts.push([m.entrance[0] + 0.5, m.entrance[1] + 0.5]); }
   for (const s of m.mouths ?? []) { for (let j = s.y - 1; j <= s.y + s.h; j++) mark(s.x - 1, j), mark(s.x + s.w, j); for (let i = s.x; i < s.x + s.w; i++) mark(i, s.y - 1), mark(i, s.y + s.h); }
   if (m.wet) for (let k = 0; k < m.wet.length; k++) if (m.wet[k]) busy[k] = 1;
+  for (const k of only?.block ?? []) busy[k] = 1;
 
-  for (const it of m.roomKinds) {
+  for (const it of only?.items ?? m.roomKinds) {
     const id = it.r.id, inRoom = new Set(it.cells.map(([i, j]) => j * C + i));
     // Ruutu kelpaa kalusteelle vain, jos se on kokonaan lattiaa (pyöreän tai vinon seinän reunaruudut jäävät pois).
     const whole = k => { if (!m.classify) return true; const i = k % C, j = (k / C) | 0;
@@ -7100,9 +7102,9 @@ function furnish(m, opt) {
 }
 
 // Luolat: leiripaikkoja (nuotio ja makuualusta) ja luita luolakammioiden numeroiden lähelle.
-function caveDecor(m, opt) {
-  const rng = makeRng((opt.seed ^ 0xb0e5) >>> 0), C = m.cols; m.furniture = m.furniture || [];
-  const taken = new Set();
+function caveDecor(m, opt, only = null) {
+  const rng = only?.rng ?? makeRng((opt.seed ^ 0xb0e5) >>> 0), C = m.cols; m.furniture = m.furniture || [];
+  const taken = new Set(only?.block ?? []);
   for (const f of m.furniture) for (let j = f.y; j < f.y + f.h; j++) for (let i = f.x; i < f.x + f.w; i++) taken.add(j * C + i);
   for (const r of m.rails ?? []) for (const [x, y] of r.line) for (const a of [-0.3, 0.3]) for (const b of [-0.3, 0.3]) taken.add(Math.floor(y + b) * C + Math.floor(x + a));
   const okCell = (i, j) => inb(m, i, j) && m.grid[j * C + i] === CAVE && !(m.wet && m.wet[j * C + i]) && !taken.has(j * C + i);
@@ -7124,7 +7126,7 @@ function caveDecor(m, opt) {
     lair: ['bones', 'bones', 'bones'], shrine: ['altar', 'brazier', 'brazier'], cell: ['pallet', 'bucket', 'bones'], ossuary: ['bones', 'bones', 'bones'], crypt: ['tomb', 'tomb', 'bones'], empty: [],
     stope: ['orepile', 'orepile', 'barrel'], face: ['orepile', 'bucket'], pillarhall: ['orepile', 'orepile', 'crate', 'crate', 'sacks', 'orepile'], hoisthall: ['hoist', 'crate', 'crate', 'barrel', 'sacks'], collapse: ['bones'] };
   const settled = m.inhabitants && !['abandoned', 'locals'].includes(m.inhabitants);
-  for (const l of m.labels) {
+  for (const l of only?.labels ?? m.labels) {
     if (!l.anchor || m.grid[l.anchor[1] * C + l.anchor[0]] !== CAVE) continue;
     if (settled || m.mine) { for (const t of THINGS[l.kind] ?? []) place(l, t, t === 'campsite' || t === 'hoist' ? 2 : 1, ['campsite', 'bones'].includes(t) ? { rot: rng.f() * TAU } : { d: 3 }); continue; }
     const roll = rng.f(), t = roll < 0.3 ? 'campsite' : roll < 0.6 ? 'bones' : null; if (!t) continue;
@@ -7158,7 +7160,7 @@ function drawFurniture(ctx, m, P, adv = false) {
   ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   let fk = 0;
   for (const f of list) {
-    cur = adv ? furnColor(f, fk++) : '#fff';
+    cur = adv ? furnColor(f, f.ci ?? fk++) : '#fff';
     let a, L, D;
     if (f.d !== undefined) { const along = DX4[f.d] === 0; a = Math.atan2(DX4[f.d], -DY4[f.d]); L = along ? f.w : f.h; D = along ? f.h : f.w; }
     else { const hz = f.w >= f.h; a = hz ? 0 : Math.PI / 2; L = hz ? f.w : f.h; D = hz ? f.h : f.w; }
@@ -7374,6 +7376,7 @@ function buildMapLocal(opt) {
   else if (opt.type === 'camp') genCamp(m, rng, { ...opt, camp: opt.camp || campPlan(cols, rows, opt.seed) });
   else if (opt.type === 'fortress') genFortress(m, rng, { ...opt, fortress: opt.fortress || fortressPlan(cols, rows, opt.seed, opt.fortShape, opt.wallTowers, opt.keepShape) });
   else genCaveMap(m, rng, noise, opt);
+  m.planSign = planSign(m);
   applyCondition(m, m.encRuin ? { ...opt, condition: 'ruin' } : opt);
   assignRoomKinds(m, opt);
   const regroup = settle(m, opt);
@@ -7382,20 +7385,135 @@ function buildMapLocal(opt) {
   if (opt.furniture !== false) furnish(m, opt);
   if (opt.furniture !== false && ['cave', 'mixed', 'mine'].includes(opt.type)) caveDecor(m, opt);
   if (opt.furniture !== false && m.mine) mineCarts(m, opt);
-  if (m.condition && m.furniture?.length) {
-    const fr = makeRng((opt.seed ^ 0x51ab) >>> 0), keep = m.condition === 'ruin' ? 0.4 : m.condition === 'siege' ? 0.88 : 0.75;
-    m.furniture = m.furniture.filter(f => fr.f() < (f.t === 'rug' ? keep * 0.6 : keep) || (m.barrow && f.t === 'tomb'));
-  }
-  if (m.inhabitants === 'abandoned' && m.furniture?.length) { const ar = makeRng((opt.seed ^ 0x1ab3) >>> 0); m.furniture = m.furniture.filter(f => ar.f() < 0.45 || (m.barrow && f.t === 'tomb')); }
+  if (m.furniture?.length) m.furniture = wornFurniture(m, m.furniture, makeRng((opt.seed ^ 0x51ab) >>> 0), makeRng((opt.seed ^ 0x1ab3) >>> 0));
   dressLand(m, opt);
   overgrow(m, opt);
   conceal(m, opt);
   regroup?.();
+  rerollRooms(m, opt);
   addGrates(m, opt);
   if (m.inhabitants === 'locals') localRoles(m, opt);
   if (startsOf(opt) !== 'none' || opt.tokens) startSpots(m, opt);
   nightLights(m, opt);
   return m;
+}
+
+// Kalusteista osa on viety tai rikottu: kunto ja hylätty paikka
+function wornFurniture(m, list, fr, ar) {
+  const keep = { ruin: 0.4, siege: 0.88, worn: 0.75 }[m.condition], tomb = f => m.barrow && f.t === 'tomb';
+  if (m.condition) list = list.filter(f => fr.f() < (f.t === 'rug' ? (keep ?? 0.75) * 0.6 : keep ?? 0.75) || tomb(f));
+  return m.inhabitants === 'abandoned' ? list.filter(f => ar.f() < 0.45 || tomb(f)) : list;
+}
+
+// ================= Yhden huoneen noppa =================
+// Kerroksen roomDice = { sign, rooms: { avain: siemen } }. Avain on huone (r<numero>) tai luolan kammio (c<ruutu>). sign on pohjan
+// tunniste: jos seinät tai huoneet muuttuvat (uusi siemen, koko, tiheys…), nopat eivät enää koske mitään. Huone arvotaan vasta, kun muu
+// kartta on valmis, joten muiden huoneiden sisältö, seinät, ansat ja numerot eivät muutu.
+function planSign(m) {
+  let h = 0x811c9dc5; const add = v => { h = Math.imul(h ^ (v + 2), 0x01000193) >>> 0; };
+  for (let k = 0; k < m.grid.length; k++) { add(m.grid[k]); add(m.room[k]); }
+  for (const l of m.labels) if (l.anchor) { add(l.anchor[0]); add(l.anchor[1]); }
+  return h.toString(36);
+}
+const ROOM_FIXED = ['moored', 'roof', 'seacave', 'collapse', 'basin', 'cistern', 'shaft', 'minestair'];   // ei kalusteita, joita arpoa
+// Mihin huone voi vaihtua, kun se on osa rakennuksen pohjaa. Muut tilat (kapakan sali, talli, kuori…) säilyttävät käyttönsä.
+const ROOM_SWAP = {
+  bedroom: ['bedroom', 'store', 'study'], store: ['store', 'bedroom', 'study'], study: ['study', 'library', 'bedroom'], library: ['library', 'study', 'commons'],
+  commons: ['commons', 'library', 'dining'], dining: ['dining', 'commons', 'library'], guestroom: ['guestroom', 'dormitory', 'store'], dormitory: ['dormitory', 'guestroom', 'store'],
+  guard: ['guard', 'armory', 'barracks', 'store'], armory: ['armory', 'guard', 'store'], barracks: ['barracks', 'guard', 'armory'], cellar: ['cellar', 'store'],
+  chapel: ['chapel', 'vestry', 'shrine'], vestry: ['vestry', 'study', 'store'], crypt: ['crypt', 'ossuary'], ossuary: ['ossuary', 'crypt'],
+  maintenance: ['maintenance', 'store', 'toolroom', 'empty'], toolroom: ['toolroom', 'store', 'smithy', 'barracks'], hut: ['hut', 'store', 'smithy', 'armory'], cabin: ['cabin', 'store', 'crew'], crew: ['crew', 'cabin', 'store'], galley: ['galley', 'store'],
+};
+const ROOM_SWAP_IN = {
+  camp: { store: ['store', 'hut', 'smithy', 'armory'], smithy: ['smithy', 'hut', 'store'] }, mine: { store: ['store', 'toolroom', 'smithy', 'barracks'], smithy: ['smithy', 'toolroom', 'store'] },
+  ship: { store: ['store', 'cabin', 'crew', 'galley'] }, sewer: { store: ['store', 'maintenance', 'empty'] }, barrow: { store: ['store'] }, temple: { store: ['store', 'vestry', 'study'] }, castle: { store: ['store', 'armory', 'bedroom', 'study'] },
+};
+const isCaveLabel = (m, l) => !!l.anchor && m.grid[l.anchor[1] * m.cols + l.anchor[0]] === CAVE;
+// Arvottavissa oleva tila: { key, label, it, kind, cells }
+function roomSpot(m, key) {
+  const C = m.cols, n = Number(key.slice(1));
+  if (key[0] === 'r') {
+    const it = (m.roomKinds ?? []).find(q => q.r.id === n); if (!it || ROOM_FIXED.includes(it.kind)) return null;
+    return { key, label: it.l ?? null, it, kind: it.kind, cells: it.cells.map(([i, j]) => j * C + i) };
+  }
+  const label = m.labels.find(l => isCaveLabel(m, l) && l.anchor[1] * C + l.anchor[0] === n); if (!label || ROOM_FIXED.includes(label.kind)) return null;
+  // Kammio: luolan lattia numeron ympärillä siihen asti, missä toinen numero on lähempänä
+  const caves = m.labels.filter(l => isCaveLabel(m, l)), seen = new Set([n]), q = [n], d2 = (k, l) => (k % C - l.anchor[0]) ** 2 + (((k / C) | 0) - l.anchor[1]) ** 2;
+  for (let h = 0; h < q.length; h++) for (let d = 0; d < 4; d++) {
+    const x = q[h] % C + DX4[d], y = ((q[h] / C) | 0) + DY4[d], k = y * C + x; if (!inb(m, x, y) || seen.has(k) || m.grid[k] !== CAVE) continue;
+    const mine = d2(k, label); if (mine > 49 || caves.some(o => o !== label && d2(k, o) < mine)) continue; seen.add(k); q.push(k);
+  }
+  return { key, label, it: null, kind: label.kind, cells: q };
+}
+// Mitä käyttötarkoituksia huone voi saada (nykyinen mukaan lukien)
+function roomPool(m, opt, s) {
+  const kind = s.kind, f = s.label?.folk, who = m.inhabitants, G = FOLK[who], home = HOMES.includes(opt.type), r = s.it?.r, built = ['dungeon', 'mixed', 'tower', 'fortress'].includes(opt.type);
+  if (!kind || f?.leader || f?.prisoners || r?.cell || r?.tkind === 'treasury') return [kind];
+  let pool = null;
+  if (G) { const own = home ? HOUSE[who] : opt.type === 'camp' ? G.camp : !r ? G.cave : r.hall || r.core ? G.halls : [...G.rooms, ...(G.guards ? ['guard'] : [])]; if (own.includes(kind)) pool = own; }
+  if (!pool && r && built && !['stable', 'smithy'].includes(kind)) pool = r.core ? (kind === 'cellar' ? ['cellar', 'store'] : ['hall', 'dining', 'library'])
+    : r.hall ? ['hall', 'throne', 'dining', 'shrine'] : r.shape === 'round' || r.shape === 'oct' ? ['shrine', 'library', 'guard', 'study']
+    : s.cells.length <= 12 ? ['store', 'bedroom', 'shrine', 'cellar'] : m.outside === 'rock' && opt.type !== 'dungeon' && opt.type !== 'mixed' ? ['store', 'cellar', 'armory', 'guard'] : ['guard', 'barracks', 'store', 'armory', 'library', 'dining', 'bedroom', 'study', 'kitchen'];
+  pool ??= ROOM_SWAP_IN[opt.type]?.[kind] ?? ROOM_SWAP[kind] ?? [kind];
+  const throne = m.roomKinds?.some(q => q.kind === 'throne' && q !== s.it);
+  return [...new Set([kind, ...pool])].filter(k => k === kind || !((k === 'throne' && throne) || (k === 'cell' && f?.n)));
+}
+const ROOM_STATE = { guard: 'watch', kitchen: 'work', smithy: 'work', toolroom: 'work', maintenance: 'work', galley: 'work', shrine: 'pray', chapel: 'pray', dining: 'eat', hall: 'eat' };
+function rerollRooms(m, opt) {
+  const dice = opt.roomDice; if (!dice?.rooms || dice.sign !== m.planSign) return;
+  const C = m.cols, at = f => Math.floor(f.y + f.h / 2) * C + Math.floor(f.x + f.w / 2), on = opt.furniture !== false;
+  for (const [key, seed] of Object.entries(dice.rooms)) {
+    const s = roomSpot(m, key); if (!s) continue;
+    const rng = makeRng((seed ^ 0x2c9b1) >>> 0), inside = new Set(s.cells), f = s.label?.folk;
+    const re = m.rerolled ??= { base: (m.furniture ?? []).slice(), rooms: new Map() };
+    if (s.it) re.rooms.set(s.it.r.id, seed);
+    const kind = rng.pick(roomPool(m, opt, s));
+    if (kind !== s.kind) {
+      if (s.it) s.it.kind = kind; if (s.label) s.label.kind = kind;
+      // Väki pysyy, mutta tekee huoneeseen sopivaa
+      if (f?.n && !f.leader && !['undead', 'beasts'].includes(m.inhabitants) && !(f.state === 'sleep' && BED_ROOMS.includes(kind))) f.state = ROOM_STATE[kind] ?? 'idle';
+    }
+    if (!on) continue;
+    // Muiden kalusteiden värit pysyvät, vaikka järjestys muuttuu
+    if (!re.marked) { re.marked = true; [...m.furniture].sort((a, b) => (b.t === 'rug') - (a.t === 'rug')).forEach((q, k) => { q.ci = k; }); }
+    const keep = q => !inside.has(at(q)) || ['minecart', 'hoist'].includes(q.t), old = m.furniture.filter(q => !keep(q)), H = m.hidden, spot = t => Math.floor(t.y) * C + Math.floor(t.x);
+    m.furniture = m.furniture.filter(keep); const first = m.furniture.length;
+    const boxed = (H?.treasure ?? []).filter(t => t.where !== 'cache' && old.some(q => t.x >= q.x && t.x <= q.x + q.w && t.y >= q.y && t.y <= q.y + q.h));
+    const block = [...(H?.traps ?? []), ...(H?.treasure ?? []).filter(t => !boxed.includes(t))].map(spot);
+    if (s.it) furnish(m, opt, { items: [s.it], rng, block }); else caveDecor(m, opt, { labels: [s.label], rng, block });
+    const fresh = wornFurniture(m, m.furniture.slice(first), rng, rng).map((q, k) => ({ ...q, ci: rng.ri(0, 99) + k }));
+    m.furniture = [...m.furniture.slice(0, first), ...fresh];
+    // Aarre seuraa uuteen arkkuun tai hautaan; jos sellaista ei ole, se jää kätköksi lattialle
+    const boxes = fresh.filter(q => ['chest', 'tomb'].includes(q.t));
+    for (const t of boxed) {
+      const b = boxes.shift();
+      if (b) { Object.assign(t, { x: b.x + b.w / 2, y: b.y + b.h / 2, where: b.t }); if (b.t === 'tomb') Object.assign(t, { loot: 'grave', locked: false, trap: null }); else if (t.loot === 'grave') t.loot = 'common'; continue; }
+      const used = new Set([...block, ...fresh.filter(q => q.t !== 'rug').flatMap(q => Array.from({ length: q.w * q.h }, (_, n) => (q.y + Math.floor(n / q.w)) * C + q.x + n % q.w))]);
+      const free = s.cells.filter(k => !used.has(k) && !m.wet?.[k] && !inStairs(m, k) && !(m.classify && m.grid[k] !== CAVE && [0.2, 0.8].some(a => [0.2, 0.8].some(b => [M_MASONRY, 0, M_AIR].includes(m.classify(k % C + a, ((k / C) | 0) + b))))));
+      if (!free.length) { H.treasure.splice(H.treasure.indexOf(t), 1); continue; }
+      const k = rng.pick(free); block.push(k); Object.assign(t, { x: k % C + 0.5, y: ((k / C) | 0) + 0.5, where: 'cache', loot: 'cache', locked: false, trap: null });
+    }
+  }
+}
+const inStairs = (m, k) => { const x = k % m.cols, y = (k / m.cols) | 0; return m.stairs.some(s => x >= s.x - 1 && x <= s.x + s.w && y >= s.y - 1 && y <= s.y + s.h); };
+// Editorin huonevalinta: tila kartan kohdassa (ruutuina näkyvällä kartalla) ja sen korostus
+function roomAtPoint(m, x, y) {
+  if (m.area || m.encounter) return null;
+  const q = m.orientOf, M = q?.m ?? m, C = M.cols, R = M.rows, [u, v] = !q ? [x, y] : q.X.side === 'top' ? [C - x, R - y] : q.X.side === 'left' ? [y, R - x] : q.X.side === 'right' ? [C - y, x] : [x, y];
+  const i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= C || j >= R) return null;
+  const k = j * C + i; if (M.room[k] >= 0) return roomSpot(M, `r${M.room[k]}`);
+  if (M.grid[k] !== CAVE) return null;
+  for (const l of M.labels) if (isCaveLabel(M, l) && Math.hypot(l.anchor[0] - i, l.anchor[1] - j) <= 7.1) { const s = roomSpot(M, `c${l.anchor[1] * C + l.anchor[0]}`); if (s?.cells.includes(k)) return s; }
+  return null;
+}
+const roomByKey = (m, key) => roomSpot(m.orientOf?.m ?? m, key);
+function drawRoomMark(ctx, m, s, P) {
+  const q = m.orientOf, C = (q?.m ?? m).cols, on = new Set(s.cells);
+  ctx.save(); if (q) ctx.transform(...q.X.canvas(P));
+  ctx.fillStyle = 'rgba(214,120,20,0.16)'; ctx.strokeStyle = 'rgba(200,90,10,0.95)'; ctx.lineWidth = Math.max(2, P * 0.14); ctx.lineCap = 'round'; ctx.beginPath();
+  for (const k of s.cells) { const x = k % C, y = (k / C) | 0; ctx.fillRect(x * P, y * P, P, P);
+    for (const [dk, a, b, c, d] of [[-C, 0, 0, 1, 0], [C, 0, 1, 1, 1], [-1, 0, 0, 0, 1], [1, 1, 0, 1, 1]]) if (!on.has(k + dk)) { ctx.moveTo((x + a) * P, (y + b) * P); ctx.lineTo((x + c) * P, (y + d) * P); } }
+  ctx.stroke(); ctx.restore();
 }
 
 // Rautaristikot: sellien ovet, linnan ja linnoituksen portit (laskuristikko) ja noin joka kymmenes luolaston muu ovi.
@@ -7458,11 +7576,16 @@ function nightLights(m, opt) {
   }
   // Kynttilät pöydillä huoneissa, joissa ei ole muuta valoa
   const TABLES = ['table', 'tableb', 'smalltable', 'roundtable', 'desk'], done = new Set();
-  if (!underground({ floors: [opt] })) for (const f of m.furniture ?? []) {
-    if (glow.length >= max) break;
+  // Uudelleen arvotun huoneen kynttilä arvotaan erikseen, jotta muiden huoneiden valot eivät muutu
+  const candles = (list, skip, dice) => { let n = glow.length; for (const f of list) {
+    if (n >= max) break;
     const x = f.x + f.w / 2, y = f.y + f.h / 2, id = m.room[at(x, y)]; if (!TABLES.includes(f.t) || id < 0 || done.has(id)) continue;
-    done.add(id); if ((m.lights ?? []).some(l => m.room[at(l.x, l.y)] === id) || rng.f() > (night ? 0.3 : 0.8)) continue;
-    glow.push({ kind: 'candle', x, y });
+    done.add(id); if ((m.lights ?? []).some(l => m.room[at(l.x, l.y)] === id) || dice(id) > (night ? 0.3 : 0.8)) continue;
+    n++; if (!skip?.has(id)) glow.push({ kind: 'candle', x, y });
+  } };
+  if (!underground({ floors: [opt] })) {
+    const re = m.rerolled; candles(re?.base ?? m.furniture ?? [], re?.rooms, () => rng.f());
+    if (re) { for (const id of re.rooms.keys()) done.delete(id); candles(m.furniture.filter(f => re.rooms.has(m.room[at(f.x + f.w / 2, f.y + f.h / 2)])), null, id => makeRng((re.rooms.get(id) ^ 0x6109) >>> 0).f()); }
   }
   if (glow.length) m.glow = glow;
 }
@@ -9382,5 +9505,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };

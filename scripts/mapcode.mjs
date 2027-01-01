@@ -50,6 +50,8 @@ function checkDesign(raw) {
     const o = scalars(f); if (!TYPES.includes(o.type)) throw new Error('bad type');
     // Aluekartan vaihdetut nimet: { seed, names: { arvottu nimi: oma nimi } }
     const own = o.type === 'area' && plainObject(f.renames) && plainObject(f.renames.names) ? { renames: { seed: seed(f.renames.seed), names: Object.fromEntries(Object.entries(f.renames.names).filter(([k, v]) => /^[A-Za-z]{1,30}$/.test(k) && typeof v === 'string').slice(0, 400).map(([k, v]) => [k, v.slice(0, 40)])) } } : {};
+    const dice = f.roomDice;   // yksittäin arvotut huoneet
+    if (plainObject(dice) && plainObject(dice.rooms) && /^[0-9a-z]{1,8}$/.test(dice.sign)) own.roomDice = { sign: dice.sign, rooms: Object.fromEntries(Object.entries(dice.rooms).filter(([k]) => /^[rc]\d{1,6}$/.test(k)).slice(0, 400).map(([k, v]) => [k, seed(v)])) };
     return { ...o, ...own, seed: seed(o.seed), density: range(o.density, 0, 5, 3), loops: range(o.loops, 0, 1, 0.4) };
   });
   d.stairSeed = seed(d.stairSeed); d.stairsPerLink = Math.round(range(d.stairsPerLink, 1, 3, 1)); d.floorHeight = range(d.floorHeight, 1, 1000, 10);

@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, KNOWN_KINDS } from './player.mjs';
@@ -214,7 +214,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       selectFloor: StonequillApp.#onSelectFloor,
       addFloor: StonequillApp.#onAddFloor,
       removeFloor: StonequillApp.#onRemoveFloor,
-      rerollFolk: StonequillApp.#onRerollFolk,
+      rerollFolk: StonequillApp.#onRerollFolk, rerollRoom: StonequillApp.#onRerollRoom, restoreRoom: StonequillApp.#onRestoreRoom, closeRoom: StonequillApp.#onCloseRoom,
       rerollStairs: StonequillApp.#onRerollStairs,
       resetDefaults: StonequillApp.#onResetDefaults,
       tokenLibrary: StonequillApp.#onTokenLibrary,
@@ -355,9 +355,13 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     wrap.addEventListener('dblclick', () => this.#fitView());
     wrap.addEventListener('contextmenu', ev => ev.preventDefault());
     wrap.addEventListener('pointerdown', ev => {
+      // Napsautus valitsee huoneen, raahaus siirtää suurennettua karttaa
+      const sx = ev.clientX, sy = ev.clientY; let far = false;
+      const click = e => { if (!far && ev.button === 0 && Math.hypot(e.clientX - sx, e.clientY - sy) < 5) this.#pickRoom(e.clientX, e.clientY); };
+      wrap.addEventListener('pointerup', click, { once: true }); wrap.addEventListener('pointercancel', () => wrap.removeEventListener('pointerup', click), { once: true });
       if (this.#view.z <= 1) return; ev.preventDefault(); wrap.setPointerCapture(ev.pointerId); wrap.classList.add('dragging');
       let px = ev.clientX, py = ev.clientY; const r = () => cv.getBoundingClientRect();
-      const move = e => { const q = r(); this.#view.x -= (e.clientX - px) / q.width; this.#view.y -= (e.clientY - py) / q.height; px = e.clientX; py = e.clientY; this.#layoutView(); };
+      const move = e => { far ||= Math.hypot(e.clientX - sx, e.clientY - sy) >= 5; const q = r(); this.#view.x -= (e.clientX - px) / q.width; this.#view.y -= (e.clientY - py) / q.height; px = e.clientX; py = e.clientY; this.#layoutView(); };
       const end = () => { wrap.classList.remove('dragging'); wrap.removeEventListener('pointermove', move); };
       wrap.addEventListener('pointermove', move); wrap.addEventListener('pointerup', end, { once: true }); wrap.addEventListener('pointercancel', end, { once: true });
     });
@@ -372,7 +376,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const v = this.#view, W = wrap.clientWidth, H = wrap.clientHeight, s = Math.min((W - 24) / cv.width, (H - 24) / cv.height) * v.z, w = cv.width * s, h = cv.height * s;
     const keep = (c, size, room) => size <= room ? 0.5 : Math.min(1 - (room / 2 - 12) / size, Math.max((room / 2 - 12) / size, c));
     v.x = keep(v.x, w, W); v.y = keep(v.y, h, H);
-    Object.assign(cv.style, { width: `${w}px`, height: `${h}px`, left: `${W / 2 - v.x * w}px`, top: `${H / 2 - v.y * h}px` });
+    for (const c of [cv, wrap.querySelector('canvas.sq-mark')]) if (c) Object.assign(c.style, { width: `${w}px`, height: `${h}px`, left: `${W / 2 - v.x * w}px`, top: `${H / 2 - v.y * h}px` });
     wrap.classList.toggle('zoomed', v.z > 1);
     const pct = this.element.querySelector('.sq-zoom-pct'); if (pct) pct.textContent = `${Math.round(v.z * 100)} %`;
   }
@@ -404,7 +408,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const view = this.element.querySelector('canvas.sq-preview'); stairWords(); const cv = render(m, opt, P);
     view.width = cv.width; view.height = cv.height;
     const ctx = view.getContext('2d'); ctx.drawImage(cv, 0, 0);
-    this.#shown = { m, opt, P }; this.#layoutView();
+    this.#shown = { m, opt, P }; this.#showRoom(); this.#layoutView();
     if (m.area) { drawAreaGrid(ctx, cv.width, cv.height, P, opt.areaGrid); return 0; }   // esikatselussa näkyy Foundryn ruudukko
     const walls = opt.showWalls ? drawFoundryOverlay(ctx, m, opt, P).filter(w => w.type === 'wall').length : 0;
     drawHidden(ctx, m, P, t('Desc.trapCode')); return walls;
@@ -506,6 +510,38 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     this.#save();
     return d;
   }
+
+  // ---------- Yhden huoneen noppa ----------
+  #room = null;                                         // valittu huone: { key, sign, floor }
+  #pickRoom(cx, cy) {
+    const q = this.#shown, b = this.element.querySelector('canvas.sq-preview')?.getBoundingClientRect(); if (!q || !b?.width) return;
+    const s = roomAtPoint(q.m, (cx - b.left) / b.width * q.m.cols, (cy - b.top) / b.height * q.m.rows);
+    this.#room = s ? { key: s.key, sign: q.m.planSign, floor: this.#design.current } : null; this.#showRoom();
+  }
+  // Korostaa valitun huoneen ja päivittää sen painikkeet. Valinta poistuu, kun kerros tai pohja vaihtuu.
+  #showRoom() {
+    const { m, opt, P } = this.#shown, mark = this.element.querySelector('canvas.sq-mark'), bar = this.element.querySelector('.sq-room'); if (!mark || !bar) return;
+    const r = this.#room, s = r && r.sign === m.planSign && r.floor === this.#design.current ? roomByKey(m, r.key) : null; if (!s) this.#room = null;
+    const src = this.element.querySelector('canvas.sq-preview'); mark.width = s ? src.width : 1; mark.height = s ? src.height : 1; if (s) drawRoomMark(mark.getContext('2d'), m, s, P);
+    bar.hidden = m.area || m.encounter || !(m.roomKinds?.length || m.labels.length); bar.classList.toggle('picked', !!s);
+    for (const b of bar.querySelectorAll('button')) b.hidden = !s;
+    const kind = s && (s.kind ? t(`RoomKind.${s.kind}`) : t('RoomCave')), name = s?.label?.text ? `${s.label.text} · ${kind}` : kind;
+    bar.querySelector('.sq-room-name').textContent = s ? name : t('RoomHint'); if (!s) return;
+    const dice = this.#floor.roomDice; bar.querySelector('[data-action="restoreRoom"]').hidden = !(dice?.sign === m.planSign && s.key in (dice.rooms ?? {}));
+    bar.querySelector('[data-action="rerollRoom"]').disabled = opt.furniture === false && roomPool(m.orientOf?.m ?? m, opt, s).length < 2;
+  }
+  static #onRerollRoom() {
+    this.#readForm(); const r = this.#room, f = this.#floor; if (!r) return;
+    const old = f.roomDice?.sign === r.sign ? f.roomDice.rooms : {};
+    f.roomDice = { sign: r.sign, rooms: { ...old, [r.key]: Math.max(1, randomSeed()) } }; this.#save(); this.#drawPreview();
+  }
+  static #onRestoreRoom() {
+    this.#readForm(); const r = this.#room, f = this.#floor; if (!r || !f.roomDice?.rooms) return;
+    const rooms = { ...f.roomDice.rooms }; delete rooms[r.key];
+    if (Object.keys(rooms).length) f.roomDice = { sign: f.roomDice.sign, rooms }; else delete f.roomDice;
+    this.#save(); this.#drawPreview();
+  }
+  static #onCloseRoom() { this.#room = null; this.#showRoom(); }
 
   #updateTabNames() {
     this.element.querySelectorAll('.sq-floor-name').forEach(b => { b.textContent = this.#design.floors[Number(b.dataset.index)]?.name ?? ''; });
