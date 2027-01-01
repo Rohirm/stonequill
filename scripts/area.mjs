@@ -8,16 +8,57 @@ function noiseOf(seed) {
   const v = (x, y) => { const i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j, u = a * a * (3 - 2 * a), w = b * b * (3 - 2 * b); return mix(mix(h(i, j), h(i + 1, j), u), mix(h(i, j + 1), h(i + 1, j + 1), u), w); };
   return (x, y, o = 4) => { let s = 0, a = 0.5, t = 0; for (let k = 0; k < o; k++) { s += a * v(x + k * 17.3, y - k * 9.1); t += a; a *= 0.5; x *= 2; y *= 2; } return s / t; };
 }
+// ---------- Saaret ----------
+export const AREA_ISLES = ['island', 'mainisle', 'isles'];   // yksi iso saari, pääsaari ja pikkusaaria, saaristo
+// Saarten paikat: soikioita, jotka eivät osu toisiinsa; kohina muotoilee rannat
+function islePlan(side, W, H, seed) {
+  const r = rngOf(seed ^ 0x15a9d), A = W * H / (1568 * 1120), out = [], fits = q => q.x - q.a > 50 && q.x + q.a < W - 50 && q.y - q.b > 50 && q.y + q.b < H - 50 && out.every(o => { const t = Math.atan2(q.y - o.y, q.x - o.x), ray = z => 1 / Math.hypot(Math.cos(t) / z.a, Math.sin(t) / z.b); return Math.hypot(q.x - o.x, q.y - o.y) > ray(o) + ray(q) + 38; });
+  if (side === 'island') return [{ x: W * r.rf(0.46, 0.54), y: H * r.rf(0.46, 0.54), a: W * r.rf(0.35, 0.4), b: H * r.rf(0.34, 0.39) }];
+  if (side === 'mainisle') out.push({ x: W * r.rf(0.36, 0.64), y: H * r.rf(0.4, 0.6), a: W * r.rf(0.24, 0.29), b: H * r.rf(0.27, 0.32) });
+  const want = out.length + (side === 'mainisle' ? r.ri(3, 5) : Math.round(r.rf(3.6, 6.4) * clamp(A, 0.75, 1.25)));
+  for (let t = 0; t < 1500 && out.length < want; t++) { const z = (side === 'mainisle' ? r.rf(95, 165) : r.rf(160, 285)) * Math.sqrt(clamp(A, 0.55, 1.5)) * (1 - t / 2600), k = r.rf(0.72, 1.3), q = { x: r.f() * W, y: r.f() * H, a: z * k, b: z / k }; if (fits(q)) out.push(q); }
+  return out;
+}
+// Maa-alueet: T.land = saaren numero ruuduittain (0 = meri), T.isles = saaret suurimmasta pienimpään
+function findIsles(T) {
+  const { C, R, sea } = T, land = T.land = new Uint16Array(C * R), list = []; let id = 0;
+  for (let s = 0; s < land.length; s++) { if (land[s] || sea[s] <= 0) continue; const q = [s]; land[s] = ++id; for (const k of q) { const i = k % C; for (const n of [i && k - 1, i < C - 1 && k + 1, k - C, k + C]) if (n !== false && n >= 0 && n < land.length && !land[n] && sea[n] > 0) { land[n] = id; q.push(n); } }
+    let x = 0, y = 0; for (const k of q) { x += (k % C) * G; y += ((k / C) | 0) * G; } list.push({ id, n: q.length, x: x / q.length, y: y / q.length }); }
+  // Avomeren ranta: lammen tai suljetun lahden rannalta ei pääse laivalla
+  const open = openSea(T); T.port = (x, y) => { const i = Math.round(x / G), j = Math.round(y / G); if (T.sea[cellOf(T, x, y)] > 36) return false; for (let b = -8; b <= 8; b++) for (let a = -8; a <= 8; a++) if (i + a >= 0 && j + b >= 0 && i + a < C && j + b < R && open[(j + b) * C + i + a] && Math.hypot(a, b) < 8.5) return true; return false; };
+  T.isles = list.filter(q => q.n > 420).sort((a, b) => b.n - a.n);
+}
+// Laivareitit: satamat yhteen lyhimmin mahdollisin reitein ja pääsatamasta kartan reunan yli
+function seaLanes(T) {
+  const { W, H, places } = T, C = Math.floor(W / RS) + 1, R = Math.floor(H / RS) + 1, N = C * R, at = k => [(k % C) * RS, ((k / C) | 0) * RS], isleOf = p => T.land[cellOf(T, p.x, p.y)], coastal = p => T.port(p.x, p.y); T.lanes = [];
+  const ports = T.isles.flatMap(q => { const on = places.filter(p => isleOf(p) === q.id && coastal(p)), main = on.filter(p => p.kind === 'harbor' || p.kind === 'city'); return (main.length ? main : on.filter(p => p.kind === 'village').slice(0, 1)).map(p => ({ p, isle: q.id })); }); if (!ports.length) return;
+  const route = (from, goal, to) => { const d = new Float64Array(N).fill(Infinity), par = new Int32Array(N).fill(-1), h = [[0, from]], near = k => [from, to].some(q => q >= 0 && Math.hypot(at(k)[0] - at(q)[0], at(k)[1] - at(q)[1]) < 62); d[from] = 0;
+    while (h.length) { const [v, k] = h[0], l = h.pop(); if (h.length) { h[0] = l; for (let i = 0; ;) { let q = 2 * i + 1; if (q >= h.length) break; if (q + 1 < h.length && h[q + 1][0] < h[q][0]) q++; if (h[q][0] >= h[i][0]) break; [h[q], h[i]] = [h[i], h[q]]; i = q; } } if (v > d[k]) continue; if (goal(k)) { const p = [k]; for (let q = k; par[q] >= 0; q = par[q]) p.push(par[q]); return p.reverse(); }
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = k % C + a, y = ((k / C) | 0) + b, q = y * C + x; if ((!a && !b) || x < 0 || y < 0 || x >= C || y >= R) continue; const z = T.sea[cellOf(T, ...at(q))]; if (z > -2 && !near(q)) continue; const w = (z > -2 ? 9 : z > -16 ? 3 : 1) * (a && b ? 1.41 : 1); if (v + w < d[q]) { d[q] = v + w; par[q] = k; h.push([d[q], q]); for (let i = h.length - 1; i;) { const u = (i - 1) >> 1; if (h[u][0] <= h[i][0]) break; [h[u], h[i]] = [h[i], h[u]]; i = u; } } } } return null; };
+  const node = p => clamp(Math.round(p.y / RS), 0, R - 1) * C + clamp(Math.round(p.x / RS), 0, C - 1);
+  // Reitti oikaistaan avoveden yli ja alkaa vasta vedestä
+  const lay = (p, a, b) => { if (!p) return false; const q = p.map(at), clear = (u, v) => { const n = Math.ceil(Math.hypot(v[0] - u[0], v[1] - u[1]) / 5); for (let t = 0; t <= n; t++) if (seaAt(T, mix(u[0], v[0], t / n), mix(u[1], v[1], t / n)) > -11) return false; return true; }, s = [q[0]];
+    for (let i = 0; i < q.length - 1;) { let j = i + 1; for (let z = q.length - 1; z > i + 1; z--) if (clear(q[i], q[z])) { j = z; break; } s.push(q[j]); i = j; }
+    const pts = []; let len = 0; for (let i = 1; i < s.length; i++) len += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); walk(smooth(s, 3), 4, (x, y) => pts.push([x, y])); const wet = pts.map(([x, y]) => seaAt(T, clamp(x, 0, W - 6), clamp(y, 0, H - 6)) < -4), i = wet.indexOf(true), j = wet.lastIndexOf(true); if (i < 0 || j - i < 4) return false;
+    T.lanes.push({ pts: pts.slice(i, j + 1).filter((_, k) => wet[i + k]), a, b, len }); return true; };
+  const joined = new Set([ports[0].isle]), isles = [...new Set(ports.map(q => q.isle))], tried = new Set();
+  for (let t = 0; t < 40 && joined.size < isles.length; t++) { let best = null; for (const u of ports) if (joined.has(u.isle)) for (const v of ports) if (!joined.has(v.isle) && !tried.has(u.p.x * 1e4 + v.p.x)) { const d = Math.hypot(u.p.x - v.p.x, u.p.y - v.p.y); if (!best || d < best.d) best = { d, u, v }; }
+    if (!best) break; const e = node(best.v.p), ok = lay(route(node(best.u.p), k => k === e, e), best.u.p, best.v.p); if (ok) joined.add(best.v.isle); else tried.add(best.u.p.x * 1e4 + best.v.p.x); }
+  for (const head of ports.slice().sort((a, b) => (b.p.kind === 'city') - (a.p.kind === 'city'))) if (lay(route(node(head.p), k => { const i = k % C, j = (k / C) | 0; return !i || !j || i === C - 1 || j === R - 1; }, -1), head.p, null)) break;
+}
+function lanesInk(x, T) { for (const { pts } of T.lanes ?? []) { x.save(); x.strokeStyle = 'rgba(52,62,110,0.8)'; x.lineWidth = 1.25; x.setLineDash([6.5, 4.5]); x.beginPath(); poly(x, pts); x.stroke(); x.restore(); } }
 // o = { seed, w, h, mountains, hills, forest, marsh, settle (0–1), coast: 'none'|'n'|'s'|'e'|'w', river, names: 'main'|'all'|'none', title, cell, unit }
 export function areaTerrain(o) {
   const W = o.w ?? 1500, H = o.h ?? 1100, C = Math.ceil(W / G) + 1, R = Math.ceil(H / G) + 1, N = C * R, r = rngOf(o.seed), nz = [1, 2, 3, 4, 5, 6].map(k => noiseOf(o.seed * 31 + k * 977)), D = Math.hypot(W, H);
   const mAmt = o.mountains ?? 0.5, sea = new Float32Array(N).fill(1e3), mt = new Float32Array(N), e = new Float32Array(N), who = new Uint8Array(N);
   // Rannikko: etäisyys rantaviivasta (negatiivinen = meri), lahtia ja saaria kohinasta
-  const side = o.coast ?? 'none', off = (side === 'n' || side === 's' ? H : W) * r.rf(0.2, 0.32);
+  const isle = AREA_ISLES.includes(o.coast), blobs = isle ? islePlan(o.coast, W, H, o.seed) : null, side = isle ? 'isle' : o.coast ?? 'none', off = (side === 'n' || side === 's' ? H : W) * r.rf(0.2, 0.32);
   // Vuorijonot: mutkittelevia selkiä
   const spines = [], nS = mAmt <= 0 ? 0 : Math.max(1, Math.round(mAmt * 4));
   const away = { n: [0, 1], s: [0, -1], e: [-1, 0], w: [1, 0] }[side];
-  for (let k = 0; k < nS; k++) {
+  if (isle && nS) { const q = rngOf(o.seed ^ 0x77b1), span = blobs.reduce((a, b) => a + Math.sqrt(b.a * b.b), 0); blobs.forEach((b, i) => { const z = Math.sqrt(b.a * b.b), n = blobs.length === 1 ? nS : Math.round(nS * 1.6 * z / span + q.rf(-0.35, 0.35)) || (i ? 0 : 1);
+    for (let k = 0; k < n; k++) { let a = q.f() * TAU, x = b.x + Math.cos(a) * b.a * q.rf(0.1, 0.5), y = b.y + Math.sin(a) * b.b * q.rf(0.1, 0.5); a = Math.atan2(b.y - y, b.x - x) + q.rf(-0.6, 0.6); const pts = [[x, y]], len = z * q.rf(0.7, 1.25); for (let l = 0; l < len; l += 40) { a += q.rf(-0.35, 0.35); x += Math.cos(a) * 40; y += Math.sin(a) * 40; pts.push([x, y]); } spines.push({ pts, wd: q.rf(48, 85) * (0.75 + mAmt * 0.6) * clamp(z / 260, 0.55, 1) }); } }); }
+  for (let k = 0; k < (isle ? 0 : nS); k++) {
     let x = r.rf(0.05, 0.95) * W, y = r.rf(0.1, 0.9) * H; if (away) { x = mix(x, away[0] > 0 ? W : away[0] < 0 ? 0 : x, 0.45); y = mix(y, away[1] > 0 ? H : away[1] < 0 ? 0 : y, 0.45); }
     if (!away && k < 2) { if (r.f() < 0.5) x = r.f() < 0.5 ? r.rf(0, 0.15) * W : r.rf(0.85, 1) * W; else y = r.rf(0, 0.25) * H; }
     const len = D * r.rf(0.22, 0.42) * (0.6 + mAmt * 0.6); let a = Math.atan2(H / 2 - y, W / 2 - x) + r.rf(0.7, 1.5) * (r.f() < 0.5 ? -1 : 1);
@@ -26,12 +67,16 @@ export function areaTerrain(o) {
   const tilt = r.f() * TAU, tx = away ? -away[0] : Math.cos(tilt), ty = away ? -away[1] : Math.sin(tilt);
   for (let j = 0; j < R; j++) for (let i = 0; i < C; i++) {
     const x = i * G, y = j * G, k = j * C + i;
-    if (side !== 'none') { const d = { n: y, s: H - y, e: W - x, w: x }[side]; const q = d - off + (nz[0](x / 300, y / 300, 5) - 0.5) * 620 + (nz[5](x / 70, y / 70, 4) - 0.5) * 120, isl = (nz[4](x / 95, y / 95, 4) - 0.7) * 420; sea[k] = q < -25 ? Math.max(q, Math.min(isl, -25 - q)) : q; }
+    if (isle) { let v = -1e3; for (const b of blobs) { const z = Math.min(b.a, b.b); v = Math.max(v, (1 - Math.hypot((x - b.x) / b.a, (y - b.y) / b.b)) * z + (nz[0](x / 210, y / 210, 4) - 0.5) * Math.min(z * 2, 380)); }
+      const q = Math.min(v + (nz[5](x / 62, y / 62, 4) - 0.5) * 150, Math.min(x, y, W - x, H - y) - 34 - 40 * nz[3](x / 90, y / 90, 2)), isl = (nz[4](x / 95, y / 95, 4) - 0.735) * 420; sea[k] = q < -25 ? Math.max(q, Math.min(isl, -25 - q, Math.min(x, y, W - x, H - y) - 30)) : q; }
+    else if (side !== 'none') { const d = { n: y, s: H - y, e: W - x, w: x }[side]; const q = d - off + (nz[0](x / 300, y / 300, 5) - 0.5) * 620 + (nz[5](x / 70, y / 70, 4) - 0.5) * 120, isl = (nz[4](x / 95, y / 95, 4) - 0.7) * 420; sea[k] = q < -25 ? Math.max(q, Math.min(isl, -25 - q)) : q; }
     let m = 0; for (const s of spines) { let d = 1e9; for (let q = 1; q < s.pts.length; q++) { const [ax, ay] = s.pts[q - 1], [bx, by] = s.pts[q], dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0, 1); d = Math.min(d, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } const w = s.wd * (0.65 + 0.8 * nz[1](x / 130, y / 130, 3)); const g = Math.exp(-((d / w) ** 2)); if (g > m) { m = g; who[k] = spines.indexOf(s); } }
     if (sea[k] < 70) m *= step(0, 70, sea[k]);
     mt[k] = m;
-    e[k] = sea[k] <= 0 ? -1 : 0.3 - (tx * (x / W - 0.5) + ty * (y / H - 0.5)) * 0.42 + (nz[2](x / 260, y / 260, 5) - 0.5) * 0.5 + m * 0.9; if (sea[k] > 0 && sea[k] < 160) e[k] = Math.max(0.01, e[k] * mix(0.15, 1, sea[k] / 160));
+    e[k] = sea[k] <= 0 ? -1 : isle ? 0.04 + Math.min(sea[k], 260) / 260 * 0.35 + (nz[2](x / 200, y / 200, 4) - 0.5) * 0.3 + m * 0.9 : 0.3 - (tx * (x / W - 0.5) + ty * (y / H - 0.5)) * 0.42 + (nz[2](x / 260, y / 260, 5) - 0.5) * 0.5 + m * 0.9; if (sea[k] > 0 && sea[k] < 160) e[k] = Math.max(0.01, e[k] * mix(0.15, 1, sea[k] / 160));
   }
+  // Saarten rannalla kentän arvo on enintään etäisyys veteen, jotta paikat pysyvät kuivalla
+  if (isle) { const d = new Float32Array(N); for (let k = 0; k < N; k++) d[k] = sea[k] <= 0 ? 0 : 1e3; spread({ C, R }, d); for (let k = 0; k < N; k++) if (sea[k] > 0) sea[k] = Math.min(sea[k], d[k]); }
   const T = { W, H, C, R, sea, mt, e, nz, r, side, o, who, dark: spines.map(() => r.f() < 0.4) };
   rivers(T);
   // Metsä, suo ja kukkulat
@@ -66,7 +111,7 @@ function rivers(T) {
     // Suuri joki ei saa päättyä rannan lampareeseen: silloin valitaan pisin reitti, joka vie avomereen tai kartan reunalle
     if (inj >= 0) { const open = openSea(T), ok = k => { while (par[k] >= 0 && sea[k] > 0) k = par[k]; return sea[k] > 0 || open[k] === 1; }; if (!ok(inj)) inj = c.find(k => len[k] > 40 && ok(k)) ?? inj; }
     for (let k = inj; k >= 0 && sea[k] > 0; k = par[k]) acc[k] += 620 * (N / 66000) * 230; }
-  const min = 620 * (N / 66000), on = k => acc[k] > min, kids = new Map(); for (const k of order) if (sea[k] > 0 && on(k) && par[k] >= 0) { if (!kids.has(par[k])) kids.set(par[k], []); kids.get(par[k]).push(k); }
+  const min = 620 * (N / 66000) * (T.side === 'isle' ? 0.42 : 1), on = k => acc[k] > min, kids = new Map(); for (const k of order) if (sea[k] > 0 && on(k) && par[k] >= 0) { if (!kids.has(par[k])) kids.set(par[k], []); kids.get(par[k]).push(k); }
   const wOf = a => clamp(0.9 + Math.sqrt((a - min) / min) * 0.95, 0.9, 24), disp = (x, y) => [x + (nz[0](x / 38, y / 38, 2) - 0.5) * 40, y + (nz[1](x / 38, y / 38, 2) - 0.5) * 40];
   T.rivers = []; const todo = order.filter(k => (par[k] === -1) && (sea[k] <= 0 ? kids.has(k) : on(k)));
   for (const r0 of todo) { const st = []; if (sea[r0] <= 0) for (const q of kids.get(r0)) st.push([r0, q]); else st.push([-1, r0]);
@@ -156,7 +201,7 @@ export function drawArea(T, scale = 1) {
       to([252, 236, 200], 0.35 + n * 2); to([254, 236, 222], step(190, 0, warm[k]) * 0.95); to([236, 216, 190], step(60, 0, Math.min(a, b, T.W - a, T.H - b)) * 0.45);
       to([246, 251, 232], T.marsh[k] * 0.9); if (T.sea[k] < 0) c = [250, 249, 246]; im.data.set([...c, 255], k * 4); }
     q.putImageData(im, 0, 0); x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, W + G, H + G); }
-  rim(x, T, r, at); coast(x, T, r); forests(x, T, r, at); riversInk(x, T, r); marsh(x, T, r, at); lakes(x, T, r); roadsInk(x, T);
+  rim(x, T, r, at); coast(x, T, r); forests(x, T, r, at); riversInk(x, T, r); marsh(x, T, r, at); lakes(x, T, r); lanesInk(x, T); roadsInk(x, T);
   relief(x, T, r, at);
   for (const p of T.places.slice().sort((a, b) => a.y - b.y)) placeInk(x, p, r);
   textsInk(x, T); legend(x, T, r);
@@ -279,10 +324,11 @@ function mountain(x, { a, b, w, h, dark }, r) {
 // ---------- Paikat, tiet ja nimet ----------
 export const AREA_K = 28;   // luonnoksen pikseliä ruutua kohti
 const HEADS = ['Ar', 'Bren', 'Cal', 'Dun', 'Esk', 'Fen', 'Gar', 'Hal', 'Irr', 'Kel', 'Lan', 'Mar', 'Nev', 'Orm', 'Per', 'Ras', 'Sel', 'Tarv', 'Ulv', 'Ver', 'Wen', 'Yst', 'Aust', 'Bar', 'Crom', 'Drev', 'Hask', 'Jor', 'Kard', 'Lum', 'Mosk', 'Rav', 'Skel', 'Tor', 'Vald'], MIDS = ['a', 'e', 'i', 'o', 'u', 'an', 'en', 'in', 'er', 'ol'], TAILS = ['dal', 'by', 'sted', 'mor', 'nes', 'holt', 'vik', 'gard', 'ford', 'run', 'lin', 'mund', 'wick', 'dun', 'ras', 'vell', 'tun', 'berg', 'eth', 'os'], WATER = ['a', 'el', 'is', 'en', 'une', 'ava', 'ir'], LANDS = ['ia', 'mark', 'land', 'or', 'ara', 'ene', 'mar', 'eth'];
+const ISLE_TAILS = ['ey', 'holm', 'ea', 'skar', 'ay', 'sund', 'oya', 'ness'];
 const TAKEN = /^(eldamar|gondor|rohan|arnor|mordor|valinor|eriador|arda|aman|morgoth|isen|bree|moria|lorien|dorthonion|dale)$/i;
 // Siemenestä arvottu nimi on paikan pysyvä tunnus (key). Kartalla näkyy pelinjohtajan oma nimi (o.renames), nimien nopan antama (o.nameSeed) tai tunnus.
 function naming(T, next, other) { T.names = []; return kind => { const key = next(kind), own = T.o.renames?.[key], base = other ? other(kind) : key, name = typeof own === 'string' && own.trim() ? own.trim().slice(0, 40) : base; T.names.push({ key, kind, base, name }); return name; }; }
-function namer(r) { const used = new Set(), pick = a => a[Math.floor(r.f() * a.length)]; return kind => { for (let t = 0; t < 60; t++) { const h = pick(HEADS), e = kind === 'river' ? pick(WATER) : kind === 'region' ? (r.f() < 0.5 ? pick(MIDS) : '') + pick(LANDS) : (r.f() < 0.35 ? pick(MIDS) : '') + pick(TAILS), n = (h + e).replace(/([aeiou])\1/, '$1').replace(/(.)\1\1/, '$1$1'); if (!used.has(h) && !used.has(n) && !TAKEN.test(n)) { used.add(n); if (used.size < 26) used.add(h); return n; } } const n = pick(HEADS) + pick(TAILS) + pick(WATER); used.add(n); return n; }; }
+function namer(r) { const used = new Set(), pick = a => a[Math.floor(r.f() * a.length)]; return kind => { for (let t = 0; t < 60; t++) { const h = pick(HEADS), e = kind === 'river' ? pick(WATER) : kind === 'isle' ? pick(ISLE_TAILS) : kind === 'region' ? (r.f() < 0.5 ? pick(MIDS) : '') + pick(LANDS) : (r.f() < 0.35 ? pick(MIDS) : '') + pick(TAILS), n = (h + e).replace(/([aeiou])\1/, '$1').replace(/(.)\1\1/, '$1$1'); if (!used.has(h) && !used.has(n) && !TAKEN.test(n)) { used.add(n); if (used.size < 26) used.add(h); return n; } } const n = pick(HEADS) + pick(TAILS) + pick(WATER); used.add(n); return n; }; }
 const SIZE = { city: 15, town: 11, harbor: 11, castle: 11, village: 6, inn: 6, tower: 7, ruin: 6, mine: 7, cave: 7, temple: 7, barrow: 7 };
 export const AREA_PLACES = Object.keys(SIZE);
 const cellOf = (T, a, b) => clamp(Math.round(b / G), 0, T.R - 1) * T.C + clamp(Math.round(a / G), 0, T.C - 1);
@@ -291,11 +337,16 @@ function areaPlaces(T) {
   for (let b = 42; b < H - 36; b += 9) for (let a = 42; a < W - 42; a += 9) { const k = cellOf(T, a, b); if (T.sea[k] < 11) continue; c.push({ a, b, bank: T.riverDist[k] - T.riverW[k] / 2, rw: T.riverW[k], sea: T.sea[k], mt: T.mt[k], fo: T.forest[k], ms: T.marsh[k], hl: T.hill[k], lim: Math.min(a, b, W - a, H - b), island: false }); }
   const home = q => q.mt > 0.2 || q.fo > -0.2 || q.ms > 0.15 || q.bank < 7 ? -9 : (q.bank < 24 ? 2 + Math.min(q.rw, 9) * 0.12 : q.bank < 60 ? 0.6 : 0) + (q.sea < 34 ? 1.3 : 0) - (q.hl > 0.4 ? 0.3 : 0), wild = q => q.bank < 8 || q.ms > 0.4 ? -9 : 1;
   const put = (kind, n, score, own, any, jit = 1.2) => { const l = c.map(q => ({ q, s: score(q) })).filter(q => q.s > -5).map(q => ({ q: q.q, s: q.s + r.f() * jit })).sort((p, q) => q.s - p.s); for (const { q } of l) { if (n <= 0) break; if (places.some(p => Math.hypot(p.x - q.a, p.y - q.b) < (p.kind === kind ? own : any) + (SIZE[p.kind] > 9 ? 12 : 0))) continue; places.push({ kind: kind === 'town' && q.sea < 34 ? 'harbor' : kind, x: q.a + r.rf(-2, 2), y: q.b + r.rf(-2, 2) }); n--; } };
+  const isleAt = q => T.land[cellOf(T, q.a ?? q.x, q.b ?? q.y)], shore = p => T.port(p.x, p.y); if (T.side === 'isle') findIsles(T);
   const some = v => Math.floor(v) + (r.f() < v % 1 ? 1 : 0), core = q => home(q) - (q.lim < 130 ? 1.4 : 0) - (q.hl > 0.3 ? 0.4 : 0);
-  if (set > 0) { put('city', Math.max(1, some(A * set * 1.5)), q => core(q) + (q.rw > 5 && q.bank < 24 ? 0.8 : 0), 420, 60, 0.9); put('town', Math.max(1, some(A * set * 9)), home, 175, 110); put('castle', Math.max(1, some(A * set * 6)), q => q.fo > -0.1 || q.bank < 9 || q.ms > 0.1 || q.mt > 0.3 ? -9 : (q.hl > 0.3 ? 1 : 0) + (q.mt > 0.05 ? 1 : 0) + (q.bank < 30 ? 0.5 : 0), 190, 62); put('village', some(A * set * 44), home, 66, 46, 1.8); }
+  if (set > 0) { put('city', Math.max(1, some(A * set * 1.5)), q => core(q) + (q.rw > 5 && q.bank < 24 ? 0.8 : 0), 420, 60, 0.9); put('town', Math.max(1, some(A * set * 9)), home, 175, 110);
+    // Jokaisella isommalla saarella on satama, pienellä ainakin kylä
+    if (T.side === 'isle') for (const z of T.isles) { if (places.some(p => isleAt(p) === z.id && shore(p) && ['city', 'harbor'].includes(p.kind))) continue; const by = q => isleAt(q) === z.id && q.sea < 30 && T.port(q.a, q.b) ? home(q) : -9; if (z.n > 1300) put('harbor', 1, by, 70, 50); if (!places.some(p => isleAt(p) === z.id)) put('village', 1, by, 50, 40); }
+    put('castle', Math.max(1, some(A * set * 6)), q => q.fo > -0.1 || q.bank < 9 || q.ms > 0.1 || q.mt > 0.3 ? -9 : (q.hl > 0.3 ? 1 : 0) + (q.mt > 0.05 ? 1 : 0) + (q.bank < 30 ? 0.5 : 0), 190, 62); put('village', some(A * set * 44), home, 66, 46, 1.8); }
   put('mine', some(A * 1.8), q => q.mt > 0.14 && q.mt < 0.36 && q.bank > 9 ? 1 : -9, 200, 50); put('cave', some(A * 1.8), q => q.mt > 0.2 && q.mt < 0.5 && q.bank > 9 ? 1 : -9, 200, 50);
   put('ruin', Math.max(1, some(A * 7)), q => wild(q) + (q.fo > 0.3 ? 0.5 : 0) - (q.mt > 0.35 ? 9 : 0), 130, 56); put('tower', Math.max(1, some(A * 3.5)), q => wild(q) + (q.hl > 0.3 ? 0.8 : 0) - (q.mt > 0.3 || q.fo > 0 ? 9 : 0), 190, 56); put('barrow', some(A * 1.7), q => wild(q) - (q.mt > 0.15 || q.fo > -0.1 ? 9 : 0), 220, 50); put('temple', some(A * 1.7), q => wild(q) - (q.mt > 0.3 ? 9 : 0), 220, 50);
   areaRoads(T, r, set, A);
+  if (T.side === 'isle' && set > 0) seaLanes(T);
   for (const p of places) { p.name = name(p.kind); p.key = T.names[T.names.length - 1].key; } places.forEach((p, i) => { p.id = i + 1; });
   // Tiet ja paikat raivaavat metsää ympäriltään
   const N = T.C * T.R, pd = new Float32Array(N).fill(1e3), rd = T.roadDist = new Float32Array(N).fill(1e3), big = new Float32Array(N).fill(1e3);
@@ -319,11 +370,16 @@ function areaRoads(T, r, set, A) {
     on[node(hub)] = 1; const sides = ['n', 's', 'e', 'w'].filter(s => s !== T.side).map(s => [r.f(), s]).sort((a, b) => a[0] - b[0]).slice(0, 2 + (A > 1.5 ? 1 : 0));
     for (const [, s] of sides) lay(find(node(hub), k => { const i = k % C, j = (k / C) | 0; return ({ n: !j, s: j === R - 1, e: i === C - 1, w: !i })[s] && !wet[k] && (s === 'n' || s === 's' ? i > 4 && i < C - 5 : j > 4 && j < R - 5); }), 'high');
     const by = l => l.slice().sort((p, q) => Math.hypot(p.x - hub.x, p.y - hub.y) - Math.hypot(q.x - hub.x, q.y - hub.y)), link = (l, kind) => { for (const p of by(l)) { const k = node(p); if (on[k]) { p.road = true; continue; } p.road = lay(find(k, q => on[q]), kind); } };
+    // Saaret: kullakin oma tieverkkonsa, joka alkaa saaren tärkeimmästä paikasta
+    const first = [], isle = p => zone[node(p)], zone = new Int32Array(N).fill(-1); if (T.side === 'isle') {
+      for (let s = 0; s < N; s++) { if (zone[s] >= 0 || cost[s] === Infinity) continue; const q = [s]; zone[s] = s; for (const k of q) for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const x = k % C + a, y = ((k / C) | 0) + b, n = y * C + x; if (x < 0 || y < 0 || x >= C || y >= R || zone[n] >= 0 || cost[n] === Infinity) continue; zone[n] = s; q.push(n); } }
+      const seen = new Set([isle(hub)]); for (const p of [...big, ...places.filter(p => p.kind === 'castle'), ...places.filter(p => p.kind === 'village')]) if (!seen.has(isle(p))) { seen.add(isle(p)); on[node(p)] = 1; first.push([p, isle(p)]); } }
     hub.road = true; link(big.slice(1), 'road'); link(places.filter(p => p.kind === 'castle'), 'road');
     // Majatalot valtateiden ja teiden varteen
     let n = Math.max(1, Math.round(A * set * 7)); const spots = []; for (const q of T.roads) walk(q.pts, 30, (a, b, dx, dy) => spots.push([r.f() - (q.kind === 'high' ? 0.4 : 0), a, b, dx, dy])); spots.sort((a, b) => a[0] - b[0]);
     for (const [, a, b, dx, dy] of spots) { if (n <= 0) break; const x = a - dy * 8, y = b + dx * 8, k = cellOf(T, x, y); if (Math.min(x, y, W - x, H - y) < 40 || T.sea[k] < 12 || T.mt[k] > 0.3 || T.marsh[k] > 0.3 || T.riverDist[k] - T.riverW[k] / 2 < 9 || places.some(p => Math.hypot(p.x - x, p.y - y) < (p.kind === 'inn' ? 200 : 62))) continue; places.push({ kind: 'inn', x, y, road: true }); n--; }
     link(places.filter(p => p.kind === 'village'), 'track'); link(places.filter(p => p.kind === 'mine' || p.kind === 'temple'), 'path'); link(places.filter(p => ['tower', 'ruin', 'barrow', 'cave'].includes(p.kind) && r.f() < 0.45), 'path');
+    for (const [p, z] of first) p.road = places.some(q => q !== p && q.road && isle(q) === z);
     // Poikkiteitä, jotta verkko ei ole pelkkä puu
     const ends = places.filter(p => p.road && ['town', 'harbor', 'castle', 'village'].includes(p.kind)); for (let t = 0; t < A * set * 9; t++) { const p = ends[Math.floor(r.f() * ends.length)], q = ends.filter(z => z !== p).sort((u, v) => Math.hypot(u.x - p.x, u.y - p.y) - Math.hypot(v.x - p.x, v.y - p.y))[r.ri(1, 3)]; if (q) { const e = node(q); lay(find(node(p), k => k === e, 0.75), r.f() < 0.5 ? 'track' : 'path'); } }
   }
@@ -335,7 +391,7 @@ function areaRoads(T, r, set, A) {
 function areaTexts(T) {
   const { o } = T, r = rngOf(o.seed ^ 0x3f0d), N = T.C * T.R, occ = new Float32Array(N), texts = T.texts = [], show = o.names ?? 'main';
   const mark = (x, y, rad, v) => { for (let b = y - rad; b <= y + rad; b += G) for (let a = x - rad; a <= x + rad; a += G) if (a >= 0 && b >= 0 && a <= T.W && b <= T.H) { const k = cellOf(T, a, b); occ[k] = Math.max(occ[k], v); } };
-  for (const p of T.places) mark(p.x, p.y - 2, SIZE[p.kind] * 0.8 + 2, 6); for (const q of T.crossings) mark(q.x, q.y, 6, 3);
+  for (const p of T.places) mark(p.x, p.y - 2, SIZE[p.kind] * 0.8 + 2, 6); for (const q of T.crossings) mark(q.x, q.y, 6, 3); for (const q of T.lanes ?? []) for (const [a, b] of q.pts) mark(a, b, 3, 2.5);
   const cost = (at, w, h, soft) => { let s = 0, n = 0; for (let u = 0; u <= w; u += 5) for (let v = -h * 0.3; v <= h * 1.5; v += 5) { const [x, y, a] = at(u), X = x + v * Math.sin(a), Y = y - v * Math.cos(a); n++; if (X < 14 || Y < 14 || X > T.W - 14 || Y > T.H - 14) { s += 12; continue; } const k = cellOf(T, X, Y); s += occ[k] + (T.riverDist[k] < T.riverW[k] / 2 + 2 ? 2.2 : 0) + (Math.abs(T.sea[k]) < 7 ? 2 : 0) + (T.mt[k] > 0.3 ? soft : 0) + (T.forest[k] > 0 ? soft * 0.7 : 0) + (T.roadDist[k] < 5 ? soft * 0.6 : 0) + (T.hill[k] > 0.35 ? soft * 0.35 : 0); } return s / n; };
   const line = (x, y, a, w, bend = 0) => s => { const t = s / w - 0.5, u = s, v = bend * w * (1 - 4 * t * t), g = a + Math.atan(8 * bend * t) * 1; return [x + u * Math.cos(a) + v * Math.sin(a), y + u * Math.sin(a) - v * Math.cos(a), g]; };
   const add = (text, size, at, w, style) => { texts.push({ text, size, at, style }); for (let u = 0; u <= w; u += 4) { const [x, y, a] = at(u); for (const v of [0, size * 0.6, size * 1.2]) mark(x + v * Math.sin(a), y - v * Math.cos(a), 3, 9); } };
@@ -343,7 +399,9 @@ function areaTexts(T) {
   if (show !== 'none') { for (const p of T.places) if (['city', 'town', 'harbor', 'castle'].includes(p.kind)) label(p, p.kind === 'city' ? 9 : 6.6, 9); }
   // Alueiden nimet suurina punaisina; kartan oma nimi tulee ensimmäiseksi
   const A = T.W * T.H / (1568 * 1120), title = (o.title || '').trim(), nR = Math.max(1, Math.round(1 + A * 1.2));
-  if (show !== 'none' || title) for (let i = 0; i < (show === 'none' ? 1 : nR); i++) { const text = i || !title ? T.name('region') : title, size0 = (i ? 17 : 23) * Math.min(1.15, 0.75 + A * 0.25); let best = null; for (let t = 0; t < 420; t++) { const size = size0 * (t > 300 ? 0.75 : 1), w = textWidth(text, size), a = r.rf(-0.55, 0.3), at = line(r.rf(20, T.W - 20), r.rf(50, T.H - 30), a, w, r.rf(-0.05, 0.05)), s = cost(at, w, size, 1.1) + (T.sea[cellOf(T, ...at(w / 2))] < 0 ? 3 : 0); if (!best || s < best.s) best = { at, s, w, size }; } if (best.w < T.W * 0.8 && (i || !title || !o.hideTitle)) add(text, best.size, best.at, best.w, 'region'); }   // piilotettu otsikko ei muuta muita nimiä
+  // Saarten nimet: saaren keskelle tai pienen saaren viereen
+  if (T.side === 'isle' && show !== 'none') T.isles.forEach((z, i) => { z.name = T.name('isle'); z.key = T.names[T.names.length - 1].key; const reach = Math.sqrt(z.n) * G, size0 = clamp(reach / 26, 8.5, 21); let best = null; for (let t = 0; t < 260; t++) { const size = size0 * (t > 170 ? 0.78 : 1), w = textWidth(z.name, size), a = r.rf(-0.3, 0.2), x = z.x + r.rf(-0.75, 0.75) * reach, y = z.y + r.rf(-0.75, 0.75) * reach, at = line(x - w / 2 * Math.cos(a), y - w / 2 * Math.sin(a) + size / 2, a, w, r.rf(-0.04, 0.04)), s = cost(at, w, size, 1.1) + Math.hypot(x - z.x, y - z.y) / reach * 0.8; if (!best || s < best.s) best = { at, s, w, size }; } add(z.name, best.size, best.at, best.w, 'region'); });
+  if (T.side === 'isle' ? title : show !== 'none' || title) for (let i = 0; i < (show === 'none' || T.side === 'isle' ? 1 : nR); i++) { const text = i || !title ? T.name('region') : title, size0 = (i ? 17 : 23) * Math.min(1.15, 0.75 + A * 0.25); let best = null; for (let t = 0; t < 420; t++) { const size = size0 * (t > 300 ? 0.75 : 1), w = textWidth(text, size), a = r.rf(-0.55, 0.3), at = line(r.rf(20, T.W - 20), r.rf(50, T.H - 30), a, w, r.rf(-0.05, 0.05)), s = cost(at, w, size, 1.1) + (T.sea[cellOf(T, ...at(w / 2))] < 0 && T.side !== 'isle' ? 3 : 0); if (!best || s < best.s) best = { at, s, w, size }; } if (best.w < T.W * 0.8 && (i || !title || !o.hideTitle)) add(text, best.size, best.at, best.w, 'region'); }   // piilotettu otsikko ei muuta muita nimiä
   if (show !== 'none') {
     // Joet: kirjaimet seuraavat uomaa
     const long = T.rivers.filter(s => !s.arm).map(s => { let l = 0; for (let i = 1; i < s.length; i++) l += Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]); return { s, l }; }).filter(q => q.l > 200).sort((a, b) => b.l * (1 + b.s[2][2]) - a.l * (1 + a.s[2][2])).slice(0, Math.round(2 + A * 3));

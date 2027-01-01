@@ -981,6 +981,11 @@
         "cavein": "sortuma tunnelissa|{n} sortumaa tunneleissa"
       },
       "Area": {
+        "isle": "Saari",
+        "isles": "Saaret",
+        "lanes": "Laivareitit",
+        "laneOut": "kartan reunan yli muihin maihin",
+        "Isle": {"island": "meren ympäröimä iso saari", "mainisle": "pääsaari ja pienempiä saaria", "isles": "saaristo"},
         "size": "Koko",
         "land": "Maasto",
         "road": "Tie",
@@ -1229,14 +1234,17 @@
       "crossroads": "Tienristeys"
     },
     "AreaCoast": "Meri",
-    "AreaCoastTip": "Millä kartan reunalla on meri. Rannikolla on saaria ja satamakaupunkeja.",
+    "AreaCoastTip": "Millä kartan reunalla on meri, tai onko koko kartta saaria. Rannikolla on saaria ja satamakaupunkeja. Saarten satamien välillä kulkee laivareittejä, ja pääsatamasta pääsee kartan reunan yli. Suuri virta ei tule saarille.",
     "AreaCoastChoice": {
       "random": "Satunnainen",
       "none": "Ei merta (sisämaa)",
       "n": "Pohjoisessa",
       "s": "Etelässä",
       "e": "Idässä",
-      "w": "Lännessä"
+      "w": "Lännessä",
+      "island": "Yksi iso saari",
+      "mainisle": "Pääsaari ja pikkusaaria",
+      "isles": "Saaristo"
     },
     "AreaMountains": "Vuoria",
     "AreaMountainsTip": "Vuorijonojen määrä. Tiet kiertävät vuoret, kun se on mahdollista.",
@@ -1305,6 +1313,7 @@
     "RenamePlacesText": "Kirjoita oma nimi haluamiisi kohtiin. Tyhjä kenttä pitää arvotun nimen. Nimet säilyvät niin kauan kuin kartan siemen on sama.",
     "RenamePlacesOk": "Käytä nimiä",
     "NameRiver": "Joki",
+    "NameIsle": "Saari",
     "NameRegion": "Alue tai metsä",
     "RerollNames": "Arvo nimet",
     "RerollNamesTip": "Arpoo kaikki nimet uudelleen. Maasto, paikat, paikkojen omat kartat ja itse kirjoittamasi nimet eivät muutu.",

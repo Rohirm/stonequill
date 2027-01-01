@@ -61,6 +61,7 @@ export function hidePlaces(T, known) {
   T.texts = T.texts.filter(q => q.style !== 'place' || !names.has(q.text));
   T.roads = T.roads.filter(q => !['path', 'track'].includes(q.kind) || ![q.pts[0], q.pts[q.pts.length - 1]].some(e => gone.some(p => near(p, e)) && !T.places.some(p => near(p, e))));
   const toSeg = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.y - a[1]) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(p.x - a[0] - t * dx, p.y - a[1] - t * dy); };
+  if (T.lanes) T.lanes = T.lanes.filter(q => !gone.includes(q.a) && !gone.includes(q.b));
   T.crossings = T.crossings.filter(c => T.roads.some(q => q.pts.some((p, i) => i && toSeg(c, q.pts[i - 1], p) < 8)));
   return gone.length;
 }

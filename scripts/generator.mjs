@@ -1,7 +1,7 @@
 // Stonequill – generaattori ja renderöijä.
 // Puhdas JavaScript ilman Foundry-riippuvuuksia: tuottaa karttadatan, mustetyylisen kuvan
 // ja Foundryn seinät/ovet. Foundry-integraatio on tiedostoissa main.mjs ja app.mjs.
-import { areaTerrain, drawArea, drawAreaGrid, AREA_K } from './area.mjs';
+import { AREA_ISLES, areaTerrain, drawArea, drawAreaGrid, AREA_K } from './area.mjs';
 
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
 const TAU = Math.PI * 2;
@@ -7461,15 +7461,17 @@ function drawFurniture(ctx, m, P, adv = false, paint = adv) {
 }
 
 // Aluekartta: maasto, paikat ja tiet area.mjs:stä. Ei huoneita eikä seiniä; paikat ovat nimettyjä kohteita (journal).
-const AREA_AMOUNTS = { none: 0, few: 0.25, some: 0.5, many: 0.85 }, AREA_COASTS = ['none', 'n', 's', 'e', 'w'], AREA_RIVERS = ['none', 'river'], AREA_DELTAS = ['none', 'delta'];
+const AREA_AMOUNTS = { none: 0, few: 0.25, some: 0.5, many: 0.85 }, AREA_COASTS = ['none', 'n', 's', 'e', 'w', ...AREA_ISLES], AREA_RIVERS = ['none', 'river'], AREA_DELTAS = ['none', 'delta'];
 const AREA_SCALES = ['1mi', '2mi', '5mi', '10mi', '20mi', '2km', '5km', '10km', '20km', '50km'], AREA_GRIDS = ['none', 'hex', 'square'], AREA_NAMES = ['main', 'all', 'none'];
 const areaScaleOf = f => { const s = AREA_SCALES.includes(f.areaScale) ? f.areaScale : '2mi'; return [parseInt(s), s.replace(/\d/g, '')]; };
 function genArea(opt) {
   const [cols, rows] = opt.dims || SIZES[opt.size], m = makeMap(cols, rows), [cell, unit] = areaScaleOf(opt);
   // Jokaisella valinnalla on oma arpansa: yhden muuttaminen ei vaihda muita
   const roll = (key, list, n) => list.includes(opt[key]) ? opt[key] : makeRng((opt.seed ^ (0x6a09e667 + n * 0x1f35)) >>> 0).pick(list), amount = (key, n) => AREA_AMOUNTS[roll(key, Object.keys(AREA_AMOUNTS), n)];
+  // Vanhassa kartassa (ei areaIsles) Satunnainen arpoo meren vain reunoille, joten se pysyy ennallaan
+  const coasts = opt.areaIsles ? AREA_COASTS : AREA_COASTS.filter(v => !AREA_ISLES.includes(v) || v === opt.areaCoast);
   m.grid.fill(OUT);
-  const T = m.area = areaTerrain({ seed: opt.seed, w: cols * AREA_K, h: rows * AREA_K, coast: roll('areaCoast', AREA_COASTS, 1), river: roll('areaRiver', AREA_RIVERS, 2) === 'river', delta: !!opt.areaDelta && roll('areaDelta', AREA_DELTAS, 9) === 'delta', mountains: amount('areaMountains', 3), hills: amount('areaHills', 4),
+  const T = m.area = areaTerrain({ seed: opt.seed, w: cols * AREA_K, h: rows * AREA_K, coast: roll('areaCoast', coasts, 1), river: roll('areaRiver', AREA_RIVERS, 2) === 'river', delta: !!opt.areaDelta && roll('areaDelta', AREA_DELTAS, 9) === 'delta', mountains: amount('areaMountains', 3), hills: amount('areaHills', 4),
     forest: amount('areaForest', 5), marsh: amount('areaMarsh', 6), settle: amount('areaSettle', 7), names: AREA_NAMES.includes(opt.areaNames) ? opt.areaNames : 'main', title: opt.areaTitle ?? opt.title, hideTitle: opt.hideTitle, cell, unit, nameSeed: opt.nameSeed || 0, renames: opt.renames?.seed === opt.seed ? opt.renames.names : null });   // vaihdetut nimet koskevat vain sitä siementä, jolle ne annettiin
   m.labels = T.places.map(p => ({ text: p.name, kind: `area_${p.kind}`, x: p.x / AREA_K, y: p.y / AREA_K, place: p }));
   return m;

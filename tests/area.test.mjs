@@ -32,7 +32,7 @@ for (const size of ['s', 'm', 'l']) test(`area ${size}: places are on dry land, 
 
 test('area: random covers every choice, and a choice changes only its own subject', () => {
   const coasts = new Set(), rivers = new Set(), amounts = new Set();
-  for (let seed = 1; seed <= 90; seed++) { const o = build(area({ seed }, { size: 's' })).m.area.o; coasts.add(o.coast); rivers.add(o.river); amounts.add(o.mountains); }
+  for (let seed = 1; seed <= 90; seed++) { const o = build(area({ seed, areaIsles: true }, { size: 's' })).m.area.o; coasts.add(o.coast); rivers.add(o.river); amounts.add(o.mountains); }
   assert.deepEqual([...coasts].sort(), [...g.AREA_COASTS].sort()); assert.equal(rivers.size, 2); assert.equal(amounts.size, 4);
   const a = build(area({ seed: 4 })).m.area.o, b = build(area({ seed: 4, areaForest: 'many' })).m.area.o;
   assert.deepEqual({ ...a, forest: 0 }, { ...b, forest: 0 }); assert.equal(b.forest, 0.85);

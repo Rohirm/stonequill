@@ -981,6 +981,11 @@
         "cavein": "cave-in in a tunnel|{n} cave-ins in the tunnels"
       },
       "Area": {
+        "isle": "Island",
+        "isles": "Islands",
+        "lanes": "Sea routes",
+        "laneOut": "off the map to other lands",
+        "Isle": {"island": "a large island surrounded by sea", "mainisle": "a main island and smaller ones", "isles": "an archipelago"},
         "size": "Size",
         "land": "Terrain",
         "road": "Road",
@@ -1229,14 +1234,17 @@
       "crossroads": "Crossroads"
     },
     "AreaCoast": "Sea",
-    "AreaCoastTip": "Which edge of the map is sea. Coasts have islands and ports.",
+    "AreaCoastTip": "Which edge of the map is sea, or whether the whole map is islands. Coasts have islands and ports. Ships sail between the ports of the islands, and from the main port off the map. Islands have no great river.",
     "AreaCoastChoice": {
       "random": "Random",
       "none": "No sea (inland)",
       "n": "To the north",
       "s": "To the south",
       "e": "To the east",
-      "w": "To the west"
+      "w": "To the west",
+      "island": "One large island",
+      "mainisle": "Main island and small ones",
+      "isles": "Archipelago"
     },
     "AreaMountains": "Mountains",
     "AreaMountainsTip": "Amount of mountain ranges. Roads go around mountains when they can.",
@@ -1305,6 +1313,7 @@
     "RenamePlacesText": "Type your own name where you want one. An empty field keeps the random name. The names last as long as the map keeps its seed.",
     "RenamePlacesOk": "Use names",
     "NameRiver": "River",
+    "NameIsle": "Island",
     "NameRegion": "Region or forest",
     "RerollNames": "Randomize names",
     "RerollNamesTip": "Gives everything a new random name. The terrain, the places, their own maps and the names you typed do not change.",

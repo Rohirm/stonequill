@@ -24,7 +24,7 @@ const newFloor = (n, from = {}) => ({
   layout: from.type === 'ship' ? 'corridor' : from.layout ?? 'random',
   ...(from.type === 'ship' ? { deck: from.deck ?? 'below' } : {}),
   ...(from.part === 'upper' ? { innRooms: 'random' } : {}),
-  ...(from.type === 'area' ? { areaDelta: 'random' } : {}),
+  ...(from.type === 'area' ? { areaDelta: 'random', areaIsles: true } : {}),
   ...(from.type === 'encounter' ? { encSite: 'random', encRuins: 'random', encCover: true } : {}),
 });
 // Kohtaamisen maasto arvotaan oletuksena. Itse valittu maasto säilyy, ja muihin karttatyyppeihin palatessa arvonta poistuu.
@@ -522,7 +522,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     f.variant = str('f-variant', f.variant ?? 'random'); f.fortShape = str('f-fortShape', f.fortShape ?? 'random'); if (f.type === 'fortress') { f.wallTowers = str('f-wallTowers', f.wallTowers ?? 'random'); f.keepShape = str('f-keepShape', f.keepShape ?? 'random'); } { const acc = floorAccess(f, isEntryFloor(d, f)); if (acc) f.access = str('f-access', acc); } f.caveShape = str('f-caveShape', f.caveShape ?? 'random'); f.mixLayout = str('f-mixLayout', f.mixLayout ?? 'split'); f.mixStairs = str('f-mixStairs', f.mixStairs ?? 'built'); f.water = str('f-water', f.water ?? 'random');
     f.density = num('f-density', f.density);
     f.loops = num('f-loops', f.loops * 100) / 100;
-    f.seed = Math.max(0, Math.floor(num('f-seed', f.seed) || 0));
+    const wasSeed = f.seed; f.seed = Math.max(0, Math.floor(num('f-seed', f.seed) || 0)); if (f.type === 'area' && f.seed !== wasSeed) f.areaIsles = true;   // uusi siemen: saaret mukaan arvontaan
     Object.assign(d, {
       style: str('mapStyle', d.style), doorStyle: str('doorStyle', d.doorStyle ?? 'swing'), condition: str('condition', d.condition ?? 'intact'), size: str('size', d.size), scale: str('scale', d.scale), title: str('mapTitle', d.title).trim(),
       numbers: bool('numbers', d.numbers), showTitle: bool('showTitle', d.showTitle !== false), frame: bool('frame', d.frame), grid: bool('grid', d.grid),
@@ -746,8 +746,8 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   // Aluekartan nimet omiksi: tyhjä kenttä palauttaa arvotun nimen
   static async #onRenamePlaces() {
     const d = this.#readForm(), f = this.#floor, T = buildMap(floorOptions(d, d.current)).area; if (!T) return;
-    const esc = foundry.utils.escapeHTML, shown = new Set(T.texts.map(q => q.text)), isPlace = q => !['river', 'region'].includes(q.kind);
-    const kind = q => isPlace(q) ? t(`RoomKind.area_${q.kind}`) : t(q.kind === 'river' ? 'NameRiver' : 'NameRegion');
+    const esc = foundry.utils.escapeHTML, shown = new Set(T.texts.map(q => q.text)), isPlace = q => !['river', 'region', 'isle'].includes(q.kind);
+    const kind = q => isPlace(q) ? t(`RoomKind.area_${q.kind}`) : t({ river: 'NameRiver', isle: 'NameIsle' }[q.kind] ?? 'NameRegion');
     const rows = T.names.filter(q => isPlace(q) || shown.has(q.name)).sort((a, b) => isPlace(a) - isPlace(b)).map(q => `<div class="form-group"><label>${esc(q.base)} (${esc(kind(q).toLowerCase())})</label><input type="text" name="${q.key}" maxlength="40" placeholder="${esc(q.base)}" value="${q.name === q.base ? '' : esc(q.name)}"></div>`);
     const names = await foundry.applications.api.DialogV2.prompt({
       window: { title: t('RenamePlaces') }, position: { width: 480 }, rejectClose: false,
