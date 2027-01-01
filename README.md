@@ -7,6 +7,8 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
 | | |
 |---|---|
 | ![A castle in winter with wall towers, a great hall and markers for the inhabitants](docs/castle-winter.jpg) | ![A walled city on a river, with a market square, a tavern and a merchant house](docs/city.jpg) |
+| ![A city with winding streets, a temple and a market square](docs/city-winding.jpg) | ![An area map of an archipelago with ports and sea routes](docs/area-islands.jpg) |
+| ![An autumn forest with spider webs between the trees, a ruined tower and a campfire](docs/encounter-spiders.jpg) | ![A city river with an island, jetties and boats](docs/city-river.jpg) |
 | ![A desert pass with two ruins, a campfire, palms and boulders](docs/encounter-desert.jpg) | ![A caravan on a forest road by a bridge, with two ruined towers](docs/encounter-caravan.jpg) |
 | ![A harbour with moored ships, piers, warehouses and a tavern](docs/harbor.jpg) | ![A village with a tavern, a watermill, houses and fields](docs/village-mill.jpg) |
 | ![A fortress with octagonal wall towers and a round keep](docs/fortress.jpg) | ![A dungeon with numbered rooms and furniture](docs/dungeon-colour.jpg) |
@@ -20,17 +22,17 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
   - buildings: tower, fortress, castle, temple, mansion, roadside inn and ship
   - settlements: village, harbour, city and camp
   - outdoors: encounter site and area map
-- **Area maps:** mountains, hills, forests, marshes, rivers and coasts with towns, roads, bridges and invented names you can change. Each place has a journal page that can open its own map, with the river, sea and terrain on the right side.
+- **Area maps:** mountains, hills, forests, marshes, rivers, coasts and islands with towns, roads, bridges and invented names you can change. Each place has a journal page that can open its own map, with the river, sea and terrain on the right side.
 - **Inhabitants:** ordinary folk, orcs, bandits, a cult, soldiers, undead or beasts. They change what the rooms are used for and are placed in the scene as movable tokens with drawn pictures.
-- **Time of day, seasons and terrain:** day, evening or night sets the light and where people are; outdoor maps can be green, marsh, mountain or desert, in any season.
+- **Time of day, seasons and terrain:** day, evening or night sets the light and where people are; outdoor maps can be green, marsh, mountain or desert, in any season, with rain, fog, snow or other weather from Foundry's own effects.
 - **Journal for the GM:** a description for every numbered room, an overview of each floor, and optional traps, locked doors and treasure that the players do not see.
 - **Player maps:** a picture to hand to the players, without numbers, secret rooms or unknown places, on old parchment if you like.
 - **Multi-level scenes:** up to seven floors above and below the main floor. Stairs line up between floors and become Foundry v14 levels with *Change Level* regions.
 - **Complete Foundry geometry:**
   - walls, doors, secret doors, windows and iron grates you can see through
   - low rails that block movement but not sight
-  - water regions with slow movement
-  - lights from torches, lanterns, candles, windows and fires
+  - water and difficult terrain that slow movement
+  - lights from torches, lanterns, candles, windows and fires, which the GM and nearby players can light and put out with a button
   - roofs that hide building interiors until a token goes inside
   - tree trunks that block movement, sight and light, while the foliage does not
 - **Styles:** stipple, hatch, solid and grey ink, with no colours, simple colours or advanced colours (materials, water depth, shadows and warm light glows).
@@ -39,12 +41,13 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
   - rivers, streams, moats and sea caves
   - tavern variants and temple layouts
   - worn, besieged or ruined condition
-  - encounter sites such as an ambush at a bridge, a ford, a mountain pass, a stone circle, a tent camp or a caravan
+  - encounter sites such as an ambush at a bridge, a mountain pass, a caravan, a shipwreck or a spider wood, and starting situations such as an ambush or a chase
+  - straight or winding city streets, a temple and a castle
 - Room numbers, letter codes with a legend, and furniture.
 - **Editor with a live preview:**
   - zoom and pan
   - a seed for the whole map and one for each floor
-  - click a room to reroll only that room
+  - click a room to reroll only that room or pick its purpose
   - map codes for sharing a map with another Stonequill user
   - *Reset to defaults*
   - *Open in Stonequill* to edit and update a scene you made earlier

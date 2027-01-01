@@ -1,5 +1,55 @@
 # Changelog
 
+## 1.3.0
+
+### Lights
+
+- **Every fire has its own light:** campfires, hearths, braziers, torches, lanterns and candles, placed exactly where they are drawn. Torches and candles were added where they were missing.
+- **Light buttons in play:** light a fire or put it out by clicking a small button at it. Players can do it when their character sees the light and is within two squares. A module setting limits the buttons to the GM or turns them off.
+- **Lights at the start:** by people and time of day, all lit, or all out.
+
+### Encounters
+
+- **Nine new sites:** chasm with a rope bridge, cliff, cave mouth, battlefield, sacred grove, shipwreck, gallows, farm fields and spider wood.
+- **Starting situation:** ambush, surprised camp, chase or a meeting on the road. Places the enemies and marks where the players arrive.
+- **Difficult terrain:** undergrowth, mud and scree where movement costs double. Mud becomes soft sand in the desert and deep snow in winter.
+
+### City
+
+- **Winding streets**, with the houses following the bends.
+- **Temple and castle** inside the city walls.
+- **River:** an island with houses, jetties, rowboats and barges.
+
+### Area map
+
+- **Islands:** one large island, a main island with small ones, or an archipelago, with sea routes between the ports.
+- **River deltas** with several mouths and wetland.
+
+### Weather and winter
+
+- **Weather** for outdoor maps with Foundry's own effects: rain, rainstorm, fog, blowing leaves, snow or blizzard. It stays out of rooms and cellars.
+- **Ice:** rivers, ponds and moats freeze in winter, and snow lies on piers and ships.
+
+### Editor
+
+- **Pick a room's purpose** from a list: click the room in the preview.
+- The editor window opens as large as the browser allows.
+- Inhabitants are now created as tokens by default, and the new option **Hide enemies from players** is off by default. Turn it on to reveal enemies yourself.
+
+### Fixes
+
+- Updating a scene shows the new picture and thumbnail at once. Before, the old picture could stay until the page was reloaded.
+- Two scenes made from the same map in different seasons no longer share one picture.
+- Darkness in caves reaches past the cave walls.
+- Wooden bridges follow bends in the road.
+- Campfires in caves, bedding, sacks, casks, rugs and some other objects were missing their colours.
+
+### When you update a scene made with an earlier version
+
+- Lights are replaced, so every fire gets a light of its own. Lights you added yourself stay.
+- The updated map is saved as a new image file. The old file stays in the image folder, and you can delete it if no scene uses it.
+- Maps keep their streets, sites and coasts until you change those options or roll a new seed.
+
 ## 1.2.0
 
 ### New map types

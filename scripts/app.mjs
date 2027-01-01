@@ -131,6 +131,8 @@ function loadDesign(saved, editor = false) {
     return { ...d, ...rest, floors: [{ ...newFloor(1), type: type ?? 'cave', density: density ?? 3, loops: loops ?? 0.4, seed: seed ?? randomSeed() }], current: 0 };
   }
   const out = { ...d, ...saved, floors: saved.floors.slice(0, MAX_FLOORS) };
+  // Versio 1.2.0 ei tuntenut hideFoes-asetusta; sen kohtaamisissa Satunnainen arpoo saman paikan kuin silloin
+  if (!('hideFoes' in saved)) out.floors = out.floors.map(f => f.type === 'encounter' && !f.encMore ? { ...f, enc120: true } : f);
   if (!out.floors.length) out.floors = [newFloor(1)];
   out.current = Math.min(Math.max(0, out.current | 0), out.floors.length - 1);
   out.main = mainIndex(out);

@@ -4526,10 +4526,10 @@ function castleWalkDoor(m, CP) {
 // Kohtaamisen erikoispaikka: väijytys sillalla, kahlaamo, vuoristosola, kivikehä, telttaleiri, tienristeys, karavaani tai hautakummut. Puuttuva arvo (vanha kartta) = ei mitään.
 const ENC_SITES = ['ambush', 'ford', 'pass', 'circle', 'tents', 'crossroads', 'caravan', 'barrows', 'oasis', 'chasm', 'cliff', 'lair', 'battlefield', 'grove', 'wreck', 'gallows', 'farm', 'spiders'];
 // Vanhassa kartassa (ei encMore) Satunnainen arpoo vain ensimmäisistä paikoista, joten se pysyy ennallaan
-const ENC_OLD = ENC_SITES.slice(0, 13);
+const ENC_OLD = ENC_SITES.slice(0, 13), ENC_120 = ENC_SITES.slice(0, 9);   // enc120: versiolla 1.2.0 tehty kohtaaminen
 // Ulkoasu tulee aina maastovalinnasta. Entiset aavikkopaikat (kanjoni ja aavikon kahlaamo) ovat nyt sola ja kahlaamo; oasis = lampi ja kivikehä.
 const OLD_SITES = { canyon: 'pass', wadi: 'ford' }, encSiteChoice = f => OLD_SITES[f.encSite] ?? f.encSite ?? 'none';
-const encSiteOf = opt => { const v = encSiteChoice(opt); return v === 'random' ? makeRng((opt.seed ^ 0x51e7e) >>> 0).pick(['none', ...(opt.encMore ? ENC_SITES : ENC_OLD)]) : ENC_SITES.includes(v) ? v : 'none'; };
+const encSiteOf = opt => { const v = encSiteChoice(opt); return v === 'random' ? makeRng((opt.seed ^ 0x51e7e) >>> 0).pick(['none', ...(opt.encMore ? ENC_SITES : opt.enc120 ? ENC_120 : ENC_OLD)]) : ENC_SITES.includes(v) ? v : 'none'; };
 // Vaikeakulkuinen maasto: laikkuja, joissa liikkuminen on hitaampaa. m.rough = ruutujen laji (0 = ei mitään, muuten ROUGH-listan paikka + 1).
 // Muta on aavikolla pehmeää hiekkaa ja talvella syvää lunta (roughKind).
 const ROUGH = ['brush', 'mud', 'scree'];

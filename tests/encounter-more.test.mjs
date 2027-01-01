@@ -35,4 +35,8 @@ test('random keeps old maps and draws the new sites for new ones', async () => {
   const seen = [new Set(), new Set()]; for (let seed = 1; seed <= 150; seed++) { seen[0].add(make('random', seed, 's').m.encSite); seen[1].add(make('random', seed, 's', { encMore: true }).m.encSite); }
   assert.equal(seen[1].size, g.ENC_SITES.length + 1); for (const s of NEW) assert.ok(!seen[0].has(s), s);
   const A = await loadApp(); assert.equal(A.newFloor(1, { type: 'encounter' }).encMore, true);
+  // A scene saved by 1.2.0 (no hideFoes) keeps the site it had: one of that version's nine
+  const nine = ['none', 'ambush', 'ford', 'pass', 'circle', 'tents', 'crossroads', 'caravan', 'barrows', 'oasis'], got = new Set();
+  for (let seed = 1; seed <= 80; seed++) { const d = A.loadDesign(JSON.parse(JSON.stringify(design([{ type: 'encounter', seed, encSite: 'random' }], { size: 's' })))); assert.equal(d.floors[0].enc120, true); const again = A.loadDesign(JSON.parse(JSON.stringify(d))); got.add(build(again).m.encSite ?? 'none'); }
+  assert.deepEqual([...got].sort(), nine.sort()); assert.equal(A.loadDesign({ hideFoes: true, floors: [{ type: 'encounter', seed: 1 }] }).floors[0].enc120, undefined);
 });
