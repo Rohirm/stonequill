@@ -541,7 +541,7 @@ function floorOptions(design, i) {
     templeRole: f.type === 'temple' ? (multi ? templeRole(design, i) : 'hall') : undefined,
     harbor: f.type === 'harbor' ? (multi && designTavernPlan(design, cols, rows)?.Q ? designTavernPlan(design, cols, rows) : harborPlan(cols, rows, multi ? design.stairSeed : f.seed, design.tavernShape)) : null,
     village: f.type === 'village' ? (multi && designTavernPlan(design, cols, rows)?.hub ? designTavernPlan(design, cols, rows) : villagePlan(cols, rows, multi ? design.stairSeed : f.seed, f.density, design.tavernShape)) : null,
-    city: f.type === 'city' ? (multi && designTavernPlan(design, cols, rows)?.city ? designTavernPlan(design, cols, rows) : cityPlan(cols, rows, multi ? design.stairSeed : f.seed, f.density, design.tavernShape, f.river)) : null,
+    city: f.type === 'city' ? (multi && designTavernPlan(design, cols, rows)?.city ? designTavernPlan(design, cols, rows) : cityPlan(cols, rows, multi ? design.stairSeed : f.seed, f.density, design.tavernShape, f.river, f.riverLife)) : null,
     inn: f.type === 'inn' ? (multi && designTavernPlan(design, cols, rows)?.inn ? designTavernPlan(design, cols, rows) : innPlan(cols, rows, multi ? design.stairSeed : f.seed, f.innShape, design.tavernShape)) : null,
     mansion: f.type === 'mansion' ? (multi && designTavernPlan(design, cols, rows)?.mansion ? designTavernPlan(design, cols, rows) : mansionPlan(cols, rows, multi ? design.stairSeed : f.seed)) : null,
     castle: f.type === 'castle' ? (multi && designTavernPlan(design, cols, rows)?.castle ? designTavernPlan(design, cols, rows) : castlePlan(cols, rows, multi ? design.stairSeed : f.seed, castleMoatOf(f), castleKeepOf(f))) : null,
@@ -3617,13 +3617,71 @@ function genVillage(m, rng, opt) {
 // ---------- Kaupunki ----------
 // Muuri torneineen yhdellä reunalla, portti pääkadulle; suorat kadut, rivitalotontit kiinni toisissaan (väliseinät),
 // tori kojuineen ja kaivoineen, kauppahuone torin laidalla, puoteja, iso kapakka kerroksineen (kuten kylässä).
+// ---------- Joen elämä: laiturit, veneet ja saari (kaupungin joki) ----------
+const RIVER_LIFE = ['none', 'piers', 'island', 'both'];
+// Etäisyys saaren rantaan (negatiivinen = saarella); saari on pyöreäpäinen ja joen suuntainen
+const isleDist = (I, a, b) => Math.hypot(a - clamp(a, I.a0 + I.h, I.a1 - I.h), b - I.b) - I.h;
+// Laiturit: kaksi ruutua leveitä, kummaltakin rantakadulta jokeen; eivät sillan eikä saaren kohdalle
+function riverJetties(r, A, RV, bridges, I) {
+  const out = [], rw = RV.b1 - RV.b0, want = Math.max(2, Math.round(A / 13));
+  for (let t = 0; t < 300 && out.length < want; t++) {
+    const a0 = r.ri(2, A - 4), near = r.f() < 0.5, len = rw >= 6 ? r.ri(2, 3) : 2;
+    if (bridges.some(g => a0 + 2 > g.a0 - 3 && a0 < g.a1 + 3) || (I && a0 + 2 > I.a0 - 1 && a0 < I.a1 + 1) || out.some(j => Math.abs(j.a0 - a0) < (j.near === near ? 7 : 4))) continue;
+    out.push({ a0, a1: a0 + 2, b0: near ? RV.b0 : RV.b1 - len, b1: near ? RV.b0 + len : RV.b1, near });
+  }
+  return out;
+}
+// Veneen runko maailman koordinaatteina: keula teräväksi (proomulla tylpemmäksi), perä kapeammaksi
+function boatHull(q, k = 1) {
+  const L = q.l / 2 * k, w = q.w / 2 * k, c = Math.cos(q.an), s = Math.sin(q.an), n = q.barge ? 0.62 : 0.4;
+  return [[L, 0], [L * (q.barge ? 0.93 : 0.78), w * (q.barge ? 0.6 : 0.5)], [L * n, w * 0.95], [0, w], [-L * 0.6, w * 0.92], [-L, w * 0.62], [-L, -w * 0.62], [-L * 0.6, -w * 0.92], [0, -w], [L * n, -w * 0.95], [L * (q.barge ? 0.93 : 0.78), -w * (q.barge ? 0.6 : 0.5)]].map(([x, y]) => [q.x + x * c - y * s, q.y + x * s + y * c]);
+}
+function riverBoats(m, r, CP) {
+  const { A, toG, river: RV, isle: I, jetties } = CP, out = [], [ox, oy] = toG(0, 0), ang = (da, db) => { const [x, y] = toG(da, db); return Math.atan2(y - oy, x - ox); };
+  const put = (a, b, along, size) => {
+    const [x, y] = toG(a, b), flip = r.f() < 0.5 ? 1 : -1, q = { x, y, an: (along === 'a' ? ang(flip, 0) : ang(0, flip)) + r.rf(-0.07, 0.07), s: r.ri(1, 1e6), ...size };
+    const ring = [...boatHull(q, 1.1), ...boatHull(q, 0.6), [x, y]];
+    if (!ring.every(([u, v]) => u > 0.1 && v > 0.1 && u < m.cols - 0.1 && v < m.rows - 0.1 && m.isWater(u, v))) return false;
+    if (out.some(o => boatHull(o, 1.12).some(([u, v]) => inHull(q, u, v)) || boatHull(q, 1.12).some(([u, v]) => inHull(o, u, v)))) return false;
+    out.push(q); return true;
+  };
+  const row = () => ({ l: r.rf(1.75, 2.15), w: r.rf(0.72, 0.85) }), barge = () => ({ l: r.rf(3.6, 4.6), w: r.rf(1.25, 1.5), barge: true });
+  // Laiturien kyljissä, rantamuurien ja saaren vieressä, leveässä joessa yksi matkalla virran keskellä
+  for (const j of jetties) for (const side of [-1, 1]) if (r.f() < 0.75) { const k = row(); put(side < 0 ? j.a0 - k.w / 2 - 0.22 : j.a1 + k.w / 2 + 0.22, j.near ? RV.b0 + 0.25 + k.l / 2 : RV.b1 - 0.25 - k.l / 2, 'b', k); }
+  const want = out.length + Math.max(2, Math.round(A / 15));
+  for (let t = 0; t < 120 && out.length < want; t++) {
+    const k = r.f() < 0.4 ? barge() : row(), gap = k.w / 2 + r.rf(0.25, 0.4), a = r.rf(2, A - 2), spots = [RV.b0 + gap, RV.b1 - gap];
+    if (I) spots.push(I.b - I.h - gap - 0.1, I.b + I.h + gap + 0.1); else if (t < 12) spots.push((RV.b0 + RV.b1) / 2);
+    put(a, r.pick(spots), 'a', k);
+  }
+  return out;
+}
+function inHull(q, x, y) { const c = Math.cos(q.an), s = Math.sin(q.an), u = (x - q.x) * c + (y - q.y) * s, v = -(x - q.x) * s + (y - q.y) * c; return Math.abs(u) < q.l / 2 && Math.abs(v) < q.w / 2; }
+function drawRiverLife(ctx, m, P) {
+  ctx.save(); ctx.lineJoin = ctx.lineCap = 'round'; const thin = Math.max(0.6, P * 0.025), bold = Math.max(1.1, P * 0.055);
+  for (const r of m.jetties ?? []) {
+    const x = r.x * P, y = r.y * P, w = r.w * P, h = r.h * P, across = r.n[0] !== 0; ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = 'rgba(26,24,22,0.5)'; ctx.lineWidth = thin; ctx.beginPath(); for (let t = P / 3; t < (across ? w : h) - 1; t += P / 3) if (across) { ctx.moveTo(x + t, y); ctx.lineTo(x + t, y + h); } else { ctx.moveTo(x, y + t); ctx.lineTo(x + w, y + t); } ctx.stroke();
+    ctx.strokeStyle = INK; ctx.lineWidth = bold; ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = INK; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { ctx.beginPath(); ctx.arc(x + a * w, y + b * h, Math.max(1.6, P * 0.1), 0, TAU); ctx.fill(); }
+  }
+  for (const q of m.boats ?? []) {
+    ctx.fillStyle = '#fff'; ctx.strokeStyle = INK; polyPath(ctx, boatHull(q), P); ctx.fill(); ctx.lineWidth = bold; ctx.stroke();
+    ctx.lineWidth = thin; polyPath(ctx, boatHull(q, q.barge ? 0.86 : 0.78), P); ctx.stroke();
+    ctx.save(); ctx.translate(q.x * P, q.y * P); ctx.rotate(q.an); ctx.scale(P, P); ctx.lineWidth = thin / P; const r = makeRng(q.s), L = q.l / 2, w = q.w / 2;
+    if (q.barge) { for (let k = 0; k < 4; k++) { if (r.f() < 0.25) continue; const x = -L * 0.66 + k * L * 0.36, s = w * r.rf(0.42, 0.6), y = r.rf(-0.2, 0.2) * w; ctx.beginPath(); if (r.f() < 0.5) { ctx.rect(x - s / 2, y - s / 2, s, s); ctx.moveTo(x - s / 2, y - s / 2); ctx.lineTo(x + s / 2, y + s / 2); } else { ctx.arc(x, y, s / 2, 0, TAU); ctx.moveTo(x + s / 4, y); ctx.arc(x, y, s / 4, 0, TAU); } ctx.fill(); ctx.stroke(); } }
+    else { ctx.beginPath(); for (const x of [-L * 0.45, L * 0.05, L * 0.45]) ctx.rect(x - 0.07, -w * 0.76, 0.14, w * 1.52); ctx.fill(); ctx.stroke(); ctx.lineWidth = bold * 0.8 / P; ctx.beginPath(); for (const s of [-1, 1]) { ctx.moveTo(-L * 0.55, s * w * 0.3); ctx.lineTo(L * 0.5, s * w * 0.42); } ctx.stroke(); }
+    ctx.restore();
+  }
+  ctx.restore();
+}
 const cityCache = new Map();
-function cityPlan(cols, rows, seed, density, shape, river) {
-  const key = cols + 'x' + rows + ':' + seed + ':' + density + ':' + (shape || '') + ':' + (river || '');
-  if (!cityCache.has(key)) { if (cityCache.size > 50) cityCache.clear(); cityCache.set(key, makeCityPlan(cols, rows, seed, density, shape, river)); }
+function cityPlan(cols, rows, seed, density, shape, river, life) {
+  const key = cols + 'x' + rows + ':' + seed + ':' + density + ':' + (shape || '') + ':' + (river || '') + ':' + (life || '');
+  if (!cityCache.has(key)) { if (cityCache.size > 50) cityCache.clear(); cityCache.set(key, makeCityPlan(cols, rows, seed, density, shape, river, life)); }
   return cityCache.get(key);
 }
-function makeCityPlan(C, R, seed, density, shape, riverOpt) {
+function makeCityPlan(C, R, seed, density, shape, riverOpt, lifeOpt) {
   const cr = makeRng((seed ^ 0xc17e5) >>> 0), narrow = tavernNarrow(shape, seed), dens = clamp(density ?? 3, 1, 5);
   // Kanoninen koordinaatisto: a muurin suuntaan (0..A), b muurista kaupunkiin (0..B)
   const side = cr.pick(['top', 'bottom', 'left', 'right']), hz = side === 'top' || side === 'bottom';
@@ -3641,7 +3699,9 @@ function makeCityPlan(C, R, seed, density, shape, riverOpt) {
   const cross = [];
   // Joki muurin suuntaisesti kaupungin keskivaiheilla: rantakadut (laiturikadut) molemmin puolin; omalla arvallaan.
   const rr = makeRng((seed ^ 0x51e7) >>> 0), wantRiver = riverOpt === 'river' || (riverOpt === 'random' && rr.f() < 0.5);
-  const rTarget = b0 + (B - b0) * rr.rf(0.35, 0.5), rw = rr.ri(4, 6);
+  const rTarget = b0 + (B - b0) * rr.rf(0.35, 0.5), rw0 = rr.ri(4, 6);
+  // Saari tarvitsee leveämmän joen; jos se ei mahdu, joki tulee ilman saarta
+  const lr = makeRng((seed ^ 0x6b0a7) >>> 0), life = lifeOpt === 'random' ? lr.pick(RIVER_LIFE) : RIVER_LIFE.includes(lifeOpt) ? lifeOpt : 'none', wantIsle = wantRiver && (life === 'island' || life === 'both'), rw = wantIsle ? (B >= 50 ? 13 : 11) : rw0;
   let river = null;
   for (;;) {
     let depth = cr.ri(10, 13) + (dens <= 2 ? 2 : 0);
@@ -3654,6 +3714,8 @@ function makeCityPlan(C, R, seed, density, shape, riverOpt) {
     }
     if (bb + depth + 2 > B - 7) break; bb += depth; const s = { a0: 0, a1: A, b0: bb, b1: bb + 2, cross: true }; cross.push(s); streets.push(s); bb += 2;
   }
+  const noIsle = () => makeCityPlan(C, R, seed, density, shape, riverOpt === 'random' ? 'river' : riverOpt, life === 'both' ? 'piers' : 'none');
+  if (wantIsle && !river) return noIsle();
   // Tori pääkadun molemmin puolin ensimmäisen poikkikadun edessä
   const sh = cr.ri(4, 6), sqD = cr.ri(7, 9), cs = cross[0];
   const sqB1 = cs ? cs.b0 : Math.round((b0 + B) / 2) + 4;
@@ -3704,10 +3766,15 @@ function makeCityPlan(C, R, seed, density, shape, riverOpt) {
     }
   }
   // Jos kapakka ei mahdu joen kanssa (pieni kartta), joki jätetään pois
+  if (wantIsle && !spec) return noIsle();
   if (river && !spec) return makeCityPlan(C, R, seed, density, shape, 'none');
   // Sillat: pääkatu ja kujat joen yli
   const bridges = river ? streets.filter(s => s.main || s.alley).map(s => ({ a0: s.a0, a1: s.a1, main: !!s.main })) : [];
-  const CPo = { city: true, side, A, B, wb, WT, b0, toG, toC, rectG, dirG, streets, main, cross, square, roads, hub, narrow, tavC, river, bridges, ...(spec || { tav: null }) };
+  // Saari pääkadun sillan kohdalla, kujien siltojen välissä
+  let isle = null;
+  if (river && wantIsle) { let a0 = main.a0 - lr.ri(6, 12), a1 = main.a1 + lr.ri(6, 12); for (const g of bridges) if (!g.main) { if (g.a1 <= main.a0) a0 = Math.max(a0, g.a1 + 2); else a1 = Math.min(a1, g.a0 - 2); } isle = { a0: Math.max(3, a0), a1: Math.min(A - 3, a1), b: (river.b0 + river.b1) / 2, h: rw / 2 - 2.25 }; }
+  const jetties = river && (life === 'piers' || life === 'both') ? riverJetties(lr, A, river, bridges, isle) : null;
+  const CPo = { city: true, side, A, B, wb, WT, b0, toG, toC, rectG, dirG, streets, main, cross, square, roads, hub, narrow, tavC, river, bridges, isle, jetties, ...(spec || { tav: null }) };
   CPo.merch = cityMerchant(CPo, seed);
   return CPo;
 }
@@ -3717,7 +3784,7 @@ function cityOcc(CP) {
   for (const s of [...CP.streets, square]) for (let b = Math.max(0, s.b0); b < Math.min(B, s.b1); b++) for (let a = Math.max(0, s.a0); a < Math.min(A, s.a1); a++) occ[oi(a, b)] = 1;
   for (let b = 0; b < B; b++) for (let a = 0; a < A; a++) if (!occ[oi(a, b)] && (b < b0 || a === 0 || a === A - 1 || b === B - 1)) occ[oi(a, b)] = 2;
   const RV = CP.river;
-  if (RV) for (let b = RV.b0; b < RV.b1; b++) for (let a = 0; a < A; a++) if (occ[oi(a, b)] !== 1 || !CP.bridges.some(g => a >= g.a0 && a < g.a1)) occ[oi(a, b)] = 2;
+  if (RV) for (let b = RV.b0; b < RV.b1; b++) for (let a = 0; a < A; a++) if (CP.isle && isleDist(CP.isle, a + 0.5, b + 0.5) < -1.2) continue; else if (occ[oi(a, b)] !== 1 || !CP.bridges.some(g => a >= g.a0 && a < g.a1)) occ[oi(a, b)] = 2;
   if (CP.tavC) { const t = CP.tavC; for (let b = t.b0 - 1; b <= t.b1; b++) for (let a = t.a0 - 1; a <= t.a1; a++) if (a >= 0 && b >= 0 && a < A && b < B && !occ[oi(a, b)]) occ[oi(a, b)] = 2; for (let b = t.b0; b < t.b1; b++) for (let a = t.a0; a < t.a1; a++) occ[oi(a, b)] = 3; }
   return occ;
 }
@@ -3736,7 +3803,7 @@ function cityMerchant(CP, seed) {
 }
 function genCity(m, rng, opt) {
   const C = m.cols, R = m.rows, BT = 0.3, anchors = opt.anchors || [];
-  const CP = opt.city || cityPlan(C, R, opt.seed, opt.density, opt.tavernShape, opt.river);
+  const CP = opt.city || cityPlan(C, R, opt.seed, opt.density, opt.tavernShape, opt.river, opt.riverLife);
   if (CP.tav && (opt.part === 'upper' || opt.part === 'attic')) return genTavernUpper(m, rng, { ...opt, village: CP });
   if (CP.tav && opt.part === 'cellar') return genTavernCellar(m, rng, { ...opt, village: CP });
   m.outside = 'ground'; m.village = true; m.city = true;
@@ -3819,12 +3886,15 @@ function genCity(m, rng, opt) {
     }
     const [a, b] = toC(u, v);
     if (RV && b > RV.b0 - 0.25 && b < RV.b1 + 0.25) {
+      const shore = CP.isle ? isleDist(CP.isle, a, b) : 9;
       const br = CP.bridges.find(g => a > g.a0 - 0.3 && a < g.a1 + 0.3);
       if (br) {
         // Silta: kaiteet (kivi) kadun reunoilla, joen yli ja hieman rannoille
-        if ((a < br.a0 + 0.05 || a > br.a1 - 0.05) && b > RV.b0 - 0.6 && b < RV.b1 + 0.6) return M_MASONRY;
+        if (shore > 0 && (a < br.a0 + 0.05 || a > br.a1 - 0.05) && b > RV.b0 - 0.6 && b < RV.b1 + 0.6) return M_MASONRY;
         if (a >= br.a0 && a <= br.a1) return M_GROUND;
       }
+      if (shore < 0.25) return shore <= 0 ? M_GROUND : M_MASONRY;
+      if (CP.jetties?.some(j => a > j.a0 && a < j.a1 && (j.near ? b < j.b1 : b > j.b0))) return 1;
       if (b < RV.b0 || b > RV.b1) return M_MASONRY;   // kivetty rantamuuri
       return M_AIR;
     }
@@ -3833,14 +3903,16 @@ function genCity(m, rng, opt) {
     return M_GROUND;
   };
   if (RV) {
-    m.river = true; { const mid = (RV.b0 + RV.b1) / 2, far = C + R, q = []; for (let a = -far; a <= far; a += 1) { const [x, y] = toG(a, mid); if (x > -2 && y > -2 && x < C + 2 && y < R + 2) q.push([x, y]); } m.iceRiver = { pts: q, hw: (RV.b1 - RV.b0) / 2 }; }
+    m.river = true; { const mid = (RV.b0 + RV.b1) / 2, far = C + R, q = []; for (let a = -far; a <= far; a += 1) { const [x, y] = toG(a, mid); if (x > -2 && y > -2 && x < C + 2 && y < R + 2) q.push([x, y]); } m.iceRiver = { pts: q, hw: (RV.b1 - RV.b0) / 2, skip: CP.isle ? (x, y) => { const [a, b] = toC(x, y); return isleDist(CP.isle, a, b) < 2; } : null }; }
     m.isWater = (u, v) => m.classify(u, v) === M_AIR;
     m.wallTypeAt = (x, y) => [[0.35, 0], [-0.35, 0], [0, 0.35], [0, -0.35]].some(([p, q]) => m.isWater(x + p, y + q)) ? 'rail' : 'wall';
   }
   fillGrid(m);
   placeAnchors(m, anchors);
   // Siltojen kansi: poikittaiset kiviviivat
-  if (RV) { m.bridgeLines = []; for (const g of CP.bridges) for (let b = RV.b0 + 0.35; b < RV.b1 - 0.1; b += 0.4) m.bridgeLines.push([...toG(g.a0 + 0.05, b), ...toG(g.a1 - 0.05, b)]); }
+  if (RV) { m.bridgeLines = []; for (const g of CP.bridges) for (let b = RV.b0 + 0.35; b < RV.b1 - 0.1; b += 0.4) if (!CP.isle || !g.main || isleDist(CP.isle, (g.a0 + g.a1) / 2, b) > 0.1) m.bridgeLines.push([...toG(g.a0 + 0.05, b), ...toG(g.a1 - 0.05, b)]); }
+  if (RV && CP.isle) { const [x, y] = toG(main.a1 - 0.35, CP.isle.b); m.isle = true; m.features.push({ kind: 'lantern', x, y }); m.lights.push({ kind: 'lantern', x, y }); }
+  if (RV && CP.jetties) { m.jetties = CP.jetties.map(j => ({ ...rectG(j.a0, j.b0, j.a1, j.b1), n: CP.dirG(0, 1) })); m.woodRects = m.jetties.map(r => ({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h })); m.boats = riverBoats(m, makeRng((opt.seed ^ 0xb0a75) >>> 0), CP); }
   // Lyhdyt siltojen päihin
   if (RV) for (const g of CP.bridges.filter(g => g.main)) for (const b of [RV.b0 - 0.9, RV.b1 + 0.9]) { const [x, y] = toG(g.a0 + 0.35, b); m.features.push({ kind: 'lantern', x, y }); m.lights.push({ kind: 'lantern', x, y }); }
   // Portti muurissa pääkadun kohdalla
@@ -3897,6 +3969,8 @@ function genCity(m, rng, opt) {
     if (x < r * 0.5 || y < r * 0.5 || x > C - r * 0.5 || y > R - r * 0.5 || trees.some(t => Math.hypot(t.x - x, t.y - y) < (t.r + r) * 0.85)) continue;
     trees.push({ x, y, r, s: cr.ri(1, 1e6) });
   }
+  // Saaren puut talojen viereen; ranta jää vapaaksi kulkea
+  if (CP.isle) { const ir = makeRng((opt.seed ^ 0x15e7) >>> 0), I = CP.isle; for (let t = 0, n = 0; t < 120 && n < 5; t++) { const a = ir.rf(I.a0 + 1, I.a1 - 1), b = I.b + ir.rf(-1, 1) * (I.h - 1), r = ir.rf(0.5, 0.75); if (isleDist(I, a, b) > -1.5 || nearLot(a, b, r + 0.5) || nearStreet(a, b, r + 0.5)) continue; const [x, y] = toG(a, b); if (trees.some(q => Math.hypot(q.x - x, q.y - y) < q.r + r + 0.4)) continue; trees.push({ x, y, r, s: ir.ri(1, 1e6) }); n++; } }
   m.trees = trees; m.fields = []; m.fences = []; m.fenceRects = [];
   m.houses = houses.map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h, inn: !!b.inn, tavern: !!b.tavern, kind: b.kind }));
   for (const o of m.openings) if (o.kind === 'door' || o.kind === 'gate') openPassage(m, o);
@@ -4754,7 +4828,7 @@ function designTavernPlan(design, cols, rows) {
   if (gf ? gf.type === 'castle' : design.floors.some(f => f.type === 'castle')) { const cg = gf ?? design.floors.find(f => f.type === 'castle'); return castlePlan(cols, rows, design.stairSeed, castleMoatOf(cg), castleKeepOf(cg)); }
   if (gf ? gf.type === 'harbor' : design.floors.some(f => f.type === 'harbor')) return harborPlan(cols, rows, design.stairSeed, design.tavernShape);
   const cf = gf ? (gf.type === 'city' ? gf : null) : design.floors.find(f => f.type === 'city');
-  if (cf) return cityPlan(cols, rows, design.stairSeed, cf.density, design.tavernShape, cf.river);
+  if (cf) return cityPlan(cols, rows, design.stairSeed, cf.density, design.tavernShape, cf.river, cf.riverLife);
   const vf = gf || design.floors.find(f => f.type === 'village');
   return vf ? villagePlan(cols, rows, design.stairSeed, vf.density, design.tavernShape) : null;
 }
@@ -6674,7 +6748,7 @@ function outdoorBands(m, opt, rng, day) {
   const of = kind => m.features.filter(f => f.kind === kind), stalls = of('stall');
   if (stalls.length) add('market', stalls.reduce((a, f) => a + f.x, 0) / stalls.length, stalls.reduce((a, f) => a + f.y, 0) / stalls.length, 6);
   for (const f of of('campfire')) add('camp', f.x, f.y);
-  for (const p of m.harbor?.piers ?? []) add('pier', p.x + p.w / 2, p.y + p.h / 2);
+  for (const p of m.harbor?.piers ?? m.jetties ?? []) add('pier', p.x + p.w / 2, p.y + p.h / 2);
   for (const f of of('well')) add('well', f.x, f.y);
   if (['camp', 'castle', 'fortress', 'mansion', 'inn', 'tower', 'temple', 'barrow'].includes(opt.type)) add(['tower', 'temple', 'barrow'].includes(opt.type) ? 'outside' : 'yard', C / 2, R / 2, Infinity);
   if (day) for (const f of (m.fields ?? []).slice(0, 3)) add('field', f.x + f.w / 2, f.y + f.h / 2);
@@ -7852,7 +7926,7 @@ function freeze(m) {
       const [ax, ay] = pts[i], [bx, by] = pts[i + 1], L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.ceil(L / 0.15));
       for (let k = 0; k < n; k++) {
         t += L / n; const x = ax + (bx - ax) * k / n, y = ay + (by - ay) * k / n, w = hw * (0.2 + 0.13 * Math.sin(t * 0.45) + 0.06 * Math.sin(t * 1.7 + 2));
-        if (w < hw * 0.1 || (m.ford && m.crossing && Math.hypot(x - m.crossing[0], y - m.crossing[1]) < hw + 2)) { if (run.length > 6) lead.push(run); run = []; } else run.push([x, y, w]);
+        if (w < hw * 0.1 || rv?.skip?.(x, y) || (m.ford && m.crossing && Math.hypot(x - m.crossing[0], y - m.crossing[1]) < hw + 2)) { if (run.length > 6) lead.push(run); run = []; } else run.push([x, y, w]);
       }
     }
     if (run.length > 6) lead.push(run);
@@ -8591,6 +8665,7 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
     if (m.ice) { const cr = makeRng((opt.seed ^ 0x1ce) >>> 0), spots = []; for (let n = C * R / 9 | 0; n--;) spots.push([cr.rf(0, C), cr.rf(0, R)]); iceCracks(ctx, P, cr, spots, (x, y) => x > 0 && y > 0 && x < C && y < R && m.isWater(x, y) && mask[pix(x, y)] === M_AIR && !inLead(m, x, y)); }
   }
   if (m.bridgeLines) { ctx.strokeStyle = INK; ctx.lineWidth = Math.max(0.7, P * 0.03); ctx.beginPath(); for (const [x0, y0, x1, y1] of m.bridgeLines) { ctx.moveTo(x0 * P, y0 * P); ctx.lineTo(x1 * P, y1 * P); } ctx.stroke(); }
+  if (m.jetties) drawRiverLife(ctx, m, P);
   // Rantakallio kellarikerroksessa: viiva kallion ja meren rajaan; meriluolan laituri lankkuineen
   if (m.cliffQ != null) {
     const Q = m.cliffQ; ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.5, P * 0.08); ctx.lineCap = 'butt'; ctx.beginPath();
@@ -9118,7 +9193,7 @@ const snowy = m => m.land?.season === 'winter' && m.land.terrain !== 'desert';
 const ICE = [222, 236, 245], ICE_LEAD = [140, 176, 204];
 // Lumi sataman laivoilla ja laitureilla (ei kajuutoissa)
 function snowOnWood(m) {
-  if (!m.harbor || !snowy(m)) return null;
+  if (!(m.harbor || m.jetties) || !snowy(m)) return null;
   const C = m.cols, R = m.rows, on = new Uint8Array(C * R);
   for (const r of m.woodRects || []) for (let j = Math.max(0, Math.floor(r.y0)); j < Math.min(R, Math.ceil(r.y1)); j++) for (let i = Math.max(0, Math.floor(r.x0)); i < Math.min(C, Math.ceil(r.x1)); i++) on[j * C + i] = 1;
   for (const it of m.roomKinds || []) if (!['deck', 'moored'].includes(it.kind)) for (const [i, j] of it.cells) on[j * C + i] = 0;
@@ -9165,6 +9240,7 @@ function colorize(ctx, m, opt, P, mask, pix) {
     }
   }
   tx.putImageData(img, 0, 0);
+  for (const q of m.boats ?? []) { tx.fillStyle = rgb(snowy(m) ? blend(PAL.plank, [250, 252, 255], 0.45) : PAL.plank); polyPath(tx, boatHull(q), P); tx.fill(); }
   // Maan päällä: tiet ja tori, pellot, puro, puut, kauppakojujen katokset (vain maan kohdalle)
   const ground = document.createElement('canvas'); ground.width = W; ground.height = H;
   const gx = ground.getContext('2d'); gx.lineCap = 'round'; gx.lineJoin = 'round';
@@ -9242,6 +9318,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   const snowWood = snowOnWood(m);
   const rockOn = !(opt.style === 'grey' || opt.style === 'solid');
   const sc = m.seaCave, Wt = m.water, dryW = Wt ? dryOverWater(m) : null, airB = airBelow(m);
+  let boatPix = null; if (m.boats?.length) { const bc = document.createElement('canvas'); bc.width = W; bc.height = H; const bx = bc.getContext('2d'); for (const q of m.boats) { polyPath(bx, boatHull(q), Q); bx.fill(); } boatPix = bx.getImageData(0, 0, W, H).data; }
   // Luokat: 0 ei väriä, 1 kallio, 2 lattia, 3 luola, 4 maa, 5 vesi, 6 seinä, 7 maa alhaalla (yläkerroksen ilma)
   const cls = new Uint8Array(NP);
   for (let py = 0; py < H; py++) { const v = (py + 0.5) / Q; for (let px = 0; px < W; px++) {
@@ -9250,6 +9327,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
     else if (mv === M_GROUND) c = 4; else if (mv === M_AIR) c = waterAir ? 5 : airB ? 7 : m.drop ? 8 : 0; else if (mv === M_MASONRY) c = 6;
     if (c === 3 && bridgeK[Math.min(R - 1, v | 0) * C + Math.min(C - 1, u | 0)]) c = 2;
     if ((c === 2 || c === 3 || c === 4) && Wt && !dryW[Math.min(m.rows - 1, v | 0) * m.cols + Math.min(m.cols - 1, u | 0)] && waterAt(Wt, Wt.F, u, v) < 0) c = 5;
+    if (c === 5 && boatPix && boatPix[q * 4 + 3] > 127) c = 2;
     cls[q] = c;
   } }
   // Maan päälliset: tiet (R: reuna 100, keskus 255), pellot (G: numero), puro (B)
@@ -9332,12 +9410,12 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
       else if (c === 7) { const g1 = N.fbm(u * 0.22 + 31, v * 0.22 + 7), g2 = nv(u * 1.7, v * 1.7); set(mix(mix(ADV.grass, ADV.dry, clamp((g1 - 0.38) * 2.2, 0, 1)), ADV.haze, 0.58), 0.97 + 0.06 * g2); }
       else if (c === 8) set(snowy(m) ? blend(ADV.rock, [240, 244, 250], 0.55) : ADV.rock, 0.88 + 0.24 * N.fbm(u * 0.9, v * 0.9));
       else if (c === 3) {
-        const t = mat[j * C + i];
+        const t = boatPix && boatPix[q * 4 + 3] > 127 ? 'plank' : mat[j * C + i];
         if (t === 'plank') { const vv = vert[j * C + i]; plankAt(vv ? v : u, vv ? u : v); }
         else set(ADV.cave, 0.88 + 0.18 * N.fbm(u * 0.6, v * 0.6) + 0.06 * (nv(u * 4, v * 4) - 0.5));
       }
       else { // rakennettu lattia
-        const t = mat[j * C + i];
+        const t = boatPix && boatPix[q * 4 + 3] > 127 ? 'plank' : mat[j * C + i];
         if (t === 'plank') { const vv = vert[j * C + i]; plankAt(vv ? v : u, vv ? u : v); }
         else if (t === 'brick') {
           const row = Math.floor(v * 4), off = row & 1 ? 0.25 : 0, bi = Math.floor((u + off) * 2), fr = v * 4 - row, fu = (u + off) * 2 - bi;
@@ -9872,5 +9950,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };

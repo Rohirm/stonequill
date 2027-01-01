@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
@@ -83,6 +83,7 @@ const STARTS = keyed('StartsChoice', ['none', 'npc', 'all']), startsValue = d =>
 // Kun asukkaat luodaan tokeneina, heille ei tule merkkejä: valittavana on vain pelaajien saapumispaikka
 const startOptions = d => d.tokens && d.floors.some(x => FOLK_TYPES.includes(x.type)) ? [[startsValue(d) === 'none' ? 'none' : 'npc', 'StartsTokens.none'], ['all', 'StartsTokens.all']] : STARTS;
 const LIGHT_MODES = keyed('LightModeChoice', ['auto', 'all', 'none']), lightsValue = d => d.lightsOn === false ? 'none' : ['all', 'none'].includes(d.lightsOn) ? d.lightsOn : 'auto';
+const RIVER_LIVES = keyed('RiverLifeChoice', ['random', ...RIVER_LIFE]);
 const DW_RIVERS = keyed('DwRiverChoice', ['random', 'none', 'river']);
 const TAVERN_TYPES = ['harbor', 'village', 'city', 'mansion', 'castle', 'inn'];
 const partPrefix = type => type === 'mansion' ? 'Mansion' : type === 'castle' ? 'Castle' : 'Tavern';
@@ -177,7 +178,7 @@ function defaultStack(type) {
   const f = newFloor(1, tavern ? { type, part: 'ground' } : { type });
   f.density = 5; f.loops = 1; f.layout = 'random'; delete f.deck;
   Object.assign(f, { variant: 'random', caveShape: 'random', water: 'random', towerShape: 'random', fortShape: 'random', wallTowers: 'random', keepShape: 'random',
-    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', innShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', alehouse: 'random', harborSide: 'random' });
+    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', innShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', riverLife: 'random', alehouse: 'random', harborSide: 'random' });
   const d = { floors: [f], current: 0, direction: 'down', main: 0 };
   if (type === 'ship') {
     f.deck = 'deck'; f.layout = 'random';
@@ -309,7 +310,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       showCondition: d.floors.some(x => x.type !== 'encounter' && CONDITION_TYPES.includes(x.type)), conditions: choices(CONDITIONS, d.condition ?? 'intact'),
       isHarbor: TAVERN_TYPES.includes(f.type), harborParts: choices(f.type === 'mansion' ? MANSION_PARTS : f.type === 'castle' ? CASTLE_PARTS : HARBOR_PARTS, partOf(f)),
       showTavernShape: isHarborDesign(d) && !d.floors.some(x => ['mansion', 'castle'].includes(x.type)), tavernShapes: choices(TAVERN_SHAPES, d.tavernShape ?? 'wide'),
-      showRiver: f.type === 'city' && partOf(f) === 'ground', riverList: choices(RIVERS, f.river ?? 'none'), alehouseList: choices(ALEHOUSES, f.alehouse ?? 'none'),
+      showRiver: f.type === 'city' && partOf(f) === 'ground', riverList: choices(RIVERS, f.river ?? 'none'), riverLifeList: choices(RIVER_LIVES, f.riverLife ?? 'none'), alehouseList: choices(ALEHOUSES, f.alehouse ?? 'none'),
       showHidden: d.floors.some(x => FOLK_TYPES.includes(x.type)), trapList: choices(TRAPS, d.traps ?? 'none'), locks: !!d.locks, treasure: !!d.treasure, startList: choices(startOptions(d), startsValue(d)), lightList: choices(LIGHT_MODES, lightsValue(d)), timeList: choices(TIME_LIST, timeOf(d)), showLand: d.floors.some(x => OUTDOOR.includes(x.type)), seasonList: choices(SEASON_LIST, seasonChoice(d)), terrainList: choices(TERRAIN_LIST, terrainChoice(d)), tokens: !!d.tokens, hideFoes: d.hideFoes ?? true,
       showFolk: FOLK_TYPES.includes(f.type), folkAmount: f.folkAmount ?? 5, folkList: choices(FOLKS, f.inhabitants ?? 'none'),
       showDwRiver: f.type === 'dungeon' && ['dwarf', 'random'].includes(f.variant ?? 'random'), dwRiverList: choices(DW_RIVERS, f.dwRiver ?? 'none'),
@@ -489,6 +490,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       else f.part = str('f-part', f.part ?? 'ground');
       if (f.part === 'upper') f.innRooms = str('f-innRooms', f.innRooms ?? 'private');
       if (f.type === 'city' && f.part === 'ground') f.river = prevType !== 'city' && f.river == null ? 'random' : str('f-river', f.river ?? 'none');
+      if (f.type === 'city' && f.part === 'ground') f.riverLife = prevType !== 'city' && f.riverLife == null ? 'random' : str('f-riverlife', f.riverLife ?? 'none');
       if (f.type === 'city' && f.part === 'ground') f.alehouse = prevType !== 'city' && f.alehouse == null ? 'random' : str('f-alehouse', f.alehouse ?? 'none');
       if (f.type === 'castle' && f.part === 'ground') f.castleKeep = prevType !== 'castle' && f.castleKeep == null ? 'random' : str('f-castleKeep', f.castleKeep ?? 'rect');
       if (f.type === 'castle' && f.part === 'ground') f.moat = prevType !== 'castle' && f.moat == null ? 'random' : str('f-moat', f.moat ?? 'none');

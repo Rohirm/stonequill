@@ -348,6 +348,9 @@
       "none": "Ei jokea",
       "river": "Joki ja sillat"
     },
+    "RiverLife": "Joen saari ja laiturit",
+    "RiverLifeTip": "Mitä kaupungin joessa on. Saari on pääkadun sillan kohdalla, ja sillä voi olla taloja ja puita; joki on silloin leveämpi, ja pienellä kartalla saari jää pois, jos se ei mahdu. Laiturit ovat rantakatujen varrella, ja niiden luona on veneitä ja proomuja. Koskee vain kaupunkia, jossa on joki.",
+    "RiverLifeChoice": {"random": "Satunnainen", "none": "Ei saarta eikä laitureita", "piers": "Laitureita ja veneitä", "island": "Saari", "both": "Saari, laitureita ja veneitä"},
     "HarborSide": "Meren puoli",
     "HarborSideTip": "Millä kartan reunalla meri ja laiturit ovat. Koko kerrospino (yläkerta, kellari ja muut kerrokset) käännetään samoin, joten portaat täsmäävät.",
     "HarborSideChoice": {
@@ -554,6 +557,8 @@
       },
       "Env": {
         "moatIce": "jäätynyt vallihauta",
+        "riverIsle": "saari joen keskellä",
+        "riverBoats": "laitureita ja veneitä",
         "riverIce": "jäätynyt joki",
         "pondIce": "jäätynyt lampi",
         "moat": "vallihauta",

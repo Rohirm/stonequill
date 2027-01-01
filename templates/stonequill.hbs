@@ -105,6 +105,10 @@
         <label>{{localize "STONEQUILL.CityRiver"}}</label>
         <select name="f-river">{{#each riverList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
       </div>
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.RiverLifeTip'}}">
+        <label>{{localize "STONEQUILL.RiverLife"}}</label>
+        <select name="f-riverlife">{{#each riverLifeList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </div>
       <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.AlehouseTip'}}">
         <label>{{localize "STONEQUILL.Alehouse"}}</label>
         <select name="f-alehouse">{{#each alehouseList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
