@@ -30,7 +30,7 @@ const newFloor = (n, from = {}) => ({
 const defaultTerrain = (type, prev, now = 'green') => type === 'encounter' && now === 'green' ? { terrain: 'random' } : prev === 'encounter' && now === 'random' ? { terrain: 'green' } : {};
 const DEFAULT_DESIGN = () => ({
   style: 'stipple', size: 'm', scale: '5ft', title: '', colors: 'advanced', letters: true,
-  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true, tokens: true,
+  numbers: true, showTitle: true, frame: true, grid: false, showWalls: false, time: 'day', exportP: 100, lights: true, lightsOn: true, tokens: true, starts: 'npc',
   direction: 'down', floorHeight: 10, stairsPerLink: 1, stairSeed: randomSeed(), shipStairs: 'ends', tavernShape: 'random',
   floors: [newFloor(1)], current: 0,
 });
@@ -113,10 +113,11 @@ const WATERS = keyed('WaterChoice', ['none', 'random', 'lake', 'river', 'both', 
 const choices = (list, value) => list.map(([v, label, disabled]) => ({ value: v, label: /^\d+$/.test(label) ? label : t(label), disabled: !!disabled, selected: String(v) === String(value) }));
 
 // Vanhat (yksikerroksiset) tallennetut asetukset muunnetaan kerrosmuotoon.
-function loadDesign(saved) {
+// editor = editorin muistamat asetukset: edellisestä versiosta puuttuvat valinnat tulevat uusista oletuksista.
+function loadDesign(saved, editor = false) {
   const d = DEFAULT_DESIGN();
-  if (!saved || typeof saved !== 'object') return d;
-  d.tokens = false;   // ennen oletuksen vaihtoa tallennettu kartta: tokeneita ei lisätä pyytämättä
+  if (!saved || typeof saved !== 'object' || !Object.keys(saved).length) return d;   // {} = editoria ei ole vielä käytetty
+  if (!editor) { d.tokens = false; d.starts = 'none'; }   // ennen oletuksen vaihtoa tallennettu kartta: tokeneita tai merkkejä ei lisätä pyytämättä
   if (!Array.isArray(saved.floors)) {
     const { type, density, loops, seed, ...rest } = saved;
     return { ...d, ...rest, floors: [{ ...newFloor(1), type: type ?? 'cave', density: density ?? 3, loops: loops ?? 0.4, seed: seed ?? randomSeed() }], current: 0 };
@@ -270,7 +271,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   constructor(options) {
     super(options);
-    this.#design = loadDesign(game.settings.get(MODULE_ID, 'lastOptions'));
+    this.#design = loadDesign(game.settings.get(MODULE_ID, 'lastOptions'), true);
   }
 
   get #floor() { return this.#design.floors[this.#design.current]; }
