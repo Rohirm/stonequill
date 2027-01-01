@@ -5,7 +5,7 @@
 const TAU = Math.PI * 2;
 // Kasvata yhdellä, kun sama siemen ja samat asetukset alkavat tuottaa eri kartan (tests/update-snapshots.mjs muistuttaa).
 // Karttakoodi (mapcode.mjs) varoittaa, jos koodi on tehty eri versiolla.
-const MAP_GENERATION = 1;
+const MAP_GENERATION = 2;
 const DX4 = [1, 0, -1, 0], DY4 = [0, 1, 0, -1];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -1627,7 +1627,7 @@ function towerShape(cols, rows, seed, pick) {
     const horiz = cols >= rows, A = (horiz ? cols : rows) / 2 - 2.5, B = (horiz ? rows : cols) / 2 - 2.5;
     let R = Math.min(B * rng.rf(0.75, 0.9), A / 3.2), L = Math.min(R * rng.rf(2.1, 2.6) - 0.0, A - R);
     const tri = Math.max(2.5, R - t);
-    return { shape: 'twin', cx: cols / 2, cy: rows / 2, ri: tri, R: tri + t, t, ox: horiz ? L : 0, oy: horiz ? 0 : L, hh: clamp(tri * 0.5, 1.5, 2.6) };
+    return { shape: 'twin', cx: cols / 2, cy: rows / 2, ri: tri, R: tri + t, t, ox: horiz ? L : 0, oy: horiz ? 0 : L, hh: hallHalf(clamp(tri * 0.5, 1.5, 2.6), horiz ? rows / 2 : cols / 2) };
   }
   // Kolmiotorni (kärki ylöspäin): sisäsäde = sivujen etäisyys keskipisteestä; korkeus 3 × säde. Satunnaisessa noin 15 % (oma arpa).
   const triRoll = makeRng((seed ^ 0x7e1a) >>> 0).f();
@@ -1651,6 +1651,8 @@ function stepTower(T, lvl) {
   return { ...T, ri: T.ri - d, R: T.R - d, terrace: T.R - T.step * (lvl - 1) };
 }
 // Soikean tornin keskijana: lähin piste janalla (muilla muodoilla keskipiste).
+// Yhdyssalin seinä ei saa kulkea ruudun keskeltä: reunimmaisesta ruuturivistä jäisi vain puolikas
+const hallHalf = (hh, c) => { const e = c + hh, f = e - Math.floor(e); return Math.abs(f - 0.5) < 0.15 ? Math.ceil(e) - c : hh; };
 // Kaksoistorni ('twin'): kaksi pyöreää tornia keskijanan päissä (±L) ja niiden välissä kapeampi yhdyssali (sisäleveys 2·hh).
 const twinParts = (T, x, y) => { const L = T.ox || T.oy, al = T.ox ? x - T.cx : y - T.cy, ac = T.ox ? y - T.cy : x - T.cx;
   const dA = Math.hypot(Math.abs(al) - L, ac), dH = Math.abs(al) <= L ? Math.abs(ac) + (T.ri - T.hh) : Infinity; return { L, al, ac, dA, dH }; };
@@ -1716,6 +1718,28 @@ function fillGrid(m) {
   }
 }
 // Ovesta kulkuyhteys ruudukkoon (numerointi etenee ovien kautta).
+// Kulkeeko aukon läpi jokin ruuturivi tai -sarake? Foundryssa token siirtyy ruudun keskeltä toiseen, joten ruutujen väliin
+// osuvasta ovesta pääsisi vain viistosti. half = seinän paksuuden puolikas.
+function laneOpen(o, half) {
+  const fit = (pos, n, k) => Math.abs(n) >= 0.35 && Math.abs(pos - Math.floor(pos) - 0.5) / Math.abs(n) + half * Math.abs(k / n) + 0.12 <= o.hw;
+  return fit(o.y, o.nx, o.ny) || fit(o.x, o.ny, o.nx);
+}
+// Sama tarkemmin: suora reitti huoneen ruudusta aukon läpi ulkoruudun keskelle ilman, että oven edessä on toinen seinä
+function laneClear(m, o) {
+  const free = (u, v) => { if (m.classify(u, v) !== M_MASONRY) return true; const a = u - o.x, b = v - o.y; return Math.abs(-a * o.ny + b * o.nx) < o.hw - 0.02 && Math.abs(a * o.nx + b * o.ny) < o.hd; };
+  for (const horiz of [true, false]) {
+    const n = horiz ? o.nx : o.ny; if (Math.abs(n) < 0.35) continue;
+    const at = horiz ? o.y : o.x, dir = Math.sign(n), from = horiz ? o.x : o.y;
+    for (const c of [Math.floor(at) + 0.5, Math.floor(at) - 0.5, Math.floor(at) + 1.5]) {
+      if (Math.abs(c - at) / Math.abs(n) > o.hw) continue;
+      const mid = from - (c - at) * (horiz ? o.ny : o.nx) / n, half = o.hd / Math.abs(n) + 0.1;
+      const a = dir > 0 ? Math.floor(mid - half - 0.5) + 0.5 : Math.ceil(mid + half + 0.5) - 0.5, b = dir > 0 ? Math.ceil(mid + half + 0.5) - 0.5 : Math.floor(mid - half - 0.5) + 0.5;
+      let ok = true; for (let t = Math.min(a, b); t <= Math.max(a, b) && ok; t += 0.1) for (const e of [-0.08, 0.08]) if (!(horiz ? free(t, c + e) : free(c + e, t))) { ok = false; break; }
+      if (ok) return true;
+    }
+  }
+  return false;
+}
 function openPassage(m, o) {
   const ts = o.kind === 'door' && o.hw > 0.6 ? [-o.hw * 0.5, 0, o.hw * 0.5] : [0];
   for (const t of ts) for (let s = -o.hd - 0.3; s <= o.hd + 0.3; s += 0.25) {
@@ -1743,7 +1767,7 @@ function layoutInterior(m, rng, opt, inner, A) {
   let layout = LAYOUTS.includes(A.layout) || A.layout === 'ring' ? A.layout : rng.pick(LAYOUTS);
   // Pyöreässä tornissa satunnainen pohja on joskus kehä (keskiydin, kehäkäytävä, kiilahuoneet).
   if (!A.parts && !A.noRing && A.layout !== layout && A.layout !== 'ring' && inner.length >= 90 && rng.f() < (A.round ? 0.3 : 0.15)) layout = 'ring';
-  if (layout === 'ring' && (inner.length < 90 || A.parts)) layout = 'hall';
+  if (layout === 'ring' && (inner.length < 90 || A.parts || A.twin)) layout = 'hall';   // kaksoistornin yhdyssaliin kehä ei mahdu
   if (inner.length < 50 && !A.parts) layout = 'rooms';
   if (!A.parts) m.layoutsUsed = (m.layoutsUsed || []).concat(layout);
   const splitsStair = set => stairs.some(s => { const cs = cellsOf(s), n = cs.filter(k => set.has(k)).length; return n > 0 && n < cs.length; });
@@ -1809,17 +1833,22 @@ function layoutInterior(m, rng, opt, inner, A) {
       nb.push(...small); pieces.splice(pieces.indexOf(small), 1);
     }
     if (hubCells.length >= 4) pieces.push(hubCells); else hubCells.forEach(c => core.add(c[1] * C + c[0]));
+    // Kapeassa pohjassa (kaksoistorni) keskihuone voi katkaista kehän: irto-osat omiksi huoneikseen, jotta ne saavat ovet
+    const loops = components([...core].map(k => [k % C, (k / C) | 0])).sort((a, b) => b.length - a.length);
+    for (const part of loops.slice(1)) { part.forEach(([i, j]) => core.delete(j * C + i)); pieces.push(part); }
     ringParts = pieces.map(cells => ({ cells, ok: false }));
   }
   const rest = core ? inner.filter(([i, j]) => !core.has(j * C + i)) : inner;
 
+  // Kaksoistornissa lohkojen välinen seinän kärki voi erottaa vierekkäiset ruudut
+  function linked(i, j, dx, dy) { return !A.twin || [-0.12, 0, 0.12].every(o => A.floorAt(i + 0.5 + dx / 2 + o * dy, j + 0.5 + dy / 2 + o * dx)); }
   // Yhtenäiset alueet (tulvatäyttö solulistan sisällä)
   function components(cells) {
     const left = new Map(cells.map(c => [c[1] * C + c[0], c])), out = [];
     while (left.size) {
       const [k0, c0] = left.entries().next().value, comp = [c0], q = [k0]; left.delete(k0);
       while (q.length) { const k = q.pop(), x = k % C, y = (k / C) | 0;
-        for (let d = 0; d < 4; d++) { const nk = (y + DY4[d]) * C + x + DX4[d]; if (x + DX4[d] < 0 || x + DX4[d] >= C) continue; const c = left.get(nk); if (c) { left.delete(nk); comp.push(c); q.push(nk); } } }
+        for (let d = 0; d < 4; d++) { const nk = (y + DY4[d]) * C + x + DX4[d]; if (x + DX4[d] < 0 || x + DX4[d] >= C) continue; const c = left.get(nk); if (c && linked(x, y, DX4[d], DY4[d])) { left.delete(nk); comp.push(c); q.push(nk); } } }
       out.push(comp);
     }
     return out;
@@ -1871,7 +1900,7 @@ function layoutInterior(m, rng, opt, inner, A) {
   // Naapurihuoneiden yhteiset reunat → ovet virittävällä puulla + silmukoita.
   const pairs = new Map();
   for (const [i, j] of inner) for (const [dx, dy] of [[1, 0], [0, 1]]) {
-    if (!isIn(i + dx, j + dy)) continue;
+    if (!isIn(i + dx, j + dy) || !linked(i, j, dx, dy)) continue;
     const a = m.room[j * C + i], b = m.room[(j + dy) * C + i + dx]; if (a === b) continue;
     const key = Math.min(a, b) + ',' + Math.max(a, b);
     if (!pairs.has(key)) pairs.set(key, { a: Math.min(a, b), b: Math.max(a, b), edges: [] });
@@ -1886,6 +1915,12 @@ function layoutInterior(m, rng, opt, inner, A) {
   const par = new Map(rooms.map(r => [r.id, r.id])), find = x => par.get(x) === x ? x : (par.set(x, find(par.get(x))), par.get(x));
   const doorEdge = new Set(), edgeKey = e => `${e.rx},${e.ry},${e.dx}`;
   const interiorCell = (i, j) => DX4.every((_, d) => isIn(i + DX4[d], j + DY4[d]));
+  // Vinon seinän kärjessä ruutu voi olla irti omasta huoneestaan: sellaiseen ei tehdä väliovea, jos muualta pääsee
+  const roomy = (i, j) => { const id = m.room[j * C + i], ok = (x, y) => [[-0.12, -0.12], [0.12, -0.12], [-0.12, 0.12], [0.12, 0.12]].every(([a, b]) => A.floorAt(x + a, y + b));
+    return ok(i + 0.5, j + 0.5) && DX4.some((_, d) => isIn(i + DX4[d], j + DY4[d]) && m.room[(j + DY4[d]) * C + i + DX4[d]] === id && ok(i + 0.5 + DX4[d] / 2, j + 0.5 + DY4[d] / 2)); };
+  const usable = e => roomy(e.rx, e.ry) && roomy(e.rx + e.dx, e.ry + e.dy);
+  for (const p of plist) if (!p.edges.some(usable)) p.prio += 10;
+  plist.sort((a, b) => a.prio - b.prio);
   for (const p of plist) {
     const tree = find(p.a) !== find(p.b);
     if (!tree && rng.f() > loopP) continue;
@@ -1893,6 +1928,7 @@ function layoutInterior(m, rng, opt, inner, A) {
     let es = p.edges.filter(e => !stairCell.has(e.ry * C + e.rx) && !stairCell.has((e.ry + e.dy) * C + e.rx + e.dx));
     const inside = es.filter(e => interiorCell(e.rx, e.ry) && interiorCell(e.rx + e.dx, e.ry + e.dy));
     if (inside.length) es = inside;
+    else if (es.some(usable)) es = es.filter(usable);
     if (!es.length) es = p.edges;
     es.sort((a, b) => (a.rx + a.ry) - (b.rx + b.ry));
     const e = es[Math.floor(es.length * rng.rf(0.3, 0.7))], t = rng.f(), dt = A.doorType?.(m.rooms[p.a], m.rooms[p.b]);
@@ -1961,11 +1997,14 @@ function towerOpenings(m, rng, T, L, o) {
     } else for (let i = cand.length - 1; i > 0; i--) { const j = Math.floor(rng.f() * (i + 1)); [cand[i], cand[j]] = [cand[j], cand[i]]; }
     if (!o.toward && coreEdge.length) cand.sort((a, b) => (core.has(b[1] * C + b[0]) ? 1 : 0) - (core.has(a[1] * C + a[0]) ? 1 : 0));
     if (o.toward) cand = cand.concat(edgeCells.filter(c => !cand.includes(c)));
+    let spare = null;
     for (const c of cand) {
       const op = towerOpening(T, c[0], c[1], 'door', 0.5);
       if (!op || !ok(op)) continue;
-      m.openings.push(op); entrance = { cell: c, opening: op }; used.push(ang(c)); break;
+      if (!laneOpen(op, T.t / 2)) { spare ??= [c, op]; continue; }
+      spare = [c, op]; break;
     }
+    if (spare) { const [c, op] = spare; m.openings.push(op); entrance = { cell: c, opening: op }; used.push(ang(c)); }
   }
   if (o.windows) {
     const cand = edgeCells.slice();
@@ -2127,7 +2166,7 @@ function genTower(m, rng, opt) {
   placeAnchors(m, opt.anchors);
   const inner = [];
   for (let j = 0; j < m.rows; j++) for (let i = 0; i < C; i++) if (m.grid[j * C + i] === BUILT && (!(TR || FW) || towerDist(T, i + 0.5, j + 0.5) < T.ri)) inner.push([i, j]);
-  const L = layoutInterior(m, rng, opt, inner, { cx: T.cx, cy: T.cy, size: T.ri, layout: opt.layout, round: T.shape !== 'square', floorAt: (u, v) => towerDist(T, u, v) < T.ri });
+  const L = layoutInterior(m, rng, opt, inner, { cx: T.cx, cy: T.cy, size: T.ri, layout: opt.layout, round: T.shape !== 'square', twin: T.shape === 'twin', floorAt: (u, v) => towerDist(T, u, v) < T.ri });
   m.layout = L.layout;
   if (!(opt.anchors || []).length) addRoomStair(m, rng, L, (x, y) => towerDist(T, x + 0.5, y + 0.5) < T.ri - 0.8, true);
   const ground = outside === 'ground';
@@ -2449,7 +2488,13 @@ function genBarrow(m, rng, opt) {
   }
   const sd = (s, u, v) => { if (s.round) return Math.hypot(u - s.x - s.w / 2, v - s.y - s.h / 2) - s.w / 2; const dx = Math.max(s.x - u, u - s.x - s.w), dy = Math.max(s.y - v, v - s.y - s.h); return Math.max(dx, dy); };
   const outer = open ? (u, v) => BP.moundAt(u, v) < 0 ? 0 : M_GROUND : () => 0;
-  m.classify = (u, v) => { let d = Infinity; for (const s of shapes) { const e = sd(s, u, v); if (e <= 0) return 1; if (e < d) d = e; } return d < BT ? M_MASONRY : outer(u, v); };
+  // Pyöreän kammion kaareva seinä ei saa jäädä kiilaksi kulkuaukon suulle: aukkoa jatketaan kammion sisään
+  const necks = shapes.filter(s => s.corridor).flatMap(s => shapes.filter(r => r.round).flatMap(r => {
+    const over = (a, aw, b, bw) => a < b + bw && b < a + aw, x = over(s.x, s.w, r.x, r.w), y = over(s.y, s.h, r.y, r.h), d = 2;
+    if (x && s.y + s.h === r.y) return [{ x: s.x, y: r.y, w: s.w, h: d }]; if (x && s.y === r.y + r.h) return [{ x: s.x, y: s.y - d, w: s.w, h: d }];
+    if (y && s.x + s.w === r.x) return [{ x: r.x, y: s.y, w: d, h: s.h }]; if (y && s.x === r.x + r.w) return [{ x: s.x - d, y: s.y, w: d, h: s.h }]; return []; }));
+  const walls = [...shapes, ...necks];
+  m.classify = (u, v) => { let d = Infinity; for (const s of walls) { const e = sd(s, u, v); if (e <= 0) return 1; if (e < d) d = e; } return d < BT ? M_MASONRY : outer(u, v); };
   fillGrid(m);
   // Huoneet ennen käytäviä, jotta kammio pysyy kokonaisena
   for (const s of shapes.slice().sort((a, b) => a.corridor - b.corridor)) {
@@ -2586,7 +2631,7 @@ function makeFortressPlan(cols, rows, seed, variant = 'classic', wallTowers = ''
   { const r3 = makeRng((seed ^ 0x7f1e) >>> 0), roll = r3.f();
     if (keepShape === 'twin' || (!keepShape && kShape !== 'tri' && roll < (variant === 'classic' ? 0.2 : 0.12))) {
       const tri = Math.max(2.5, small * r3.rf(0.26, 0.31) - kt), L = tri * r3.rf(2.1, 2.6), hh = clamp(tri * 0.5, 1.5, 2.2);
-      keep = { ...keep, shape: 'twin', ri: tri, R: tri + kt, ox: cols >= rows ? L : 0, oy: cols >= rows ? 0 : L, hh }; } }
+      keep = { ...keep, shape: 'twin', ri: tri, R: tri + kt, ox: cols >= rows ? L : 0, oy: cols >= rows ? 0 : L, hh: hallHalf(hh, cols >= rows ? keep.cy : keep.cx) }; } }
   // Päälinnan ympärille jää kulkuväylä: vähintään 2,5 ruutua muuriin ja torneihin, portin eteen enemmän.
   const gin = [gx + nx * (t / 2 + 1), gy + ny * (t / 2 + 1)];
   let clr = 2.5, inWall = false, triedWall = false;
@@ -2708,7 +2753,7 @@ function genFortress(m, rng, opt) {
 
   // Päälinna: sama sisätila kuin tornissa (pohjaratkaisu), ovi portin suuntaan
   const kInner = cellsWhere((u, v) => towerDist(K, u, v) < K.ri);
-  const KL = layoutInterior(m, rng, opt, kInner, { cx: K.cx, cy: K.cy, size: K.ri, layout: opt.layout, floorAt: (u, v) => towerDist(K, u, v) < K.ri });
+  const KL = layoutInterior(m, rng, opt, kInner, { cx: K.cx, cy: K.cy, size: K.ri, layout: opt.layout, twin: K.shape === 'twin', floorAt: (u, v) => towerDist(K, u, v) < K.ri });
   m.layout = KL.layout;
   if (!(opt.anchors || []).length) addRoomStair(m, rng, KL, (x, y) => towerDist(K, x + 0.5, y + 0.5) < K.ri - 0.8, true);
   const ent = towerOpenings(m, rng, K, KL, { entrance: true, toward: [G.x, G.y], windows: 'slit', count: rng.ri(3, 5),
@@ -2723,6 +2768,32 @@ function genFortress(m, rng, opt) {
   KL.stairCell.forEach(k => allStairCells.add(k));
 
   // Muurin tornit: yksi huone, ovi pihalle ja ampuma-aukko ulos
+  // Ahtaassa linnoituksessa päälinna voi jakaa pihan osiin: jokaiseen erilliseen osaan tehdään päälinnasta oma ovi.
+  // reached = pihan ruudut, joihin portilta pääsee; muuritornien ovet avautuvat vain niihin (tai ulos).
+  const court = new Map(), reached = new Set(), seen = new Set(), yards = [];
+  for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) if (groundAt(x + 0.5, y + 0.5) && inCourt(x + 0.5, y + 0.5)) court.set(y * C + x, [x, y]);
+  const yardStep = (k, d) => { const dx = Math.abs(d) === 1 ? d : 0, dy = dx ? 0 : Math.sign(d), x = k % C + 0.5, y = ((k / C) | 0) + 0.5;
+    return [0.25, 0.5, 0.75].every(t => [-0.1, 0.1].every(o => groundAt(x + dx * t + o * dy, y + dy * t + o * dx))); };
+  for (const k0 of court.keys()) {
+    if (seen.has(k0)) continue; const q = [k0]; seen.add(k0);
+    for (const k of q) for (const d of [1, -1, C, -C]) if (court.has(k + d) && !seen.has(k + d) && yardStep(k, d)) { seen.add(k + d); q.push(k + d); }
+    yards.push(new Set(q));
+  }
+  const outCell = (o, s) => Math.floor(o.y + o.ny * (o.hd + s)) * C + Math.floor(o.x + o.nx * (o.hd + s));
+  const E = ent?.opening, home = E && (yards.find(q => q.has(outCell(E, 0.6))) ?? yards.find(q => q.has(outCell(E, 1.2))));
+  for (const yard of yards) {
+    if (!E || yard === home) { yard.forEach(k => reached.add(k)); continue; }
+    if (yard.size < 6) continue;
+    let pick = null, far = 0;
+    for (const [i, j] of kInner) {
+      const k = j * C + i; if (KL.doorCell.has(k) || KL.stairCell.has(k)) continue;
+      const op = towerOpening(K, i, j, 'door', 0.5); if (!op || !yard.has(outCell(op, 0.6)) || !laneOpen(op, K.t / 2)) continue;
+      const d = Math.hypot(op.x - E.x, op.y - E.y); if (d > far) { pick = op; far = d; }
+    }
+    if (!pick) continue;
+    m.openings = m.openings.filter(o => o.kind !== 'slit' || Math.hypot(o.x - pick.x, o.y - pick.y) > 1.6); m.openings.push(pick);
+    yard.forEach(k => reached.add(k));
+  }
   for (const T of F.towers) {
     const inner = cellsWhere((u, v) => Math.abs(u - T.cx) < T.R && Math.abs(v - T.cy) < T.R && towerDist(T, u, v) < T.ri);
     if (!inner.length) continue;
@@ -2734,8 +2805,11 @@ function genFortress(m, rng, opt) {
     // Aukon on oltava kokonaan tornin muurissa: sisäpää lattialla, sivut muuria, ulkopää pihalla/ulkona.
     const toward = Math.atan2(F.cy - T.cy, F.cx - T.cx), dmid = (T.ri + T.R) / 2;
     // Jos pihalle ei mahdu ovea (torni kulmassa ahtaasti), tehdään varaovi ulos (sally port).
-    for (const [kind, base, test] of [['door', toward, (x, y) => groundAt(x, y) && inCourt(x, y)], ['door', toward, (x, y) => groundAt(x, y)], ['slit', toward + Math.PI, (x, y) => groundAt(x, y) && sdAt(x, y) > 0]]) {
-      if (kind === 'door' && m.openings.some(o => o.kind === 'door' && towerDist(T, o.x, o.y) < T.R + 0.1)) continue;
+    let spare = null;   // huonosti osuva ovi vain, jos mikään suunta ei kelpaa
+    for (const [kind, base, test] of [['door', toward, (x, y) => groundAt(x, y) && reached.has(Math.floor(y) * C + Math.floor(x))], ['door', toward, (x, y) => groundAt(x, y) && sdAt(x, y) > 0], ['door', toward, (x, y) => groundAt(x, y)], ['slit', toward + Math.PI, (x, y) => groundAt(x, y) && sdAt(x, y) > 0]]) {
+      const hasDoor = m.openings.some(o => o.kind === 'door' && towerDist(T, o.x, o.y) < T.R + 0.1);
+      if (kind === 'door' && hasDoor) continue;
+      if (kind === 'slit' && !hasDoor && spare) m.openings.push(spare);
       const angs = [];
       for (let k = 0; k < 180; k++) angs.push(base + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * TAU / 180);
       search: for (const hw of kind === 'door' ? [0.5, 0.4, 0.32] : [0.14]) for (const a of angs) {
@@ -2750,6 +2824,7 @@ function genFortress(m, rng, opt) {
         if (kind === 'door' && Math.abs(nx) > 0.25 && Math.abs(ny) > 0.25) for (const w of [0.78, 0.66]) {
           if (at(0, w + 0.15) === M_MASONRY && at(0, -w - 0.15) === M_MASONRY && at(-(op.hd + 0.3), w) === 1 && at(-(op.hd + 0.3), -w) === 1
             && test(op.x + nx * (op.hd + 0.6) - ny * w * 0.7, op.y + ny * (op.hd + 0.6) + nx * w * 0.7) && test(op.x + nx * (op.hd + 0.6) + ny * w * 0.7, op.y + ny * (op.hd + 0.6) - nx * w * 0.7)) { op.hw = w; break; } }
+        if (kind === 'door' && !(laneOpen(op, T.t / 2) && laneClear(m, op))) { spare ??= op; continue; }   // ruutujen väliin osuva vain, jos parempaa ei löydy
         m.openings.push(op); break search;
       }
     }
@@ -3864,7 +3939,10 @@ function genEncounter(m, rng, opt) {
     // Oviaukko aukion puolelle
     const ang = Math.atan2(cy - ruin.y, cx - ruin.x);
     let op;
-    if (ruin.round) { const nx = Math.cos(ang), ny = Math.sin(ang); op = { x: ruin.x + nx * (ruin.ri + ruin.t / 2), y: ruin.y + ny * (ruin.ri + ruin.t / 2), nx, ny }; }
+    if (ruin.round) for (let k = 0; k < 40; k++) {
+      const a = ang + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.05, nx = Math.cos(a), ny = Math.sin(a), o = { x: ruin.x + nx * (ruin.ri + ruin.t / 2), y: ruin.y + ny * (ruin.ri + ruin.t / 2), nx, ny };
+      op ??= o; if (laneOpen({ ...o, hw: 0.6 }, ruin.t / 2)) { op = o; break; }
+    }
     else { const ax = Math.abs(Math.cos(ang)) * ruin.h > Math.abs(Math.sin(ang)) * ruin.w;
       op = ax ? { x: Math.cos(ang) > 0 ? ruin.x0 + ruin.w + ruin.t / 2 : ruin.x0 - ruin.t / 2, y: Math.floor(ruin.y) + 0.5, nx: Math.sign(Math.cos(ang)), ny: 0 }
         : { x: Math.floor(ruin.x) + 0.5, y: Math.sin(ang) > 0 ? ruin.y0 + ruin.h + ruin.t / 2 : ruin.y0 - ruin.t / 2, nx: 0, ny: Math.sign(Math.sin(ang)) }; }
@@ -4045,8 +4123,11 @@ function genCastle(m, rng, opt) {
     for (const [i, j] of inner) m.room[j * C + i] = rr.id;
     m.rooms.push(rr);
     const toward = Math.atan2(CP.cy - T.cy, CP.cx - T.cx), dmid = (T.ri + T.R) / 2;
+    let spare = null;   // huonosti osuva ovi vain, jos mikään suunta ei kelpaa
     for (const [kind, base, test] of [['door', toward, (x, y) => groundAt(x, y) && inCourt(x, y)], ['door', toward, (x, y) => groundAt(x, y)], ['slit', toward + Math.PI, (x, y) => groundAt(x, y) && sdE(x, y) > 0]]) {
-      if (kind === 'door' && m.openings.some(o => o.kind === 'door' && towerDist(T, o.x, o.y) < T.R + 0.1)) continue;
+      const hasDoor = m.openings.some(o => o.kind === 'door' && towerDist(T, o.x, o.y) < T.R + 0.1);
+      if (kind === 'door' && hasDoor) continue;
+      if (kind === 'slit' && !hasDoor && spare) m.openings.push(spare);
       search: for (const hw of kind === 'door' ? [0.5, 0.4, 0.32] : [0.14]) for (let k = 0; k < 180; k++) {
         const a = base + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * TAU / 180;
         const px = T.cx + Math.cos(a) * T.R, py = T.cy + Math.sin(a) * T.R, [nx, ny] = towerNormal(T, px, py);
@@ -4058,6 +4139,7 @@ function genCastle(m, rng, opt) {
         if (kind === 'door' && Math.abs(nx) > 0.25 && Math.abs(ny) > 0.25) for (const w of [0.78, 0.66]) {
           if (at(0, w + 0.15) === M_MASONRY && at(0, -w - 0.15) === M_MASONRY && at(-(op.hd + 0.3), w) === 1 && at(-(op.hd + 0.3), -w) === 1
             && test(op.x + nx * (op.hd + 0.6) - ny * w * 0.7, op.y + ny * (op.hd + 0.6) + nx * w * 0.7) && test(op.x + nx * (op.hd + 0.6) + ny * w * 0.7, op.y + ny * (op.hd + 0.6) - nx * w * 0.7)) { op.hw = w; break; } }
+        if (kind === 'door' && !(laneOpen(op, T.t / 2) && laneClear(m, op))) { spare ??= op; continue; }   // ruutujen väliin osuva vain, jos parempaa ei löydy
         m.openings.push(op); break search;
       }
     }
@@ -4534,7 +4616,7 @@ function harborShips(hr, C, R, Q) {
     const S = harborShip(cx, cy, Ls, B, bowDir, C, R);
     // Mastot, luukku ja laskusilta kastellien väliin (avokannelle)
     const big = Ls >= 13, fr = big ? { gang: 0.03, masts: [-0.12, 0.17], hatch: 0.03 } : { gang: -0.1, masts: [0.16], hatch: Ls >= 10 ? 0 : null };
-    const yg = S.Y(fr.gang * Ls);
+    const yg = Math.floor(S.Y(fr.gang * Ls)) + 0.5;
     if (yg < Q + 0.8 || yg > Q + p.h - (p.head ? 2.6 : 0.6)) continue;
     const ex = side < 0 ? p.x + 0.3 : p.x + p.w - 0.3;
     S.gang = { x: Math.min(ex, cx), y: yg - 0.5, w: Math.abs(ex - cx), h: 1 };
@@ -4922,13 +5004,17 @@ function genCamp(m, rng, opt) {
     if (!r.cells.length) continue;
     m.rooms.push(r); h.room = r.id;
     const a0 = Math.atan2(K.cy - h.y, K.cx - h.x) + rng.rf(-0.4, 0.4);
-    for (let k = 0; k < 24; k++) {
-      const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.27, nx = Math.cos(a), ny = Math.sin(a), x = h.x + nx * (h.r + HT / 2), y = h.y + ny * (h.r + HT / 2);
+    let hutDoor = null;
+    for (let k = 0; k < 72; k++) {
+      const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.09, nx = Math.cos(a), ny = Math.sin(a), x = h.x + nx * (h.r + HT / 2), y = h.y + ny * (h.r + HT / 2);
       if (m.classify(x + nx * (HT / 2 + 0.6), y + ny * (HT / 2 + 0.6)) !== M_GROUND || inStair(x - nx * (HT / 2 + 0.5), y - ny * (HT / 2 + 0.5))) continue;
       // Viisto ovi leveämmäksi (Foundryssa vaaka- ja pystysiirroilla läpi), jos maja on tarpeeksi iso
       const diag = Math.min(Math.abs(nx), Math.abs(ny)) >= 0.25, hw = diag ? clamp(h.r * 0.55, 0.5, 0.78) : 0.5;
-      m.openings.push({ x, y, nx, ny, hw, hd: HT / 2 + 0.2, kind: 'door' }); h.door = [x, y]; break;
+      const op = { x, y, nx, ny, hw, hd: HT / 2 + 0.2, kind: 'door' }, lane = laneOpen(op, HT / 2);
+      if (lane || !hutDoor) hutDoor = op;
+      if (lane) break;
     }
+    if (hutDoor) { m.openings.push(hutDoor); h.door = [hutDoor.x, hutDoor.y]; }
     if (h.r >= 1.4 && !m.stairs.some(s => Math.hypot(s.x + s.w / 2 - h.x, s.y + s.h / 2 - h.y) < h.r)) {
       m.features.push({ kind: 'firepit', x: h.x, y: h.y }); m.lights.push({ kind: 'hearth', x: h.x, y: h.y });
       const ci = Math.floor(h.x), cj = Math.floor(h.y);
