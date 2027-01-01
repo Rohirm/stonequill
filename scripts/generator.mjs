@@ -10130,6 +10130,32 @@ function foundryGeometryLocal(m, opt, P) {
   return walls;
 }
 
+// Kerroksen lattia tapahtumia varten (events.mjs), aina kartan lopullisessa asennossa: avoimet ruudut, vesi, portaat, numerot,
+// lattiamaski (Q px ruutua kohden) ja kulku ruudusta toiseen Foundryn seinillä (ovet auki, salaovet kiinni).
+function eventGround(m, opt, Q = 20) {
+  const L = m.orientOf?.m ?? m, X = m.orientOf?.X, C = m.cols, R = m.rows, p = (u, v) => X ? X.p(u, v) : [u, v], posts = new Set((L.pillars ?? []).map(([i, j]) => j * L.cols + i));
+  const open = new Uint8Array(C * R), wet = new Uint8Array(C * R), stairs = new Uint8Array(C * R), mask = new Uint8Array(C * Q * R * Q), solid = v => v === 0 || v === M_MASONRY || v === M_AIR;
+  for (let j = 0; j < L.rows; j++) for (let i = 0; i < L.cols; i++) {
+    const k = j * L.cols + i, [x, y] = p(i + 0.5, j + 0.5), w = Math.floor(y) * C + Math.floor(x);
+    if (L.wet?.[k] || L.isWater?.(i + 0.5, j + 0.5) || (L.streamDist && L.streamDist(i + 0.5, j + 0.5) < 0)) wet[w] = 1;
+    if (walkable(L.grid[k]) && !posts.has(k) && !(L.classify && solid(L.classify(i + 0.5, j + 0.5)))) open[w] = 1;
+  }
+  for (const s of m.stairs ?? []) for (let j = Math.floor(s.y) - 1; j <= s.y + s.h; j++) for (let i = Math.floor(s.x) - 1; i <= s.x + s.w; i++) if (i >= 0 && j >= 0 && i < C && j < R) stairs[j * C + i] = 1;
+  const afloat = new Uint8Array(C * R); if (opt.type === 'harbor') for (const it of L.roomKinds ?? []) if (it.r?.shape === 'deck') for (const [i, j] of it.cells) { const [x, y] = p(i + 0.5, j + 0.5); afloat[Math.floor(y) * C + Math.floor(x)] = 1; }
+  const raw = buildMask(L, opt, Q), LW = L.cols * Q;
+  for (let k = 0; k < raw.length; k++) { if (solid(raw[k])) continue; const [x, y] = p((k % LW + 0.5) / Q, (Math.floor(k / LW) + 0.5) / Q); mask[Math.floor(y * Q) * C * Q + Math.floor(x * Q)] = 1; }
+  const near = new Map(), side = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  for (const w of foundryGeometry(m, opt, 100)) { if (['door', 'grate', 'bush'].includes(w.type)) continue; const c = w.c;
+    for (let j = Math.floor(Math.min(c[1], c[3]) / 100) - 1; j <= Math.max(c[1], c[3]) / 100; j++) for (let i = Math.floor(Math.min(c[0], c[2]) / 100) - 1; i <= Math.max(c[0], c[2]) / 100; i++) { if (i < 0 || j < 0 || i >= C || j >= R) continue; const k = j * C + i; if (!near.has(k)) near.set(k, []); near.get(k).push(w); } }
+  const memo = new Map();
+  const cross = (k, dx, dy, walk) => { const a = [k % C * 100 + 50, Math.floor(k / C) * 100 + 50], b = [a[0] + dx * 100, a[1] + dy * 100];
+    return [...(near.get(k) ?? []), ...(near.get(k + dx + dy * C) ?? [])].some(({ c, type }) => { if (type === 'rail' && !walk) return false; const s = [c[0], c[1]], e = [c[2], c[3]], u = side(a, b, s), v = side(a, b, e); return (u || v) && u * v <= 0 && side(s, e, a) * side(s, e, b) <= 0; }); };
+  // walk: myös kaiteet ja kivet estävät (tuli ja vesi pääsevät niiden ohi)
+  const step = (k, dx, dy, walk = false) => { const x = k % C + dx, y = Math.floor(k / C) + dy; if (x < 0 || y < 0 || x >= C || y >= R || !open[y * C + x]) return false;
+    const id = k * 8 + (dx > 0 ? 0 : dx < 0 ? 1 : dy > 0 ? 2 : 3) * 2 + (walk ? 1 : 0); let v = memo.get(id); if (v === undefined) memo.set(id, v = !cross(k, dx, dy, walk)); return v; };
+  return { C, R, Q, open, wet, stairs, afloat, mask, step, labels: (m.labels ?? []).map(l => ({ text: l.text, k: Math.floor(l.y) * C + Math.floor(l.x) })) };
+}
+
 const SCALES = { '5ft': [5, 'ft'], '10ft': [10, 'ft'], '1.5m': [1.5, 'm'], '3m': [3, 'm'] };
 function exportFileName(opt, P) { return `kartta-${opt.type}-${opt.seed}-${P}px`; }
 
@@ -10265,5 +10291,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { ROUGH, roughKind, WEATHERS, weatherOf, dryRects, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { eventGround, makeRng, makeNoise, lightConfig, ROUGH, roughKind, WEATHERS, weatherOf, dryRects, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, boatHull, ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };

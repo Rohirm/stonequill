@@ -17,7 +17,7 @@ Hooks.once('init', () => {
   // Käyttäjän itse muuttama ikkunan paikka ja koko osuuksina selainikkunasta; tyhjä = mahdollisimman iso
   game.settings.register(MODULE_ID, 'windowSize', { scope: 'client', config: false, type: Object, default: {} });
 
-  game.modules.get(MODULE_ID).api = { open: () => StonequillApp.open(), generator };
+  game.modules.get(MODULE_ID).api = { open: () => StonequillApp.open(), event: scene => StonequillApp.event(scene), generator };
 });
 
 // Stonequillin katot eivät häivy hiiren alla pelaajilla: seinät eivät katon alla estä näkyvyyttä,
@@ -40,6 +40,11 @@ Hooks.on('getSceneContextOptions', (app, options) => {
     label: 'STONEQUILL.OpenInStonequill', icon: 'fa-solid fa-feather-pointed',
     visible: li => game.user.isGM && !!sceneOf(li)?.flags?.[MODULE_ID]?.design,
     onClick: (event, li) => StonequillApp.open(sceneOf(li)),
+  });
+  options.push({
+    label: 'STONEQUILL.Event.Menu', icon: 'fa-solid fa-fire',
+    visible: li => { const d = sceneOf(li)?.flags?.[MODULE_ID]?.design; return game.user.isGM && !!d && d.floors?.[0]?.type !== 'area'; },
+    onClick: (event, li) => StonequillApp.event(sceneOf(li)),
   });
 });
 

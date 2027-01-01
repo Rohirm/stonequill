@@ -77,6 +77,17 @@
     "OldPage": "(old) {name}",
     "TargetMissing": "The scene being edited no longer exists.",
     "NotStonequill": "This scene has no Stonequill settings.",
+    "Event": {
+      "Menu": "Event…", "MenuTip": "Fire, flood or collapse in a finished scene. The map, tokens and doors are kept, and the event can be undone.",
+      "Title": "Event", "Kind": "What happens", "Floor": "Floor", "Stage": "Stage", "Random": "Random place",
+      "ClickHint": "Click the map: the event starts there. If a token is selected, it starts at the token.",
+      "Over_fire": "The fire is out, the marks remain", "Over_flood": "The water is gone, mud remains",
+      "Apply": "Apply", "End": "Undo the event", "Done": "{kind}: the map was updated.", "Ended": "The event was undone and the map is as before.",
+      "Buried": "Rooms under the rubble: {rooms}.", "Cut": "Rooms cut off: {rooms}.", "NoFloor": "There is no floor here. Click another spot.",
+      "NotPossible": "An event needs a Stonequill scene that is not an area map.", "UpdateEnds": "The scene has an event, which is undone by the update."
+    },
+    "EventKind": { "fire": "Fire", "flood": "Flood", "collapse": "Collapse" },
+    "EventStage": { "fire1": "Breaks out", "fire2": "Spreads", "fire3": "Blazes", "flood1": "Water rises", "flood2": "Half under water", "flood3": "All under water", "collapse1": "Small", "collapse2": "Medium", "collapse3": "Large" },
     "OpenInStonequill": "Open in Stonequill",
     "Type": {
       "dungeon": "Built dungeon",

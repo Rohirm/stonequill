@@ -77,6 +77,17 @@
     "OldPage": "(vanha) {name}",
     "TargetMissing": "Muokattavaa sceneä ei enää ole.",
     "NotStonequill": "Scenessä ei ole Stonequillin asetuksia.",
+    "Event": {
+      "Menu": "Tapahtuma…", "MenuTip": "Tulipalo, tulva tai sortuma valmiiseen sceneen. Kartta, tokenit ja ovet säilyvät, ja tapahtuman voi perua.",
+      "Title": "Tapahtuma", "Kind": "Mitä tapahtuu", "Floor": "Kerros", "Stage": "Vaihe", "Random": "Arvo paikka",
+      "ClickHint": "Napsauta karttaa: tapahtuma alkaa siitä. Jos token on valittuna, aloituspaikka on sen kohdalla.",
+      "Over_fire": "Palo on sammunut, jäljet jäävät", "Over_flood": "Vesi on laskenut, muta jää",
+      "Apply": "Toteuta", "End": "Peru tapahtuma", "Done": "{kind}: kartta päivitettiin.", "Ended": "Tapahtuma peruttiin, ja kartta on ennallaan.",
+      "Buried": "Kasan alle jäävät huoneet: {rooms}.", "Cut": "Kulku katkeaa huoneisiin: {rooms}.", "NoFloor": "Tässä ei ole lattiaa. Napsauta toista kohtaa.",
+      "NotPossible": "Tapahtuman voi tehdä vain Stonequillin sceneen, joka ei ole aluekartta.", "UpdateEnds": "Scenessä on tapahtuma, joka perutaan päivityksessä."
+    },
+    "EventKind": { "fire": "Tulipalo", "flood": "Tulva", "collapse": "Sortuma" },
+    "EventStage": { "fire1": "Syttyy", "fire2": "Leviää", "fire3": "Roihuaa", "flood1": "Vesi nousee", "flood2": "Puolet veden alla", "flood3": "Kaikki veden alla", "collapse1": "Pieni", "collapse2": "Keskikokoinen", "collapse3": "Suuri" },
     "OpenInStonequill": "Avaa Stonequillissa",
     "Type": {
       "dungeon": "Rakennettu luolasto",

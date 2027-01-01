@@ -5,6 +5,7 @@ import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
 import { placeTraits, findPlace } from './places.mjs';
+import { eventDialog, endEvents, activeEvents } from './events.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
 
 const MODULE_ID = 'stonequill';
@@ -244,7 +245,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       copyCode: StonequillApp.#onCopyCode,
       openCode: StonequillApp.#onOpenCode,
       renamePlaces: StonequillApp.#onRenamePlaces,
-      playerMap: StonequillApp.#onPlayerMap,
+      playerMap: StonequillApp.#onPlayerMap, sceneEvent: StonequillApp.#onSceneEvent,
       rerollNames: StonequillApp.#onRerollNames,
       zoomIn: StonequillApp.#onZoomIn,
       zoomOut: StonequillApp.#onZoomOut,
@@ -464,10 +465,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     drawHidden(ctx, m, P, t('Desc.trapCode')); return walls;
   }
 
-  #folder() {
-    const f = (game.settings.get(MODULE_ID, 'imageFolder') || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-    return f || `worlds/${game.world.id}/stonequill`;
-  }
+  #folder() { return imageFolder(); }
 
   #save() { game.settings.set(MODULE_ID, 'lastOptions', this.#design); }
 
@@ -833,7 +831,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     const d = this.#readForm(), P = d.exportP, [cols, rows] = SIZES[d.size];
     if (Math.max(cols, rows) * P > MAX_SIDE || cols * P * rows * P > MAX_AREA) return ui.notifications.warn(t('TooLarge', { w: cols * P, h: rows * P, max: MAX_SIDE, p: '–' }));
     const ok = await foundry.applications.api.DialogV2.confirm({
-      window: { title: t('UpdateScene') }, content: `<p>${t('UpdateConfirm', { name: foundry.utils.escapeHTML(scene.name) })}</p>`,
+      window: { title: t('UpdateScene') }, content: `<p>${t('UpdateConfirm', { name: foundry.utils.escapeHTML(scene.name) })}</p>${activeEvents(scene).length ? `<p>${t('Event.UpdateEnds')}</p>` : ''}`,
     });
     if (!ok) return;
     target.disabled = true;
@@ -843,6 +841,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('UpdatingScene')}`;
       const old = scene.levels.contents.sort((a, b) => a.sort - b.sort).map(l => l.id);
       const data = sceneData(floors, d, P, old.slice(0, floors.length));
+      await endEvents(scene);   // tapahtuma kuului vanhaan karttaan
       await replaceSceneContent(scene, data);
       const res = d.notes !== false ? await syncRoomNotes(scene, data, floors, P, d) : { renamed: 0 };
       await this.#addTokens(scene, data, floors, d, P, target);
@@ -876,6 +875,18 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const dir = `${this.#folder()}/tokens`; await ensureFolder(dir); ui.notifications.info(t('MakingTokens'));
       const { made } = await ensureActors(LIBRARY, dir); ui.notifications.info(t('TokenLibraryDone', { n: made }));
     } catch (err) { console.error(err); ui.notifications.error(t('TokensFailed', { error: err.message })); }
+  }
+
+  static #onSceneEvent() { const scene = game.scenes.get(this.#target); return scene ? StonequillApp.event(scene) : ui.notifications.warn(t('TargetMissing')); }
+  // Tapahtuma (tulipalo, tulva, sortuma) valmiiseen sceneen; ilman sceneä nyt katseltavaan
+  static async event(scene = canvas.scene) {
+    const saved = scene?.flags?.[MODULE_ID]?.design; if (!game.user.isGM) return;
+    if (!saved || saved.floors?.[0]?.type === 'area') return ui.notifications.warn(t('Event.NotPossible'));
+    const folder = `${imageFolder()}/events`, FP = foundry.applications.apps.FilePicker.implementation; stairWords();
+    return eventDialog(scene, { t, design: loadDesign(structuredClone(saved)), save: async blob => {
+      await ensureFolder(folder); const ext = blob.type === 'image/webp' ? 'webp' : 'png', file = `tapahtuma-${await contentMark(blob)}.${ext}`;
+      const res = await FP.upload('data', folder, new File([blob], file, { type: blob.type }), {}, { notify: false }); if (!res || res.status === 'error') throw new Error(res?.message ?? t('SaveFailed'));
+      return res.path ?? `${folder}/${file}`; } });
   }
 
   static #onDetachScene() { this.#target = null; this.render(); }
@@ -1102,6 +1113,10 @@ export async function contentMark(blob) {
   return ((h >>> 0).toString(36) + (k >>> 0).toString(36)).slice(0, 12);
 }
 
+function imageFolder() {
+  const f = (game.settings.get(MODULE_ID, 'imageFolder') || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  return f || `worlds/${game.world.id}/stonequill`;
+}
 async function ensureFolder(path) {
   const FP = foundry.applications.apps.FilePicker.implementation;
   try { await FP.browse('data', path); return; } catch { /* ei ole vielä */ }

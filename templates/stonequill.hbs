@@ -453,6 +453,7 @@
       <a data-action="detachScene" data-tooltip="{{localize 'STONEQUILL.DetachTip'}}"><i class="fa-solid fa-xmark"></i></a></p>
     <button type="button" class="sq-create" data-action="updateScene"><i class="fa-solid fa-rotate"></i> {{localize "STONEQUILL.UpdateScene"}}</button>
     <button type="button" class="sq-create sq-secondary" data-action="createScene"><i class="fa-solid fa-map"></i> {{localize "STONEQUILL.CreateAsNew"}}</button>
+    {{#unless isArea}}<button type="button" class="sq-create sq-secondary" data-action="sceneEvent" data-tooltip="{{localize 'STONEQUILL.Event.MenuTip'}}"><i class="fa-solid fa-fire"></i> {{localize "STONEQUILL.Event.Menu"}}</button>{{/unless}}
     {{else}}
     <button type="button" class="sq-create" data-action="createScene"><i class="fa-solid fa-map"></i> {{localize "STONEQUILL.CreateScene"}}</button>
     {{/if}}
