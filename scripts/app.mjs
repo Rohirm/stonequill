@@ -1,6 +1,6 @@
 // Stonequill – generaattori-ikkuna (ApplicationV2).
 // Tila on "suunnitelma" (design): koko kartan yhteiset asetukset + lista kerroksia (max MAX_FLOORS).
-import { roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
@@ -68,7 +68,7 @@ const TAVERN_SHAPES = keyed('TavernShapeChoice', ['random', 'wide', 'narrow']);
 const INN_ROOMS = keyed('InnRoomsChoice', ['random', 'private', 'dorm']);
 const STREAMS = keyed('StreamChoice', ['random', 'none', 'stream', 'mill']);
 const MOATS = keyed('MoatChoice', ['random', 'none', 'moat']);
-const ENC_WATERS = keyed('EncWaterChoice', ['random', 'none', 'river', 'lake']), ENC_SITE_LIST = keyed('EncSiteChoice', ['random', 'none', ...ENC_SITES]), ENC_RUINS = keyed('EncRuinsChoice', ['random', '1', '2', '3']);
+const ENC_WATERS = keyed('EncWaterChoice', ['random', 'none', 'river', 'lake']), ENC_SITE_LIST = keyed('EncSiteChoice', ['random', 'none', ...ENC_SITES]), ENC_SETUP_LIST = keyed('EncSetupChoice', ['none', 'random', ...ENC_SETUPS]), ENC_RUINS = keyed('EncRuinsChoice', ['random', '1', '2', '3']);
 const INN_SHAPE_LIST = keyed('InnShapeChoice', ['random', 'roadside', 'court', 'crossroads']);
 const CASTLE_KEEPS = keyed('CastleKeepChoice', ['random', 'rect', 'L']);
 const RIVERS = keyed('CityRiverChoice', ['random', 'none', 'river']);
@@ -315,7 +315,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       showInnShape: f.type === 'inn' && partOf(f) === 'ground', innShapes: choices(INN_SHAPE_LIST, f.innShape ?? 'random'),
       showStream: f.type === 'village' && partOf(f) === 'ground', streamList: choices(STREAMS, f.stream ?? 'none'),
       showMoat: f.type === 'castle' && partOf(f) === 'ground', moatList: choices(MOATS, f.moat ?? 'none'),
-      isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encCover: !!f.encCover, encSiteList: choices(ENC_SITE_LIST, encSiteChoice(f)), encRuinsList: choices(ENC_RUINS, f.encRuins ?? '1'), encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
+      isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encCover: !!f.encCover, encSetupList: choices(ENC_SETUP_LIST, f.encSetup ?? 'none'), encSiteList: choices(ENC_SITE_LIST, encSiteChoice(f)), encRuinsList: choices(ENC_RUINS, f.encRuins ?? '1'), encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
       showHarborSide: f.type === 'harbor' && partOf(f) === 'ground', harborSideList: choices(HARBOR_SIDES, f.harborSide ?? 'bottom'),
       showInnRooms: partOf(f) === 'upper' && !['mansion', 'castle'].includes(f.type), innRoomsList: choices(INN_ROOMS, f.innRooms ?? 'private'),
       isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
@@ -509,7 +509,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     f.layout = str('f-layout', f.layout ?? 'random');
     if (canBattle(d, d.current)) f.battlements = bool('f-battlements', f.battlements ?? false);
     if (f.type === 'encounter') { for (const k of ['encForest', 'encRoad', 'encRuin', 'encCamp']) f[k] = bool('f-' + k, f[k] !== false); f.encWater = str('f-encWater', f.encWater ?? 'random');
-      const fresh = prevType !== 'encounter'; f.encCover = bool('f-encCover', f.encCover ?? fresh); f.encSite = str('f-encSite', f.encSite ?? (fresh ? 'random' : 'none')); f.encRuins = str('f-encRuins', f.encRuins ?? (fresh ? 'random' : '1')); }
+      const fresh = prevType !== 'encounter'; f.encCover = bool('f-encCover', f.encCover ?? fresh); f.encSite = str('f-encSite', f.encSite ?? (fresh ? 'random' : 'none')); f.encSetup = str('f-encSetup', f.encSetup ?? 'none'); f.encRuins = str('f-encRuins', f.encRuins ?? (fresh ? 'random' : '1')); }
     if (f.type === 'mine') { f.mineShape = str('f-mineShape', f.mineShape ?? 'random'); f.mineOre = str('f-mineOre', f.mineOre ?? 'random'); }
     if (f.type === 'sewer') f.sewerShape = str('f-sewerShape', f.sewerShape ?? 'random');
     if (f.type === 'barrow') f.barrowShape = str('f-barrowShape', f.barrowShape ?? 'random');   // jokaisella hautakerroksella oma muoto

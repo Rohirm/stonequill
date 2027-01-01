@@ -6813,6 +6813,70 @@ function conceal(m, opt) {
 // ================= Aloituspaikat =================
 // m.start = { party: {x, y} | null, folk: [{ x, y, label, kind: 'leader' | 'guard' | 'folk' | 'prisoner', n, state, cells }] }.
 // cells = oma vapaa ruutu jokaiselle (tokeneita varten); x, y = ryhmän merkin paikka. Ei muuta karttaa.
+// ================= Kohtaamisen lähtöasetelma =================
+// Ryhmittelee kohtaamisen väen uudelleen ja valitsee pelaajien paikan. Kartta ja väen määrä eivät muutu, joten asetelman voi vaihtaa vapaasti.
+const ENC_SETUPS = ['ambush', 'camp', 'chase', 'meeting'];
+const encSetupOf = opt => { const v = opt.encSetup ?? 'none'; return v === 'random' ? makeRng((opt.seed ^ 0x7a31d) >>> 0).pick(['none', ...ENC_SETUPS]) : ENC_SETUPS.includes(v) ? v : 'none'; };
+function stageEncounter(m, opt) {
+  let kind = encSetupOf(opt); if (!m.encounter || kind === 'none') return;
+  const C = m.cols, R = m.rows, who = m.inhabitants, locals = who === 'locals', rng = makeRng((opt.seed ^ 0x6e2b9) >>> 0), jr = makeRng((opt.seed ^ Math.imul(opt.folkSeed || 1, 0x9e3779b1) ^ 0x35a7) >>> 0);
+  if (locals && (kind === 'ambush' || kind === 'chase')) kind = 'meeting';   // tavallinen väki ei väijy eikä aja takaa
+  const X = k => k % C + 0.5, Y = k => ((k / C) | 0) + 0.5, far = (k, x, y) => Math.hypot(X(k) - x, Y(k) - y);
+  const solid = (x, y) => { const c = m.classify ? m.classify(x, y) : M_GROUND; return c === M_MASONRY || c === 0 || c === M_AIR; };
+  const open = k => [BUILT, CAVE, OUT].includes(m.grid[k]) && !(m.grid[k] !== CAVE && solid(X(k), Y(k)));
+  // Foundryn seinät (myös puunrungot ja kivet): token ei saa aloittaa paikasta, josta ei pääse suoraan eteenpäin
+  const near = new Map(), shut = new Set(), turn = (ax, ay, bx, by, cx, cy) => Math.sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+  for (const w of foundryGeometry(m, opt, 100)) { if (['door', 'secret', 'grate'].includes(w.type)) continue; const c = w.c.map(v => v / 100);
+    for (let y = Math.floor(Math.min(c[1], c[3])) - 1; y <= Math.max(c[1], c[3]); y++) for (let x = Math.floor(Math.min(c[0], c[2])) - 1; x <= Math.max(c[0], c[2]); x++) { const k = y * C + x; if (x < 0 || y < 0 || x >= C || y >= R) continue; if (!near.has(k)) near.set(k, []); near.get(k).push(c); } }
+  for (const [k, list] of near) for (const e of [0, 1]) { const dx = e ? 0 : 1, dy = e;
+    if (list.some(c => [-0.03, 0.03].some(o => { const ax = X(k) + o * dy, ay = Y(k) + o * dx, bx = ax + dx, by = ay + dy; return turn(ax, ay, bx, by, c[0], c[1]) * turn(ax, ay, bx, by, c[2], c[3]) <= 0 && turn(c[0], c[1], c[2], c[3], ax, ay) * turn(c[0], c[1], c[2], c[3], bx, by) <= 0; }))) shut.add(k * 2 + e); }
+  const cut = (k, n) => shut.has(Math.min(k, n) * 2 + (Math.abs(k - n) === 1 ? 0 : 1));
+  // Suurin yhtenäinen alue: kummankin osapuolen on päästävä toistensa luo (vedessä voi kahlata)
+  const part = new Int32Array(C * R).fill(-1); let main = -1, most = 0;
+  for (let s = 0; s < part.length; s++) { if (part[s] >= 0 || !open(s)) continue; const q = [s]; part[s] = s;
+    for (const k of q) for (let e = 0; e < 4; e++) { const x = k % C + DX4[e], y = ((k / C) | 0) + DY4[e], n = y * C + x; if (x < 0 || y < 0 || x >= C || y >= R || part[n] >= 0 || !open(n) || cut(k, n)) continue; part[n] = s; q.push(n); }
+    if (q.length > most) { most = q.length; main = s; } }
+  const props = m.features.filter(f => f.r), ground = [];
+  for (let k = 0; k < part.length; k++) { const x = k % C, y = (k / C) | 0; if (part[k] === main && !m.wet?.[k] && x > 0 && y > 0 && x < C - 1 && y < R - 1 && props.every(f => far(k, f.x, f.y) > f.r + 0.4)) ground.push(k); }
+  const outside = ground.filter(k => m.grid[k] !== CAVE); if (outside.length < 30) return;
+  const nearest = (x, y, list = outside) => list.reduce((a, k) => far(k, x, y) < far(a, x, y) ? k : a);
+  // Kulkureitti kartan poikki ruudun välein: tie tai suora linja
+  const wide = C >= R, line = m.roads?.[0]?.pts ?? (wide ? [[0, R / 2], [C, R / 2]] : [[C / 2, 0], [C / 2, R]]), way = [], okay = new Set(outside);
+  for (let i = 0; i + 1 < line.length; i++) { const [ax, ay] = line[i], [bx, by] = line[i + 1], n = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) * 2));
+    for (let t = 0; t < n; t++) { const k = Math.floor(ay + (by - ay) * t / n) * C + Math.floor(ax + (bx - ax) * t / n); if (okay.has(k) && !way.includes(k)) way.push(k); } }
+  if (way.length < 8 || Math.hypot(X(way[0]) - X(way.at(-1)), Y(way[0]) - Y(way.at(-1))) < Math.max(C, R) * 0.45) { way.length = 0; way.push(...outside.filter(k => Math.abs(wide ? Y(k) - R / 2 : X(k) - C / 2) < 1.5).sort((a, b) => wide ? X(a) - X(b) : Y(a) - Y(b))); } if (way.length < 2) return;
+  if (rng.f() < 0.5) way.reverse();
+  const step = (i, cells) => { const [x, y] = [X(way[i]), Y(way[i])], dir = Math.sign(cells); let j = i; while (way[j + dir] !== undefined && far(way[j], x, y) < Math.abs(cells)) j += dir;
+    // Reitin katkos (järvi, rotko) voi viedä liian kauas: silloin lähin paikka oikealla etäisyydellä
+    const d = far(way[j], x, y), r = Math.abs(cells); return d < r + 2.5 ? way[j] : nearest(x + (X(way[j]) - x) * r / d, y + (Y(way[j]) - y) * r / d); };
+  const midway = way.reduce((a, k, i) => far(k, C / 2, R / 2) < far(way[a], C / 2, R / 2) ? i : a, 0);
+  // Väki yhteen: johtaja, muut ja vangit
+  const old = [...m.labels, ...(m.bands ?? [])].map(l => l.folk).filter(Boolean), total = old.reduce((a, f) => a + (f.n ?? 0), 0), leader = old.some(f => f.leader), held = old.reduce((a, f) => a + (f.prisoners ?? 0), 0);
+  const bands = [], band = (name, x, y, folk, pool, want) => { if (!(folk.n || folk.leader || folk.prisoners) || !pool.length) return false;
+    bands.push({ band: name, text: '', x, y, anchor: [Math.floor(x), Math.floor(y)], folk, pool, want: new Map(pool.map(k => [k, want(k) + jr.f() * 0.8])) }); return true; };
+  const calm = { undead: 'still', beasts: 'alert' }[who];
+  const cover = [...(m.trees ?? []), ...(m.bushes ?? []), ...m.features.filter(f => f.r || ['menhir', 'slab', 'boulder'].includes(f.kind))], hide = k => Math.min(6, ...cover.map(c => Math.abs(far(k, c.x, c.y) - (c.r && c.kind ? c.r + 0.8 : 1.2))));
+  let party;
+  if (kind === 'meeting' || kind === 'chase') {
+    const reach = Math.min(24, Math.hypot(X(way[0]) - X(way.at(-1)), Y(way[0]) - Y(way.at(-1))) * 0.7), from = kind === 'meeting' ? step(midway, -reach / 2) : way[midway], foe = kind === 'meeting' ? step(midway, reach / 2) : step(midway, -Math.min(10, reach / 2));
+    party = from; const [fx, fy] = [X(foe), Y(foe)], pool = outside.filter(k => far(k, fx, fy) < 7 && far(k, X(party), Y(party)) > 4);
+    band(kind === 'chase' ? 'behind' : locals ? 'road' : 'facing', fx, fy, { n: total, leader, prisoners: kind === 'meeting' ? held : 0, state: kind === 'chase' ? 'hunt' : locals ? 'stroll' : calm ?? 'alert' }, pool, k => far(k, fx, fy));
+  } else if (kind === 'ambush') {
+    party = step(midway, -3); const [cx, cy] = [X(way[midway]), Y(way[midway])], a = way[Math.max(0, midway - 3)], b = way[Math.min(way.length - 1, midway + 3)], tx = X(b) - X(a), ty = Y(b) - Y(a);
+    const off = new Map(outside.map(k => [k, Math.min(...way.map(w => far(k, X(w), Y(w))))])), pools = [1, -1].map(s => outside.filter(k => s * (tx * (Y(k) - cy) - ty * (X(k) - cx)) > 0 && off.get(k) > 2.5 && off.get(k) < 8 && far(k, cx, cy) < 10 && far(k, X(party), Y(party)) > 4.3));
+    const sides = pools.filter(p => p.length >= 6); if (!sides.length) sides.push(outside.filter(k => far(k, X(party), Y(party)) > 4.3 && far(k, cx, cy) < 12));
+    sides.forEach((p, i) => { const n = sides.length < 2 ? total : i ? Math.floor(total / 2) : Math.ceil(total / 2), want = k => hide(k) * 1.4 + Math.abs(off.get(k) - 4.5) * 0.5 + far(k, cx, cy) * 0.15, k0 = p.reduce((u, k) => want(k) < want(u) ? k : u, p[0]); if (k0 !== undefined) band('cover', X(k0), Y(k0), { n, leader: leader && !i, prisoners: 0, state: 'lurk' }, p, want); });
+  } else {
+    const fire = m.features.find(f => f.kind === 'campfire'), den = !fire && m.encCave && !locals ? m.encCave.chambers[1] : null, at = nearest(...(fire ? [fire.x, fire.y] : den ? [den.x, den.y] : [C / 2, R / 2]), den ? ground : outside), [fx, fy] = fire ? [fire.x, fire.y] : [X(at), Y(at)];
+    const gone = Math.min(13, Math.max(C, R) * 0.4), spot = k => Math.abs(far(k, fx, fy) - gone) + hide(k) * 0.5; party = outside.reduce((a, k) => spot(k) < spot(a) ? k : a);
+    const watch = calm || locals ? 0 : Math.min(total - 1, total >= 7 ? 2 : total >= 3 ? 1 : 0), ang = Math.atan2(Y(party) - fy, X(party) - fx) + (rng.f() < 0.5 ? 0.9 : -0.9), night = timeOf(opt) === 'night', rest = calm ?? (night ? 'sleep' : rng.pick(['eat', 'gamble', 'idle']));
+    band('camp', fx, fy, { n: total - Math.max(0, watch), leader, prisoners: held, state: locals ? (night ? 'sleep' : 'eat') : rest }, ground.filter(k => far(k, fx, fy) < 5.5 && (!den || m.grid[k] === CAVE)), k => Math.abs(far(k, fx, fy) - 2.2));
+    for (let i = 0; i < watch; i++) { const q = ang + i * 2.6, [gx, gy] = [fx + Math.cos(q) * 6, fy + Math.sin(q) * 6], k0 = nearest(gx, gy); band('sentry', X(k0), Y(k0), { n: 1, state: 'watch' }, outside.filter(k => far(k, X(k0), Y(k0)) < 4 && far(k, X(party), Y(party)) > 3.5), k => far(k, X(k0), Y(k0))); }
+  }
+  m.setup = { kind, party: { x: X(party), y: Y(party) }, ground: new Set(outside) };
+  if (who && who !== 'abandoned') { for (const l of m.labels) if (l.folk) l.folk = { n: 0, state: 'idle' }; m.bands = bands; }
+}
+
 const startsOf = opt => opt.starts === true ? 'all' : ['npc', 'all'].includes(opt.starts) ? opt.starts : 'none';   // ei mitään, asukkaat, asukkaat ja pelaajat
 function startSpots(m, opt) {
   const C = m.cols, R = m.rows, rng = makeRng((opt.seed ^ 0x5c4d3) >>> 0), S = m.start = { party: null, folk: [] };
@@ -6838,7 +6902,7 @@ function startSpots(m, opt) {
     return out;
   };
   // Pelaajat: pääkerroksen sisäänkäynti, tien pää, kartan reuna tai portaat ulos
-  if (startsOf(opt) === 'all' && (opt.floorLevel ?? 0) === 0) {
+  if (m.setup || (startsOf(opt) === 'all' && (opt.floorLevel ?? 0) === 0)) {
     let from = [];
     const cell = (x, y) => clamp(Math.floor(y), 0, R - 1) * C + clamp(Math.floor(x), 0, C - 1);
     // Rakennuksen sisäänkäynti: ulkopuolelle, linnoituksessa muurin portin eteen
@@ -6852,15 +6916,17 @@ function startSpots(m, opt) {
       for (let k = 0; k < m.grid.length; k++) { const x = k % C, y = (k / C) | 0; if (m.grid[k] === CAVE && (!x || !y || x === C - 1 || y === R - 1) && pass(k)) return k; }
       return -1;
     };
-    if (m.entrance) { const k = outer(); from = [k >= 0 ? k : cell(...m.entrance)]; }
+    if (m.setup) from = [cell(m.setup.party.x, m.setup.party.y)];
+    else if (m.entrance) { const k = outer(); from = [k >= 0 ? k : cell(...m.entrance)]; }
     else if (m.encounter) { const r = m.roads?.[0], end = r && (rng.f() < 0.5 ? r.pts[0] : r.pts[r.pts.length - 1]), side = rng.ri(0, 3), t = rng.rf(0.3, 0.7); from = [end ? cell(...end) : side < 2 ? cell(side ? C - 1 : 0, t * R) : cell(t * C, side === 2 ? 0 : R - 1)]; }
     else { const s = m.stairs.find(q => q.goes === 'up') ?? m.stairs[0]; if (s) for (let j = s.y; j < s.y + s.h; j++) for (let i = s.x; i < s.x + s.w; i++) from.push(j * C + i); }
     if (from.length) {
-      const inner = k => { const x = k % C, y = (k / C) | 0; return x > 0 && y > 0 && x < C - 1 && y < R - 1; }, near = spread(from, pass);
+      const inner = k => { const x = k % C, y = (k / C) | 0; return x > 0 && y > 0 && x < C - 1 && y < R - 1; }, near = m.setup ? [...m.setup.ground].sort((a, b) => dist(a, m.setup.party.x, m.setup.party.y) - dist(b, m.setup.party.x, m.setup.party.y)).slice(0, 40) : spread(from, pass);
       const k = near.find(q => inner(q) && free(q)) ?? near.find(q => inner(q) && free(q, true)) ?? near.find(q => pass(q) && inner(q));
       if (k !== undefined) { const [x, y] = mid(k); S.party = { x, y }; taken.add(k); }
     }
   }
+  if (startsOf(opt) === 'none' && !opt.tokens) return;   // vain lähtöasetelman saapumispaikka
   // Asukkaat: kukin omassa huoneessaan
   const roomCells = new Map(); for (let k = 0; k < m.room.length; k++) if (m.room[k] >= 0) { if (!roomCells.has(m.room[k])) roomCells.set(m.room[k], []); roomCells.get(m.room[k]).push(k); }
   const doors = [...m.doors.map(d => [d.rx + 0.5 + d.dx / 2, d.ry + 0.5 + d.dy / 2]), ...m.openings.filter(o => o.kind === 'door').map(o => [o.x, o.y])];
@@ -6871,7 +6937,7 @@ function startSpots(m, opt) {
     let a = l.anchor[1] * C + l.anchor[0];
     if (l.band && !pass(a)) { let best = Infinity; for (let k = 0; k < m.grid.length; k++) if (pass(k)) { const d = dist(k, l.x, l.y); if (d < best) { best = d; a = k; } } }
     const id = l.band ? -1 : m.room[a];
-    const cells = l.band ? spread([a], l.out ? k => outdoorCell(m, k) : pass, l.out ? 9 : 5) : id >= 0 ? roomCells.get(id) : spread([a], k => m.grid[k] === CAVE && !m.wet?.[k], 6).filter(k => !m.labels.some(o => o !== l && o.anchor && dist(k, o.anchor[0] + 0.5, o.anchor[1] + 0.5) < dist(k, l.anchor[0] + 0.5, l.anchor[1] + 0.5)));
+    const cells = l.pool ?? (l.band ? spread([a], l.out ? k => outdoorCell(m, k) : pass, l.out ? 9 : 5) : id >= 0 ? roomCells.get(id) : spread([a], k => m.grid[k] === CAVE && !m.wet?.[k], 6).filter(k => !m.labels.some(o => o !== l && o.anchor && dist(k, o.anchor[0] + 0.5, o.anchor[1] + 0.5) < dist(k, l.anchor[0] + 0.5, l.anchor[1] + 0.5))));
     const inRoom = new Set(cells), gates = (id >= 0 ? doors.filter(([x, y]) => cells.some(k => dist(k, x, y) < 1.2)) : ways), toGate = k => Math.min(99, ...gates.map(([x, y]) => dist(k, x, y)));
     const marks = [];
     // Majatalon pitäjä seisoo tiskin takana: tiskin ja takahyllyn välissä, tynnyrien vieressä
@@ -6881,6 +6947,7 @@ function startSpots(m, opt) {
       return Math.floor(b.y + b.h / 2 + wx * s + wy * (D / 2 - 0.5)) * C + Math.floor(b.x + b.w / 2 - wy * s + wx * (D / 2 - 0.5));
     };
     const place = (kind, n, score) => {
+      if (l.want) score = k => l.want.get(k) + (kind === 'prisoner' ? 0.5 : 0);   // lähtöasetelman paikat
       const got = [], at = kind === 'folk' ? barSpot() : -1; if (at >= 0 && inRoom.has(at)) { got.push(at); marks.push(mid(at)); }
       for (const loose of [0, 1, 2]) {   // ahtaassa huoneessa tingitään väljyydestä
         const list = cells.filter(k => free(k, loose)).map(k => [k, score(k)]).sort((p, q) => p[1] - q[1]);
@@ -7454,8 +7521,9 @@ function buildMapLocal(opt) {
   regroup?.();
   rerollRooms(m, opt);
   addGrates(m, opt);
+  stageEncounter(m, opt);
   if (m.inhabitants === 'locals') localRoles(m, opt);
-  if (startsOf(opt) !== 'none' || opt.tokens) startSpots(m, opt);
+  if (startsOf(opt) !== 'none' || opt.tokens || m.setup) startSpots(m, opt);
   nightLights(m, opt);
   addFires(m, opt);
   return m;
@@ -7691,7 +7759,7 @@ function addFires(m, opt) {
 function placeFires(m, opt) {
   const C = m.cols, R = m.rows, at = (x, y) => Math.floor(y) * C + Math.floor(x), roomAt = (x, y) => m.room[at(x, y)] ?? -1, fires = m.fires = [];
   const who = m.inhabitants, dead = ['abandoned', 'undead', 'beasts'].includes(who), under = underground({ floors: [opt] }) || (opt.floorLevel ?? 0) < 0 || opt.part === 'cellar' || !!m.barrow || !!m.encCave, day = timeOf(opt) === 'day', ruin = m.condition === 'ruin';
-  const spots = dead ? [] : [...m.labels, ...(m.bands ?? [])].filter(l => l.folk && (l.folk.n > 0 || l.folk.leader)), home = !who && !ruin && HOME_TYPES.includes(opt.type);
+  const spots = dead ? [] : [...m.labels, ...(m.bands ?? [])].filter(l => l.folk && (l.folk.n > 0 || l.folk.leader) && !['cover', 'behind'].includes(l.band)), home = !who && !ruin && HOME_TYPES.includes(opt.type);
   const busy = new Set(spots.filter(l => !l.band).map(l => roomAt(l.anchor[0] + 0.5, l.anchor[1] + 0.5)).filter(id => id >= 0));
   const people = (x, y) => { if (home) return true; const id = roomAt(x, y); return id >= 0 ? busy.has(id) : spots.some(l => Math.hypot(l.x - x, l.y - y) < 8); };
   const all = () => [...(m.lights ?? []), ...fires], near = (x, y, r) => all().some(l => Math.hypot(l.x - x, l.y - y) < r);
@@ -9802,5 +9870,5 @@ function drawFoundryOverlay(ctx, m, opt, P) {
   return walls;
 }
 
-export { roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
+export { ENC_SETUPS, encSetupOf, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, areaScaleOf, INN_SHAPES, ACCESS_OK, MINE_SHAPES, MINE_ORES, SEWER_SHAPES, BARROW_SHAPES, barrowPlan, CONDITION_LIST, CONDITION_TYPES, conditionOf, ENC_SITES, encSiteOf, encSiteChoice, allLights, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, darknessOf, mainIndex, levelOf, topLevel, floorAccess, setStairWords, renderRoof, roofRect, fortressPlan, shipPlan, SIZES, SCALES, MAX_FLOORS, MAP_GENERATION, INHABITANTS, FOLK_TYPES, drawHidden, buildMap, render, foundryGeometry, foundryScene, drawFoundryOverlay, exportFileName,
   floorOptions, planStairs, designLinks };

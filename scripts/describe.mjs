@@ -188,6 +188,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
       const g = gridAt(pt.x, pt.y), near = C0.labels.filter(l => l.text).reduce((a, l) => { const d = Math.hypot(l.x - pt.x, l.y - pt.y); return d < a.d ? { d, l } : a; }, { d: 12, l: null }).l, place = placeName(pt.x, pt.y);
       rows.push(row('arrival', g === OUT ? D('fromOutside', { dir: dir((pt.x - C / 2) / C, (pt.y - R / 2) / R) }) : labelOf.has(roomAt(pt.x, pt.y)) || !near ? place : D('nearRoom', { place, n: esc(near.text) })));
     }
+    if (C0.setup) rows.push(row('setup', D(`Setup.${C0.setup.kind}`)));
     if (who) {
       const at = f => C0.labels.filter(l => l.text && l.folk && f(l.folk)).map(l => D('room', { n: esc(l.text) })).join(', '), sum = f => everyone.reduce((n, l) => n + (l.folk ? f(l.folk) : 0), 0);
       const name = tr(`InhabitantsChoice.${who}`), n = sum(f => f.n + (f.leader ? 1 : 0));
