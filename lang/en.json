@@ -78,7 +78,9 @@
     "TargetMissing": "The scene being edited no longer exists.",
     "NotStonequill": "This scene has no Stonequill settings.",
     "Event": {
-      "Menu": "Event…", "MenuTip": "Fire, smoke, flood, collapse, a wall breach or a floor giving way in a finished scene. The map, tokens and doors are kept, and the event can be undone.",
+      "DarkInfo": "Nobody can see in the darkness, not even with a light or darkvision, and nobody can see in from outside. A closed door stops the darkness until it is opened. You can drag the darkness with the lighting tools.",
+      "ShadowInfo": "The area grows dim and its lights reach only half as far. Characters can still see.",
+      "Menu": "Event…", "MenuTip": "Fire, smoke, flood, collapse, a wall breach, a floor giving way or magical darkness in a finished scene. The map, tokens and doors are kept, and the event can be undone.",
       "Title": "Event", "Kind": "What happens", "Floor": "Floor", "Stage": "Stage", "Random": "Random place",
       "ClickHint": "Click the map: the event starts there. If a token is selected, it starts at the token.",
       "Over_fire": "The fire is out, the marks remain", "Over_smoke": "The smoke has cleared, a thin haze remains",
@@ -91,8 +93,8 @@
       "NoFloor": "There is no floor here. Click another spot.",
       "NotPossible": "An event needs a Stonequill scene that is not an area map.", "UpdateEnds": "The scene has an event, which is undone by the update."
     },
-    "EventKind": { "fire": "Fire", "smoke": "Smoke or gas", "flood": "Flood", "collapse": "Collapse", "breach": "Wall breach", "fall": "Floor gives way" },
-    "EventStage": { "smoke1": "Thin cloud", "smoke2": "Spreading", "smoke3": "Fills the rooms", "breach1": "Crack: you can see through", "breach2": "Gap: room for one", "breach3": "Large gap", "fall1": "The floor cracks", "fall2": "Hole", "fall3": "Large hole", "fire1": "Breaks out", "fire2": "Spreads", "fire3": "Blazes", "flood1": "Water rises", "flood2": "Half under water", "flood3": "All under water", "collapse1": "Small", "collapse2": "Medium", "collapse3": "Large" },
+    "EventKind": { "fire": "Fire", "smoke": "Smoke or gas", "flood": "Flood", "collapse": "Collapse", "breach": "Wall breach", "fall": "Floor gives way", "dark": "Magical darkness" },
+    "EventStage": { "dark1": "A shadow falls", "dark2": "Darkness", "dark3": "Darkness spreads", "smoke1": "Thin cloud", "smoke2": "Spreading", "smoke3": "Fills the rooms", "breach1": "Crack: you can see through", "breach2": "Gap: room for one", "breach3": "Large gap", "fall1": "The floor cracks", "fall2": "Hole", "fall3": "Large hole", "fire1": "Breaks out", "fire2": "Spreads", "fire3": "Blazes", "flood1": "Water rises", "flood2": "Half under water", "flood3": "All under water", "collapse1": "Small", "collapse2": "Medium", "collapse3": "Large" },
     "OpenInStonequill": "Open in Stonequill",
     "Type": {
       "dungeon": "Built dungeon",

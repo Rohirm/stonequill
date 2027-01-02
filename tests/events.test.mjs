@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { g, TYPES, design, build } from './helpers.mjs';
-import { EVENTS, FADES, eventPlan, eventDocs, randomSpot, randomWall, breachWalls, debrisPlan, applyEvent, endEvent, endEvents, activeEvents } from '../scripts/events.mjs';
+import { EVENTS, FADES, nearestOpen, eventPlan, eventDocs, randomSpot, randomWall, breachWalls, debrisPlan, applyEvent, moveDark, registerDark, shutDoors, endEvent, endEvents, activeEvents } from '../scripts/events.mjs';
 const ground = (f, o = {}) => { const b = build(design([{ density: 5, ...f }], { size: 's', ...o })); return { ...b, G: g.eventGround(b.m, b.opt) }; };
 const spot = (G, seed) => { const [x, y] = randomSpot(G, seed); return { x, y, seed }; };
 const count = (p, z) => p.zone.reduce((n, v) => n + (v === z), 0), cross = (a, b, c, d) => { const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])); const u = o(a, b, c), v = o(a, b, d); return !!(u || v) && u * v <= 0 && o(c, d, a) * o(c, d, b) <= 0; };
@@ -40,7 +40,7 @@ function fakeScene(data) {
   for (const k of Object.values(key)) s[k] = coll(data[k] ?? []);
   s.createEmbeddedDocuments = async (t, l) => { for (const x of l) s[key[t]].push({ id: x._id ?? `n${id++}`, hidden: false, ...structuredClone(x) }); };
   s.deleteEmbeddedDocuments = async (t, ids) => { const c = s[key[t]]; for (const i of ids) c.splice(c.findIndex(x => x.id === i), 1); };
-  s.updateEmbeddedDocuments = async (t, l) => { for (const u of l) { const { _id, ...x } = u; Object.assign(s[key[t]].get(_id), x); } };
+  s.updateEmbeddedDocuments = async (t, l) => { for (const u of l) { const { _id, config, ...x } = u, o = s[key[t]].get(_id); Object.assign(o, x); if (config) Object.assign(o.config, config); } };
   s.setFlag = async (_, k, v) => { s.flags.stonequill[k] = { ...s.flags.stonequill[k], ...v }; }; s.uuid = 'Scene.x'; return s;
 }
 test('a scene is back to what it was when its events are undone', async () => {
@@ -48,8 +48,8 @@ test('a scene is back to what it was when its events are undone', async () => {
   const data = g.foundryScene([{ ...b, roofs }], d, 100), scene = fakeScene(data), level = data.levels[0]._id, G = g.eventGround(b.m, b.opt); if (scene.lights[1]) scene.lights[1].hidden = true;
   const shot = () => JSON.stringify([scene.regions, scene.walls, scene.lights, scene.tiles]), before = shot(), env = { P: 100, units: 'ft', level, elevation: 0, name: 'x' }; let burnt = 0, out = 0;
   const wallAt = randomWall(G, 3), h = b.m.houses[0], at = { x: Math.floor(h.x + h.w / 2), y: Math.floor(h.y + h.h / 2), seed: 4 };
-  for (const [kind, stage, over] of [['fire', 1], ['fire', 3], ['flood', 3], ['collapse', 2], ['fire', 3, true], ['fire', 2], ['smoke', 3], ['smoke', 1], ['breach', 1], ['breach', 3], ['breach', 2], ['fall', 1], ['fall', 3]]) {
-    const q = { ...at, ...(kind === 'breach' ? { x: wallAt[0], y: wallAt[1] } : {}), kind, stage, over: !!over }; await applyEvent(scene, eventPlan(G, q), q, 'e.webp', env); assert.equal(scene.tiles.filter(x => x.flags.stonequill.event === kind).length, 1, 'one picture per event');
+  for (const [kind, stage, over] of [['fire', 1], ['fire', 3], ['flood', 3], ['collapse', 2], ['fire', 3, true], ['fire', 2], ['smoke', 3], ['smoke', 1], ['breach', 1], ['breach', 3], ['breach', 2], ['fall', 1], ['fall', 3], ['dark', 3], ['dark', 1]]) {
+    const q = { ...at, ...(kind === 'breach' ? { x: wallAt[0], y: wallAt[1] } : {}), kind, stage, over: !!over }; await applyEvent(scene, eventPlan(G, q), q, kind === 'dark' ? null : 'e.webp', env); assert.equal(scene.tiles.filter(x => x.flags.stonequill.event === kind).length, kind === 'dark' ? 0 : 1, 'one picture per event');
     burnt = Math.max(burnt, scene.tiles.filter(x => x.hidden).length); out = Math.max(out, scene.lights.filter(x => x.hidden).length);
   }
   assert.ok(burnt > 0, 'a burnt house loses its roof'); assert.ok(out > 1, 'water puts out fires'); assert.deepEqual(activeEvents(scene), EVENTS);
@@ -79,4 +79,27 @@ test('a hole opens only over floor, not under stairs, and drops to the same spot
     const o = eventDocs(p, { P: 100, units: 'ft', level: 'hi', name: 'x', below: { level: 'lo' }, scene: 'Scene.x' }), from = o.Region.find(r => r.behaviors[0]?.type === 'teleportToken'), to = o.Region.find(r => r.levels[0] === 'lo'); if (!n) continue;
     assert.deepEqual(from.behaviors[0].system.destinations, [`Scene.x.Region.${to._id}`]); assert.deepEqual(from.shapes, to.shapes); assert.deepEqual(from.levels, ['hi']); assert.ok(count(debrisPlan(p, lo), 1) > 0); }
   assert.ok(holes > 0);
+});
+
+test('magical darkness: a shadow dims the lights, then one darkness source beats every ordinary light', async () => {
+  const d = design([{ type: 'inn', seed: 4, density: 5 }], { size: 's', time: 'night', lights: true }), b = build(d), data = g.foundryScene([b], d, 100), sc = fakeScene(data), level = data.levels[0]._id, G = g.eventGround(b.m, b.opt), env = { P: 100, units: 'ft', dist: 5, level, name: 'x' }, before = JSON.stringify([sc.lights, sc.regions, sc.walls, sc.tiles]);
+  const lamp = sc.lights.find(l => l.config.dim > 0 && nearestOpen(G, l.x / 100, l.y / 100, 1)), [x, y] = nearestOpen(G, lamp.x / 100, lamp.y / 100), dim = lamp.config.dim, go = async stage => { const q = { kind: 'dark', stage, x, y, seed: 1 }, p = eventPlan(G, q); await applyEvent(sc, p, q, null, env); return p; }, dark = () => sc.lights.filter(l => l.config.negative);
+  await go(1); assert.equal(lamp.config.dim, dim / 2); assert.equal(dark().length, 0); assert.equal(sc.regions.filter(r => r.behaviors[0]?.type === 'adjustDarknessLevel').length, 1); await go(1); assert.equal(lamp.config.dim, dim / 2, 'not halved twice');
+  const p = await go(2); assert.equal(lamp.config.dim, dim); assert.equal(dark().length, p.gloom.list.length); const l = dark().find(q => q.flags.stonequill.core); assert.ok(l.walls && l.config.priority > 0 && l.config.dim === p.rad * 5); assert.deepEqual([l.x, l.y], [x * 100 + 50, y * 100 + 50]); assert.ok(!l.flags.stonequill.gen, 'no light button'); const p3 = await go(3); assert.equal(dark().length, p3.gloom.list.length);
+  await endEvent(sc, 'dark'); assert.equal(JSON.stringify([sc.lights, sc.regions, sc.walls, sc.tiles]), before);
+});
+test('darkness fills its area behind pillars and corners, without going through walls', () => {
+  for (const type of ['dungeon', 'cave', 'tower', 'city', 'castle', 'encounter']) for (let seed = 1; seed <= 3; seed++) for (const stage of [2, 3]) { const { G } = ground({ type, seed }, { size: 's' }), s = spot(G, seed), p = eventPlan(G, { ...s, kind: 'dark', stage }), f = eventPlan(G, { ...s, kind: 'smoke', stage }), tag = `${type} ${seed}/${stage}`;
+    assert.ok(p.gloom.list.length >= 1 && p.gloom.list.length <= 8, tag); assert.ok(p.gloom.left < 0.12, `${tag}: ${p.gloom.left}`); assert.deepEqual([p.gloom.list[0].x, p.gloom.list[0].y], p.from); p.zone.forEach((z, k) => { if (z) assert.ok(G.open[k] && p.dist[k] < p.rad * 2 + 4, `${tag}: behind a wall`); }); assert.ok(f); }
+});
+test('dragged darkness is worked out again in its new place', async () => {
+  const d = design([{ type: 'dungeon', seed: 3, density: 5 }], { size: 's' }), b = build(d), data = g.foundryScene([b], d, 100), sc = fakeScene(data), level = data.levels[0]._id, G = g.eventGround(b.m, b.opt), a = spot(G, 4), q = { kind: 'dark', stage: 2, ...a }, [x, y] = randomSpot(G, 9);
+  sc.levels = { contents: [{ id: level, sort: 0, elevation: { bottom: 0 } }] }; sc.grid = { size: 100, distance: 5 }; await applyEvent(sc, eventPlan(G, q), q, null, { P: 100, units: 'ft', dist: 5, level, name: 'x' }); const core = () => { const c = sc.lights.filter(l => l.flags.stonequill.core); assert.equal(c.length, 1); return [c[0].x, c[0].y]; };
+  const H = {}; globalThis.Hooks = { on: (k, f) => { H[k] = f; } }; globalThis.game = { user: { id: 'gm' } }; registerDark((s, u, v) => moveDark(s, d, u, v)); const drag = async (l, dx, dy) => { l.parent = sc; H.preUpdateAmbientLight(l, { x: 0 }); l.x += dx; l.y += dy; await H.updateAmbientLight(l, { x: l.x }, {}, 'gm'); };
+  const at = core(); await drag(sc.lights.find(l => l.flags.stonequill.core), (x - a.x) * 100, (y - a.y) * 100); assert.deepEqual(core(), [x * 100 + 50, y * 100 + 50]); const n = sc.lights.filter(l => l.config.negative).length;
+  await drag(sc.lights.find(l => l.flags.stonequill.core), -90000, 0); assert.deepEqual(core(), [x * 100 + 50, y * 100 + 50], 'dragged off the map it returns'); assert.equal(sc.lights.filter(l => l.config.negative).length, n); assert.notDeepEqual(at, core()); await endEvent(sc, 'dark'); assert.equal(sc.lights.filter(l => l.config.negative).length, 0);
+});
+test('a closed door stops the darkness, an open one does not', () => {
+  let less = 0; for (let seed = 1; seed <= 6; seed++) { const b = ground({ type: 'dungeon', seed }, { size: 'm' }), walls = wallDocs(b), s = spot(b.G, seed), q = { ...s, kind: 'dark', stage: 3 }, n = ds => { const w = walls.map(w => ({ ...w, ds })); return count(eventPlan(shutDoors(b.G, { walls: w }, 100, 'a'), q), 1); }, shut = n(0), open = n(1); assert.equal(open, count(eventPlan(b.G, q), 1)); assert.equal(n(2), shut, 'locked'); if (shut < open) less++; }
+  assert.ok(less >= 3, `${less}`);
 });

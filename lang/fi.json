@@ -78,7 +78,9 @@
     "TargetMissing": "Muokattavaa sceneä ei enää ole.",
     "NotStonequill": "Scenessä ei ole Stonequillin asetuksia.",
     "Event": {
-      "Menu": "Tapahtuma…", "MenuTip": "Tulipalo, savu, tulva, sortuma, seinän murtuminen tai lattian pettäminen valmiiseen sceneen. Kartta, tokenit ja ovet säilyvät, ja tapahtuman voi perua.",
+      "DarkInfo": "Pimeydessä ei näe edes valon tai pimeänäön avulla, eikä ulkoa näe sisään. Kiinni oleva ovi pysäyttää pimeyden, kunnes ovi avataan. Voit raahata pimeyttä valotyökalulla.",
+      "ShadowInfo": "Alue hämärtyy, ja sen valojen kantama puolittuu. Hahmot näkevät vielä.",
+      "Menu": "Tapahtuma…", "MenuTip": "Tulipalo, savu, tulva, sortuma, seinän murtuminen, lattian pettäminen tai maaginen pimeys valmiiseen sceneen. Kartta, tokenit ja ovet säilyvät, ja tapahtuman voi perua.",
       "Title": "Tapahtuma", "Kind": "Mitä tapahtuu", "Floor": "Kerros", "Stage": "Vaihe", "Random": "Arvo paikka",
       "ClickHint": "Napsauta karttaa: tapahtuma alkaa siitä. Jos token on valittuna, aloituspaikka on sen kohdalla.",
       "Over_fire": "Palo on sammunut, jäljet jäävät", "Over_smoke": "Savu on hälvennyt, ohut usva jää",
@@ -91,8 +93,8 @@
       "NoFloor": "Tässä ei ole lattiaa. Napsauta toista kohtaa.",
       "NotPossible": "Tapahtuman voi tehdä vain Stonequillin sceneen, joka ei ole aluekartta.", "UpdateEnds": "Scenessä on tapahtuma, joka perutaan päivityksessä."
     },
-    "EventKind": { "fire": "Tulipalo", "smoke": "Savu tai kaasu", "flood": "Tulva", "collapse": "Sortuma", "breach": "Seinän murtuminen", "fall": "Lattian pettäminen" },
-    "EventStage": { "smoke1": "Ohut pilvi", "smoke2": "Leviää", "smoke3": "Täyttää tilat", "breach1": "Halkeama: läpi näkee", "breach2": "Aukko: yksi mahtuu", "breach3": "Suuri aukko", "fall1": "Lattia halkeilee", "fall2": "Reikä", "fall3": "Suuri reikä", "fire1": "Syttyy", "fire2": "Leviää", "fire3": "Roihuaa", "flood1": "Vesi nousee", "flood2": "Puolet veden alla", "flood3": "Kaikki veden alla", "collapse1": "Pieni", "collapse2": "Keskikokoinen", "collapse3": "Suuri" },
+    "EventKind": { "fire": "Tulipalo", "smoke": "Savu tai kaasu", "flood": "Tulva", "collapse": "Sortuma", "breach": "Seinän murtuminen", "fall": "Lattian pettäminen", "dark": "Maaginen pimeys" },
+    "EventStage": { "dark1": "Varjo laskeutuu", "dark2": "Pimeys", "dark3": "Pimeys leviää", "smoke1": "Ohut pilvi", "smoke2": "Leviää", "smoke3": "Täyttää tilat", "breach1": "Halkeama: läpi näkee", "breach2": "Aukko: yksi mahtuu", "breach3": "Suuri aukko", "fall1": "Lattia halkeilee", "fall2": "Reikä", "fall3": "Suuri reikä", "fire1": "Syttyy", "fire2": "Leviää", "fire3": "Roihuaa", "flood1": "Vesi nousee", "flood2": "Puolet veden alla", "flood3": "Kaikki veden alla", "collapse1": "Pieni", "collapse2": "Keskikokoinen", "collapse3": "Suuri" },
     "OpenInStonequill": "Avaa Stonequillissa",
     "Type": {
       "dungeon": "Rakennettu luolasto",

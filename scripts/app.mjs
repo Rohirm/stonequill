@@ -12,7 +12,7 @@ import { placeTraits, findPlace } from './places.mjs';
 import { SK, SKETCH_TYPES, sketchUsed, packSketch, unpackSketch, fitSketch, paintRect, paintLine, sketchFromMap } from './sketch.mjs';
 import { DOOR_KINDS, doorKey, doorKind, doorsFit, doorsUsed, changeDoor, dropDoor, backDoor, addDoor } from './doors.mjs';
 import { ITEM_KINDS, itemId, editsFit, editsUsed, editItem, addItem, newItem, turnItem } from './items.mjs';
-import { eventDialog, endEvents, activeEvents } from './events.mjs';
+import { moveDark, eventDialog, endEvents, activeEvents } from './events.mjs';
 import { describeFloor, pageContent, ownText, refreshContent } from './describe.mjs';
 
 const MODULE_ID = 'stonequill';
@@ -1152,6 +1152,8 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       const res = await FP.upload('data', folder, new File([blob], file, { type: blob.type }), {}, { notify: false }); if (!res || res.status === 'error') throw new Error(res?.message ?? t('SaveFailed'));
       return res.path ?? `${folder}/${file}`; } });
   }
+
+  static async moveDark(scene, x, y) { const saved = scene?.flags?.[MODULE_ID]?.design; if (!saved || !game.user.isGM) return; stairWords(); try { await moveDark(scene, loadDesign(structuredClone(saved)), x, y); } catch (err) { console.error(err); ui.notifications.error(`Stonequill: ${err.message}`); } }
 
   static #onDetachScene() { this.#target = null; this.render(); }
 

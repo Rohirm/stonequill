@@ -1,11 +1,12 @@
-// Tapahtumat: tulipalo, savu, tulva, sortuma, seinän murtuminen tai lattian pettäminen valmiin scenen päälle kesken pelin.
+// Tapahtumat: tulipalo, savu, maaginen pimeys, tulva, sortuma, seinän murtuminen tai lattian pettäminen valmiin scenen päälle kesken pelin.
 // Tapahtuma on oma läpinäkyvä kuvansa (tiili) kerroksen päällä, omine alueineen, valoineen ja seinineen. Kartan kuvaan, tokeneihin,
 // oviin ja muistiinpanoihin ei kosketa, joten tapahtuman voi pahentaa, laannuttaa tai perua milloin vain.
 import { eventGround, makeRng, makeNoise, buildMap, render, floorOptions, lightConfig, SCALES, mainIndex } from './generator.mjs';
+export const DARK_PRIORITY = 10;   // maaginen pimeys voittaa valot, joiden prioriteetti on enintään tämä
 const ID = 'stonequill', INK = '#1a1816', TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export const EVENTS = ['fire', 'smoke', 'flood', 'collapse', 'breach', 'fall'], FADES = ['fire', 'smoke', 'flood'];   // FADES: tapahtuma voi laantua, ja jäljet jäävät
+export const EVENTS = ['fire', 'smoke', 'flood', 'collapse', 'breach', 'fall', 'dark'], FADES = ['fire', 'smoke', 'flood'];   // FADES: tapahtuma voi laantua, ja jäljet jäävät
 const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]], D8 = [...D4, [1, 1], [1, -1], [-1, 1], [-1, -1]];
-const RADIUS = { fire: [2.6, 5.5, 10], collapse: [2.2, 3.8, 6], smoke: [3.2, 6.5, 11], fall: [1.7, 2.3, 3.5] }, HOLE = [0, 1.25, 2.4], GAP = [0.14, 0.6, 1.55], BURNT = [0, 0.42, 0.58], CORE = [1.1, 2.1, 3.6], FLOOD = [0.18, 0.5, 1];
+const RADIUS = { fire: [2.6, 5.5, 10], collapse: [2.2, 3.8, 6], smoke: [3.2, 6.5, 11], dark: [5.5, 6.5, 11], fall: [1.7, 2.3, 3.5] }, HOLE = [0, 1.25, 2.4], GAP = [0.14, 0.6, 1.55], BURNT = [0, 0.42, 0.58], CORE = [1.1, 2.1, 3.6], FLOOD = [0.18, 0.5, 1];
 
 /** Lähin lattiaruutu pisteelle (ruutuina) tai null, jos lähellä ei ole lattiaa. */
 export function nearestOpen(g, x, y, reach = 3, no = null) {
@@ -89,6 +90,35 @@ export function randomWall(g, seed) {
 }
 
 /** Mihin tapahtuma ulottuu. q = { kind, stage 1–3, over, x, y, seed }; keep = ruudut, joiden päälle ei saa sortua mitään (tokenit); below = alemman kerroksen maasto (lattian pettäminen). */
+/** Onko ruutujen keskipisteiden välillä suora linja ilman seinää (suljettu ovi ei estä, koska sen voi avata). */
+function clearLine(g, a, b) {
+  const C = g.C, x0 = a % C + 0.5, y0 = ((a / C) | 0) + 0.5, dx = b % C + 0.5 - x0, dy = ((b / C) | 0) + 0.5 - y0, n = Math.ceil(Math.hypot(dx, dy) * 12); let k = a;
+  for (let s = 1; s <= n; s++) { const i = Math.floor(x0 + dx * s / n), j = Math.floor(y0 + dy * s / n), to = j * C + i, sx = i - k % C, sy = j - ((k / C) | 0); if (!sx && !sy) continue;
+    if (sx && sy ? !((g.step(k, sx, 0) && g.step(k + sx, 0, sy)) || (g.step(k, 0, sy) && g.step(k + sy * C, sx, 0))) : !g.step(k, sx, sy)) return false; k = to; }
+  return true;
+}
+/**
+ * Maagisen pimeyden lähteet. Foundryn pimeys ulottuu lähteestä vain suoraan, joten pylväiden taakse ja kulmien ympärille
+ * tulee lisälähteitä, kunnes koko alue peittyy. Alue ja esikatselu lasketaan lähteistä, eli ne näyttävät todellisen pimeyden.
+ */
+/** Kerros niin, että scenessä juuri nyt kiinni olevat ovet estävät leviämisen. */
+export function shutDoors(g, scene, P, level) {
+  const { C, R } = g, E = new Uint8Array(C * R), on = w => { const l = [...(w.levels ?? [])]; return !l.length || l.includes(level); }, side = (a, b, c, d, x, y) => Math.sign((c - a) * (y - b) - (d - b) * (x - a));
+  for (const w of scene.walls) { if (!w.door || w.ds === 1 || !on(w)) continue; const [a, b, c, d] = [...w.c].map(v => v / P);
+    for (let j = Math.max(0, Math.floor(Math.min(b, d)) - 1); j <= Math.min(R - 1, Math.max(b, d) + 1); j++) for (let i = Math.max(0, Math.floor(Math.min(a, c)) - 1); i <= Math.min(C - 1, Math.max(a, c) + 1); i++)
+      for (const [dx, dy, bit] of [[1, 0, 1], [0, 1, 2]]) { const x = i + 0.5, y = j + 0.5; if (side(a, b, c, d, x, y) * side(a, b, c, d, x + dx, y + dy) <= 0 && side(x, y, x + dx, y + dy, a, b) * side(x, y, x + dx, y + dy, c, d) <= 0) E[j * C + i] |= bit; } }
+  return { ...g, step: (k, dx, dy) => g.step(k, dx, dy) && !(dx > 0 && E[k] & 1) && !(dx < 0 && E[k - 1] & 1) && !(dy > 0 && E[k] & 2) && !(dy < 0 && E[k - C] & 2) };
+}
+const MAX_GLOOM = 8;
+function gloomSources(g, zone, dist, rad, s0) {
+  const C = g.C, want = []; zone.forEach((z, k) => { if (z) want.push(k); });
+  const gap = (a, b) => Math.hypot(a % C - b % C, ((a / C) | 0) - ((b / C) | 0)), reach = c => Math.min(rad, Math.max(1.5, rad - dist[c] + 1)), sees = c => { const r = reach(c), on = new Set(); for (let b = Math.floor(-r); b <= r; b++) for (let a = Math.floor(-r); a <= r; a++) { const x = c % C + a, y = ((c / C) | 0) + b, k = y * C + x; if (x >= 0 && y >= 0 && x < C && y < g.R && g.open[k] && gap(c, k) <= r && clearLine(g, c, k)) on.add(k); } return { k: c, r, on }; };
+  const list = [sees(s0)], left = new Set(want.filter(k => !list[0].on.has(k))), step = Math.max(1, Math.ceil(want.length / 90)), tries = want.filter((k, n) => n % step === 0).map(sees);
+  while (left.size && list.length < MAX_GLOOM) { let best = null, n = 1; for (const q of tries) { let hit = 0; for (const k of q.on) if (left.has(k)) hit++; if (hit > n) { n = hit; best = q; } } if (!best) break; list.push(best); for (const k of best.on) left.delete(k); }
+  const out = new Uint8Array(zone.length); for (const q of list) for (const k of q.on) out[k] = 1;
+  const at = (u, v) => { const i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= C || j >= g.R) return Infinity; const k = j * C + i; let d = Infinity; for (const q of list) if (q.on.has(k)) d = Math.min(d, Math.hypot(u - q.k % C - 0.5, v - ((q.k / C) | 0) - 0.5) - q.r + rad); return d; };
+  return { zone: out, at, left: left.size / want.length, list: list.map(q => ({ x: q.k % C + 0.5, y: ((q.k / C) | 0) + 0.5, r: q.r })) };
+}
 export function eventPlan(g, q, keep = new Set(), below = null) {
   if (q.kind === 'breach') return breachPlan(g, q);
   const { C, R, open } = g, kind = q.kind, st = clamp(q.stage || 1, 1, 3) - 1, start = kind === 'flood' ? nearestOpen(g, q.x + 0.5, q.y + 0.5, 30, g.afloat) : kind === 'fall' ? nearestOpen(g, q.x + 0.5, q.y + 0.5, 6, g.open.map((o, k) => g.stairs[k] || g.wet[k] || (below && !below.open[k]) ? 1 : 0)) : nearestOpen(g, q.x + 0.5, q.y + 0.5); if (!start) return null;
@@ -120,6 +150,7 @@ export function eventPlan(g, q, keep = new Set(), below = null) {
     zone[k] = kind === 'collapse' ? (v <= coreR && !g.stairs[k] && !keep.has(k) ? 2 : 1) : kind === 'fall' ? (v < coreR && !g.stairs[k] && (!below || below.open[k]) ? 2 : 1) : kind === 'fire' && (v < burnt || q.over) ? 2 : 1; }
   const p = { ...g, from: [start[0] + 0.5, start[1] + 0.5], kind, stage: st + 1, over: !!q.over && FADES.includes(kind), seed: q.seed, rad, burnt, coreR, dist, at, zone, noise, walls: [], veil: [], lights: [], cut: [], buried: [] };
   if (kind === 'fall') p.firm = g.open.map((o, k) => g.stairs[k] || (below && !below.open[k]) ? 1 : 0);
+  if (kind === 'dark' && st) { p.gloom = gloomSources(g, zone, dist, rad, s0); zone.set(p.gloom.zone); p.at = p.gloom.at; }
   let x0 = C, y0 = R, x1 = 0, y1 = 0; zone.forEach((z, k) => { if (!z) return; const x = k % C, y = (k / C) | 0; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); });
   p.box = [Math.max(0, x0 - 1), Math.max(0, y0 - 1), Math.min(C, x1 + 1), Math.min(R, y1 + 1)];
   if (kind === 'fire' && !p.over) {
@@ -178,6 +209,8 @@ export function drawEvent(p, Q, colour = true) {
       const hot = p.over ? 0 : smooth(p.burnt - 0.5, p.burnt + 0.3, w);
       const cA = (0.5 + n * 0.45) * smooth(0, p.over ? 1.4 : 0.5, e), heat = clamp(n * 1.25 + (hot ? 0.1 : 0), 0, 1), fl = [236 + 19 * heat, 92 + 130 * heat, 24 + 50 * heat];
       r = 34 + (fl[0] - 34) * hot; g = 27 + (fl[1] - 27) * hot; b = 23 + (fl[2] - 23) * hot; a = cA * (1 - hot) + (0.5 + 0.25 * heat) * smooth(0, 0.45, e) * hot;
+    } else if (p.kind === 'dark') {   // vain ikkunan esikatselu: pelissä pimeyden piirtää Foundry
+      const n2 = nz.fbm(u * 0.8 + 3, v * 0.8 + 17, 3); r = 20 + 34 * n2; g = 14 + 20 * n2; b = 34 + 52 * n2; a = (p.gloom ? 0.88 : 0.42) * smooth(0, 0.9, e);
     } else if (p.kind === 'smoke') {
       const n2 = nz.fbm(u * 0.7 + 7, v * 0.7 + 31, 3), c = 92 + 120 * clamp(n * 0.5 + n2 * 0.55, 0, 1); r = c; g = c * 0.985; b = c * 0.96; a = (p.over ? 0.1 + n2 * 0.22 : 0.52 + n2 * 0.5) * smooth(0, p.over ? 2.2 : 1.1, e + (n - 0.5));
     } else if (p.kind === 'fall') {
@@ -252,27 +285,31 @@ export function breachWalls(p, scene, P, level) {
 }
 const restoreWalls = async (scene, st) => { const have = new Set(scene.walls.map(w => w.id)), list = (st?.walls ?? []).filter(w => have.has(w._id)); if (list.length) await scene.updateEmbeddedDocuments('Wall', list); };
 /** Alueet, seinät ja valot dokumenttien tietoina. */
-export function eventDocs(p, { P, units, level, elevation = 0, name, below = null, scene = '' }) {
+export function eventDocs(p, { P, units, dist = units === 'm' ? 1.5 : 5, level, elevation = 0, name, below = null, scene = '' }) {
   const flags = { [ID]: { event: p.kind } }, levels = [level], docs = { Region: [], Wall: [], AmbientLight: [] };
-  const want = p.over || p.kind === 'smoke' ? null : 1, rects = want => { const shapes = []; for (let y = 0; y < p.R; y++) for (let x = 0, s = -1; x <= p.C; x++) { const k = y * p.C + x, on = x < p.C && p.zone[k] === want && !p.wet[k]; if (on && s < 0) s = x; else if (!on && s >= 0) { shapes.push({ type: 'rectangle', x: s * P, y: y * P, width: (x - s) * P, height: P, rotation: 0, hole: false }); s = -1; } } return shapes; }, shapes = want ? rects(want) : [];
-  if (shapes.length) docs.Region.push({ name, color: { fire: '#e2601c', flood: '#3a7bd5', collapse: '#8a6a3a', breach: '#8a6a3a', fall: '#8a6a3a' }[p.kind], shapes, levels, flags, behaviors: [{ name, type: 'modifyMovementCost', system: { difficulties: { walk: p.kind === 'flood' && p.stage === 3 ? 3 : 2 } } }] });
+  const want = p.over || p.kind === 'smoke' || p.gloom ? null : 1, rects = want => { const shapes = []; for (let y = 0; y < p.R; y++) for (let x = 0, s = -1; x <= p.C; x++) { const k = y * p.C + x, on = x < p.C && p.zone[k] === want && (p.kind === 'dark' || !p.wet[k]); if (on && s < 0) s = x; else if (!on && s >= 0) { shapes.push({ type: 'rectangle', x: s * P, y: y * P, width: (x - s) * P, height: P, rotation: 0, hole: false }); s = -1; } } return shapes; }, shapes = want ? rects(want) : [];
+  if (shapes.length) docs.Region.push({ name, color: { fire: '#e2601c', flood: '#3a7bd5', collapse: '#8a6a3a', breach: '#8a6a3a', fall: '#8a6a3a', dark: '#2a1a48' }[p.kind], shapes, levels, flags, behaviors: [p.kind === 'dark' ? { name, type: 'adjustDarknessLevel', system: { mode: 2, modifier: 0.6 } } : { name, type: 'modifyMovementCost', system: { difficulties: { walk: p.kind === 'flood' && p.stage === 3 ? 3 : 2 } } }] });
   const hole = p.kind === 'fall' ? rects(2) : [];
   if (hole.length) { const to = newId(); if (below) docs.Region.push({ _id: to, name, color: '#8a6a3a', shapes: structuredClone(hole), levels: [below.level], flags, behaviors: [] });
     docs.Region.push({ _id: newId(), name, color: '#222222', shapes: hole, levels, flags, behaviors: [below ? { name, type: 'teleportToken', system: { destinations: [`${scene}.Region.${to}`], placement: 'relative', snap: true, choice: false } } : { name, type: 'modifyMovementCost', system: { difficulties: { walk: 3 } } }] }); }
   docs.Wall = p.walls.map(c => ({ c: c.map(v => Math.round(v * P)), move: 20, sight: 20, light: 20, sound: 20, door: 0, ds: 0, dir: 0, levels, flags }));
   docs.Wall.push(...p.veil.map(c => ({ c: c.map(v => Math.round(v * P)), move: 0, sight: 10, light: 0, sound: 0, door: 0, ds: 0, dir: 0, levels, flags })));
   docs.AmbientLight = p.lights.map(l => ({ x: Math.round(l.x * P), y: Math.round(l.y * P), elevation, levels, walls: true, hidden: false, config: lightConfig(p.stage > 1 ? 'bonfire' : 'hearth', units), flags }));
+  for (const [n, l] of (p.gloom?.list ?? []).entries()) docs.AmbientLight.push({ x: Math.round(l.x * P), y: Math.round(l.y * P), elevation, levels, walls: true, hidden: false, flags: n ? flags : { [ID]: { event: p.kind, core: true } }, config: { negative: true, priority: DARK_PRIORITY, dim: Math.round(l.r * dist * 10) / 10, bright: Math.round(l.r * dist * 10) / 10, alpha: 0.5, angle: 360, animation: { type: 'magicalGloom', speed: 2, intensity: 4 } } });
   return docs;
 }
+const HALF = 0.5;   // varjo puolittaa valojen kantaman
 /** Mitkä kartan valot sammuvat ja mitkä katot sortuvat (dokumenttien tunnukset). */
 export function eventEffects(p, scene, P, level) {
   const on = doc => { const l = [...(doc.levels ?? [])]; return !l.length || l.includes(level); }, cell = (x, y) => { const i = Math.floor(x / P), j = Math.floor(y / P); return i < 0 || j < 0 || i >= p.C || j >= p.R ? 0 : p.zone[j * p.C + i]; };
-  const lights = scene.lights.filter(l => l.flags?.[ID]?.gen && on(l) && (p.kind === 'flood' ? p.stage > 1 && cell(l.x, l.y) : cell(l.x, l.y) === 2)).map(l => l.id);
+  const lights = scene.lights.filter(l => p.kind !== 'dark' && l.flags?.[ID]?.gen && on(l) && (p.kind === 'flood' ? p.stage > 1 && cell(l.x, l.y) : cell(l.x, l.y) === 2)).map(l => l.id);
   const roofs = !['fire', 'collapse'].includes(p.kind) ? [] : scene.tiles.filter(q => { if (!q.flags?.[ID]?.roof || !on(q)) return false; let all = 0, hit = 0;
     for (let y = q.y - q.height / 2 + P / 2; y < q.y + q.height / 2; y += P) for (let x = q.x - q.width / 2 + P / 2; x < q.x + q.width / 2; x += P) { const i = Math.floor(x / P), j = Math.floor(y / P); if (i < 0 || j < 0 || i >= p.C || j >= p.R || !p.open[j * p.C + i]) continue; all++; if (p.zone[j * p.C + i] === 2) hit++; }
     return all && hit / all >= (p.kind === 'fire' ? 0.4 : 0.2); }).map(q => q.id);
-  return { lights, roofs };
+  const dims = p.kind !== 'dark' || p.gloom ? [] : scene.lights.filter(l => l.flags?.[ID]?.gen && !l.config?.negative && on(l) && cell(l.x, l.y)).map(l => l.id);
+  return { lights, roofs, dims };
 }
+const setDims = async (scene, list, k = 1) => { const have = new Set(scene.lights.map(l => l.id)), upd = (list ?? []).filter(l => have.has(l._id)).map(l => ({ _id: l._id, config: { dim: l.dim * k, bright: l.bright * k } })); if (upd.length) await scene.updateEmbeddedDocuments('AmbientLight', upd); };
 const stateOf = (scene, kind) => scene.flags?.[ID]?.events?.[kind] ?? null;
 const mine = (scene, kind) => [['Region', 'regions'], ['Wall', 'walls'], ['AmbientLight', 'lights'], ['Tile', 'tiles']].map(([type, key]) => [type, scene[key].filter(x => x.flags?.[ID]?.event === kind).map(x => x.id)]);
 // Sammutetut valot ja poistetut katot: muuttuneet piiloon, vapautuneet takaisin
@@ -281,28 +318,46 @@ async function swapHidden(scene, type, key, was, now) {
   if (upd.length) await scene.updateEmbeddedDocuments(type, upd);
 }
 /** Käynnistää tapahtuman tai vie sen uuteen vaiheeseen. file = kuvan polku. */
-export async function applyEvent(scene, p, q, src, { P, units, level, elevation, name, below = null }) {
-  const old = mine(scene, q.kind), st = stateOf(scene, q.kind), docs = eventDocs(p, { P, units, level, elevation, name, below, scene: scene.uuid ?? '' }), fx = eventEffects(p, scene, P, level), [x0, y0, x1, y1] = p.box;
+export async function applyEvent(scene, p, q, src, { P, units, level, elevation, name, dist, below = null }) {
+  const old = mine(scene, q.kind), st = stateOf(scene, q.kind), docs = eventDocs(p, { P, units, dist, level, elevation, name, below, scene: scene.uuid ?? '' }), fx = eventEffects(p, scene, P, level), [x0, y0, x1, y1] = p.box;
   // Jo valmiiksi sammutettu valo ei syty, kun tapahtuma päättyy
   const own = (key, list, was) => list.filter(id => was.includes(id) || !scene[key].get(id).hidden), lights = own('lights', fx.lights, st?.lights ?? []), roofs = own('tiles', fx.roofs, st?.roofs ?? []);
-  docs.Tile = [{ texture: { src, anchorX: 0.5, anchorY: 0.5, fit: 'fill' }, x: Math.round((x0 + x1) / 2 * P), y: Math.round((y0 + y1) / 2 * P), width: (x1 - x0) * P, height: (y1 - y0) * P, elevation: elevation + (q.kind === 'smoke' ? 0.5 : 0), levels: [level], sort: EVENTS.indexOf(q.kind) + 1, locked: true, flags: { [ID]: { event: q.kind } } }];
+  if (src) docs.Tile = [{ texture: { src, anchorX: 0.5, anchorY: 0.5, fit: 'fill' }, x: Math.round((x0 + x1) / 2 * P), y: Math.round((y0 + y1) / 2 * P), width: (x1 - x0) * P, height: (y1 - y0) * P, elevation: elevation + (q.kind === 'smoke' ? 0.5 : 0), levels: [level], sort: EVENTS.indexOf(q.kind) + 1, locked: true, flags: { [ID]: { event: q.kind } } }];
   if (below?.src) docs.Tile.push({ ...structuredClone(docs.Tile[0]), texture: { ...docs.Tile[0].texture, src: below.src }, elevation: below.elevation, levels: [below.level] });
   let walls = null; if (p.gap) { await restoreWalls(scene, st); const b = breachWalls(p, scene, P, level); walls = b.was; docs.Wall = b.add; }
   for (const [type, list] of Object.entries(docs)) if (list.length) await scene.createEmbeddedDocuments(type, list, { keepId: true });
   if (walls?.length) await scene.updateEmbeddedDocuments('Wall', walls.map(w => ({ _id: w._id, move: 0, sight: 0, light: 0, sound: 0 })));
   for (const [type, ids] of old) if (ids.length) await scene.deleteEmbeddedDocuments(type, ids);
   await swapHidden(scene, 'AmbientLight', 'lights', st?.lights ?? [], lights); await swapHidden(scene, 'Tile', 'tiles', st?.roofs ?? [], roofs);
-  await scene.setFlag(ID, 'events', { [q.kind]: { ...q, level, lights, roofs, ...(walls ? { walls } : {}) } });
+  let dims = null; if (q.kind === 'dark') { await setDims(scene, st?.dims); dims = fx.dims.map(id => { const c = scene.lights.get(id).config; return { _id: id, dim: c.dim, bright: c.bright }; }); await setDims(scene, dims, HALF); }
+  await scene.setFlag(ID, 'events', { [q.kind]: { ...q, ...(dims ? { dims } : {}), level, lights, roofs, ...(walls ? { walls } : {}) } });
 }
 /** Peruu tapahtuman: scene palaa ennalleen. */
 export async function endEvent(scene, kind) {
   const st = stateOf(scene, kind), docs = mine(scene, kind); if (!st && !docs.some(([, l]) => l.length)) return false;
   for (const [type, ids] of docs) if (ids.length) await scene.deleteEmbeddedDocuments(type, ids);
-  await restoreWalls(scene, st); await swapHidden(scene, 'AmbientLight', 'lights', st?.lights ?? [], []); await swapHidden(scene, 'Tile', 'tiles', st?.roofs ?? [], []);
+  await restoreWalls(scene, st); await setDims(scene, st?.dims); await swapHidden(scene, 'AmbientLight', 'lights', st?.lights ?? [], []); await swapHidden(scene, 'Tile', 'tiles', st?.roofs ?? [], []);
   if (st) await scene.setFlag(ID, 'events', { [kind]: null }); return true;
 }
 export const activeEvents = scene => EVENTS.filter(k => stateOf(scene, k));
 export const endEvents = async scene => { for (const k of EVENTS) await endEvent(scene, k); };
+
+// ---------- Pimeyden siirto ----------
+/** Pelinjohtaja raahasi pimeyttä: lasketaan se uudestaan uudessa paikassa, jotta se noudattaa sen seiniä. */
+export async function moveDark(scene, d, x, y) {
+  const st = stateOf(scene, 'dark'), levels = scene.levels.contents.sort((a, b) => a.sort - b.sort).slice(0, d.floors.length), i = levels.findIndex(l => l.id === st?.level); if (i < 0) return false;
+  const P = scene.flags[ID].gridPx ?? scene.grid.size, o = floorOptions({ ...d, numbers: true }, i), { level, lights, roofs, dims, walls, ...old } = st, q = { ...old, x: Math.floor(x / P), y: Math.floor(y / P) }, g = shutDoors(eventGround(buildMap(o), o, 20), scene, P, level), p = eventPlan(g, q);
+  const same = p ? q : old, plan = p ?? eventPlan(g, old);   // seinän sisään raahattu pimeys palaa paikalleen
+  await applyEvent(scene, plan, same, null, { P, units: (SCALES[d.scale] ?? [5, 'ft'])[1], dist: scene.grid.distance, level, elevation: levels[i].elevation?.bottom ?? 0, name: '' }); return !!p;
+}
+export function registerDark(move) {
+  const from = new Map(), dark = l => l.flags?.[ID]?.event === 'dark' && l.config?.negative;
+  Hooks.on('preUpdateAmbientLight', (l, change) => { from.delete(l.id); if (dark(l) && ('x' in change || 'y' in change)) from.set(l.id, [(l._source ?? l).x, (l._source ?? l).y]); });
+  Hooks.on('updateAmbientLight', async (l, change, options, user) => {
+    const was = from.get(l.id); from.delete(l.id); if (!was || user !== game.user.id) return; const s = l._source ?? l, core = l.parent.lights.find(q => q.flags?.[ID]?.core), c = core === l || !core ? { x: was[0], y: was[1] } : core._source ?? core;
+    await move(l.parent, c.x + s.x - was[0], c.y + s.y - was[1]);
+  });
+}
 
 // ---------- Ikkuna ----------
 /** env = { t, design, ground, save(blob, name) → polku } */
@@ -311,12 +366,13 @@ export async function eventDialog(scene, { t, design: d, save }) {
   const ground = i => { if (!maps.has(i)) { const o = floorOptions({ ...d, numbers: true }, i), m = buildMap(o), S = clamp(Math.floor(900 / Math.max(m.cols, m.rows)), 6, 30); maps.set(i, { g: eventGround(m, o, 20), pic: render(m, o, S), S, m }); } return maps.get(i); };
   const under = i => { let b = -1; levels.forEach((l, j) => { const e = l.elevation?.bottom ?? 0; if (e < (levels[i].elevation?.bottom ?? 0) && (b < 0 || e > levels[b].elevation.bottom)) b = j; }); return b; };   // seuraava kerros alapuolella
   const lowPic = i => { const q = ground(i); if (!q.bare) { const o = { ...floorOptions({ ...d, numbers: false, frame: false }, i), numbers: false, frame: false }, S = clamp(Math.floor(1800 / Math.max(q.m.cols, q.m.rows)), 10, 40); q.bare = { pic: render(buildMap(o), o, S), S }; } return q.bare; };
-  const makePlan = () => { const i = q.kind === 'fall' ? under(q.floor) : -1, p = eventPlan(ground(q.floor).g, q, q.kind === 'collapse' ? keepOf(q.floor) : undefined, i >= 0 ? ground(i).g : null); if (p && i >= 0 && p.coreR) { p.lowPic = lowPic(i); p.lowFloor = i; } return p; };
-  const words = p => [p.buried.length ? t('Event.Buried', { rooms: p.buried.join(', ') }) : '', p.cut.length ? t('Event.Cut', { rooms: p.cut.join(', ') }) : '', p.kind === 'fall' && p.coreR ? (p.lowFloor >= 0 ? t('Event.Falls', { floor: levels[p.lowFloor].name }) : t('Event.Pit')) : '', p.kind === 'fall' && p.coreR && [...keepOf(q.floor)].some(k => p.zone[k] === 2) ? t('Event.OnHole') : ''].filter(Boolean).join(' ');
+  const makePlan = () => { const i = q.kind === 'fall' ? under(q.floor) : -1, p = eventPlan(q.kind === 'dark' ? shutDoors(ground(q.floor).g, scene, P, levels[q.floor].id) : ground(q.floor).g, q, q.kind === 'collapse' ? keepOf(q.floor) : undefined, i >= 0 ? ground(i).g : null); if (p && i >= 0 && p.coreR) { p.lowPic = lowPic(i); p.lowFloor = i; } return p; };
+  const words = p => [p.buried.length ? t('Event.Buried', { rooms: p.buried.join(', ') }) : '', p.cut.length ? t('Event.Cut', { rooms: p.cut.join(', ') }) : '', p.kind === 'dark' ? t(p.gloom ? 'Event.DarkInfo' : 'Event.ShadowInfo') : '', p.kind === 'fall' && p.coreR ? (p.lowFloor >= 0 ? t('Event.Falls', { floor: levels[p.lowFloor].name }) : t('Event.Pit')) : '', p.kind === 'fall' && p.coreR && [...keepOf(q.floor)].some(k => p.zone[k] === 2) ? t('Event.OnHole') : ''].filter(Boolean).join(' ');
   const anySpot = (kind, floor, seed) => kind === 'breach' ? randomWall(ground(floor).g, seed) : randomSpot(ground(floor).g, seed);
   const seen = canvas.scene?.id === scene.id ? levels.findIndex(l => l.id === canvas.level?.id) : -1, first = activeEvents(scene)[0] ?? 'fire', picked = canvas.scene?.id === scene.id ? canvas.tokens?.controlled[0]?.document : null;
   const fresh = (kind, floor) => { const seed = Math.floor(Math.random() * 1e6), tk = picked && levels[floor]?.id === picked.level ? [Math.floor((picked.x + picked.width * P / 2) / P), Math.floor((picked.y + picked.height * P / 2) / P)] : null; const s = (kind === 'breach' && tk && !findGap(ground(floor).g, tk[0] + 0.5, tk[1] + 0.5) ? null : tk) ?? anySpot(kind, floor, seed) ?? [0, 0]; return { kind, floor, stage: 1, over: false, x: s[0], y: s[1], seed }; };
-  const load = kind => { const s = stateOf(scene, kind), i = s ? levels.findIndex(l => l.id === s.level) : -1; return i >= 0 ? { kind, floor: i, stage: s.stage, over: !!s.over, x: s.x, y: s.y, seed: s.seed } : fresh(kind, seen >= 0 ? seen : mainIndex(d)); };
+  const load = kind => { const s = stateOf(scene, kind), i = s ? levels.findIndex(l => l.id === s.level) : -1; const o = kind === 'dark' && scene.lights.find(l => l.flags?.[ID]?.core);   // pelinjohtaja on voinut raahata pimeyttä
+    return i >= 0 ? { kind, floor: i, stage: s.stage, over: !!s.over, x: o ? Math.floor(o.x / P) : s.x, y: o ? Math.floor(o.y / P) : s.y, seed: s.seed } : fresh(kind, seen >= 0 ? seen : mainIndex(d)); };
   let q = load(first), plan = null;
   const sel = (name, list, v) => `<select name="${name}">${list.map(([a, b]) => `<option value="${a}" ${String(a) === String(v) ? 'selected' : ''}>${esc(b)}</option>`).join('')}</select>`;
   const field = (label, body) => `<div class="sq-player-field"><label>${esc(t(label))}</label>${body}</div>`;
@@ -348,9 +404,9 @@ export async function eventDialog(scene, { t, design: d, save }) {
     const [x0, y0, x1, y1] = plan.box, Q = Math.max(12, Math.min(P, 60, Math.floor(Math.sqrt(7e6 / ((x1 - x0) * (y1 - y0))))));
     plan = makePlan();   // tokenit ovat voineet liikkua ikkunan ollessa auki
     const paint = d.colors !== 'off' && d.colors !== false, put = async p => { const cv = drawEvent(p, Q, paint); return save(await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 0.92))); };
-    const src = await put(plan), lo = plan.lowFloor >= 0 ? levels[plan.lowFloor] : null, below = lo ? { level: lo.id, elevation: lo.elevation?.bottom ?? 0, src: await put(debrisPlan(plan, ground(plan.lowFloor).g)) } : null, L = levels[q.floor], { floor, ...rest } = q;
-    await applyEvent(scene, plan, rest, src, { P, units: (SCALES[d.scale] ?? [5, 'ft'])[1], level: L.id, elevation: L.elevation?.bottom ?? 0, name: t(`EventKind.${q.kind}`), below });
-    const warn = words(plan);
+    const src = q.kind === 'dark' ? null : await put(plan), lo = plan.lowFloor >= 0 ? levels[plan.lowFloor] : null, below = lo ? { level: lo.id, elevation: lo.elevation?.bottom ?? 0, src: await put(debrisPlan(plan, ground(plan.lowFloor).g)) } : null, L = levels[q.floor], { floor, ...rest } = q;
+    await applyEvent(scene, plan, rest, src, { P, units: (SCALES[d.scale] ?? [5, 'ft'])[1], dist: scene.grid.distance, level: L.id, elevation: L.elevation?.bottom ?? 0, name: t(`EventKind.${q.kind}`), below });
+    const warn = q.kind === 'dark' ? '' : words(plan);
     ui.notifications.info([t('Event.Done', { kind: t(`EventKind.${q.kind}`) }), warn].filter(Boolean).join(' '));
   } catch (err) { console.error(err); ui.notifications.error(`Stonequill: ${err.message}`); }
 }

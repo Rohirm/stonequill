@@ -49,7 +49,7 @@ export function planFerry(m, sr, road, cx, cy, wDist) {
   const E = [T[i], T[j]], W = Math.hypot(E[1][0] - E[0][0], E[1][1] - E[0][1]), u = [(E[1][0] - E[0][0]) / W, (E[1][1] - E[0][1]) / W], n = [-u[1], u[0]], len = 0.9   /* laituri juuri rannan yli: lautalle jää matkaa */, at = (k, t, o) => { const g = k ? -1 : 1; return [E[k][0] + u[0] * g * t + n[0] * o, E[k][1] + u[1] * g * t + n[1] * o]; };
   m.landings = [0, 1].map(k => { const ts = Array.from({ length: Math.round((len + 1.2) / 0.1) + 1 }, (_, q) => q * 0.1 - 1.2); return { L: ts.map(t => at(k, t, 0.85)), R: ts.map(t => at(k, t, -0.85)) }; });
   const side = sr.f() < 0.5 ? 0 : 1, w = Math.min(3.2, W - len * 2 - 2.1), [x, y] = at(side, len + 0.12 + w / 2, 0);
-  m.raft = { t: 'raft', x, y, w, h: 2.6, a: Math.atan2(u[1], u[0]), s: sr.ri(1, 1e9) }; m.rope = [at(0, -0.3, 1.5), at(1, -0.3, 1.5)];
+  m.raft = { t: 'raft', x, y, w, h: 2.6, a: Math.atan2(u[1], u[0]), s: sr.ri(1, 1e9), ends: [0, 1].map(k => at(k, len + 0.12 + w / 2, 0)) }; m.rope = [at(0, -0.3, 1.5), at(1, -0.3, 1.5)];
   // Kuivat ruudut: laiturit ja lautta
   const inRaft = (px, py) => { const a = (px - x) * u[0] + (py - y) * u[1], b = (px - x) * n[0] + (py - y) * n[1]; return Math.abs(a) < w / 2 + 0.2 && Math.abs(b) < 1.3; };
   m.deckAt = (px, py) => inRaft(px, py) || [0, 1].some(k => { const g = k ? -1 : 1, a = ((px - E[k][0]) * u[0] + (py - E[k][1]) * u[1]) * g, b = (px - E[k][0]) * n[0] + (py - E[k][1]) * n[1]; return a > -1.2 && a < len + 0.35 && Math.abs(b) < 0.86; });

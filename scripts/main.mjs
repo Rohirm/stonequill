@@ -3,6 +3,8 @@ import { StonequillApp, clearStrayRegions } from './app.mjs';
 import * as generator from './generator.mjs';
 import { registerFlames } from './flames.mjs';
 import { registerLoose } from './loose.mjs';
+import { registerDark } from './events.mjs';
+import { registerRafts } from './raft.mjs';
 
 export const MODULE_ID = 'stonequill';
 
@@ -12,7 +14,7 @@ Hooks.once('init', () => {
     hint: 'STONEQUILL.SettingFolderHint',
     scope: 'world', config: true, type: String, default: '',
   });
-  registerFlames(); registerLoose();
+  registerFlames(); registerLoose(); registerRafts(); registerDark((scene, x, y) => StonequillApp.moveDark(scene, x, y));
   // Viimeksi käytetyt asetukset, jotta ikkuna aukeaa samoilla arvoilla.
   game.settings.register(MODULE_ID, 'lastOptions', { scope: 'client', config: false, type: Object, default: {} });
   // Käyttäjän itse muuttama ikkunan paikka ja koko osuuksina selainikkunasta; tyhjä = mahdollisimman iso

@@ -10834,7 +10834,7 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
     const lamp = q.lamp && design.lights !== false ? { dx: q.lamp.dx, dy: q.lamp.dy, light: { walls: true, hidden: lightMode(design) === 'none' || !!q.lamp.src.off, config: lightConfig(q.lamp.kind, units), flags: GEN } } : null;
     const size = [q.w + LOOSE_PAD * 2, q.h + LOOSE_PAD * 2], block = q.cover ? coverShape({ ...q.f, x: 0, y: 0, a: 0 }).map((c, d) => c.map((v, e) => Math.round(v / size[e] * 1e4) / 1e4)) : null;   // suojan ääriviiva tilen koon osina
     tiles.push({ name: q.cover ? N.cover?.(q.f.kind) ?? q.f.kind : N.item?.(q.f.t) ?? q.f.t, texture: { src: q.src, anchorX: 0.5, anchorY: 0.5, fit: 'fill' }, x: Math.round(q.x * P), y: Math.round(q.y * P), width: Math.round((q.w + LOOSE_PAD * 2) * P), height: Math.round((q.h + LOOSE_PAD * 2) * P), rotation: q.rot,
-      elevation: levels[i].elevation.bottom, levels: [ids[i]], sort: 0, flags: { stonequill: { gen: true, loose: { key, ...(lamp ? { lamp } : {}), ...(block ? { block } : {}) } } } }); } });
+      elevation: levels[i].elevation.bottom, levels: [ids[i]], sort: 0, flags: { stonequill: { gen: true, loose: { key, ...(lamp ? { lamp } : {}), ...(block ? { block } : {}), ...(q.raft ? { raft: { w: Math.round(q.w * P), h: Math.round(q.h * P), ends: q.f.ends.map(e => e.map(v => Math.round(v * P))) } } : {}) } } } }); } });
   return {
     name, width: cols * P, height: rows * P, padding: 0, tiles,
     levels, initialLevel: ids[base],
