@@ -4,7 +4,7 @@
 
 ### Difficult terrain and cover indoors
 
-Thank you to the user who asked for this on GitHub.
+Suggested by [ditzer252](https://github.com/ditzer252) on GitHub. Thank you!
 
 - **Difficult terrain** in dungeons, caves, mines, sewers, ruins and buildings: rubble, mud, shallow water, bones, fungus, webs and litter. Movement there costs double.
 - **Cover:** boulders, fallen pillars, crates and overturned tables that block movement but can be seen over.
