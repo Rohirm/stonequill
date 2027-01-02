@@ -5,6 +5,7 @@ import { SPECIAL, shiftPiece, editPiece } from './clutter.mjs';
 import { looseOf, pickLoose, liftLoose, keepLoose } from './loose.mjs';
 import { finalLinks, stairFits, designLinks, renderLoose, doorAt, doorByKey, doorSpot, doorWalk, drawDoorMark, allLights, planOf, planPoint, itemAt, itemFits, drawItemMark, ROUGH, WEATHERS, underground, CITY_STREETS, HOUSE_PLANS, SMUGGLERS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
+import { encode, upload } from './pictures.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { PAPERS, PRINT_SCALES, usedCells, sheetPlan, sheetAt, drawPlan, floorPages, writePdf } from './print.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
@@ -1008,12 +1009,12 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
     if (!pick || typeof pick !== 'object') return;
     try {
       ui.notifications.info(t('PlayerDrawing'));
-      const folder = `${this.#folder()}/player`, FP = foundry.applications.apps.FilePicker.implementation, pages = [], stamp = Date.now().toString(36); await ensureFolder(folder);
+      const folder = `${this.#folder()}/player`, pages = [], stamp = Date.now().toString(36); await ensureFolder(folder);
       for (const i of pick.floors) {
         await new Promise(r => setTimeout(r, 20));
-        const cv = playerImage(d, i, pick, 3600), blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 0.92)), ext = blob.type === 'image/webp' ? 'webp' : 'png', file = `pelaajat-${stamp}-${i + 1}.${ext}`;   // satunnainen nimi ei paljasta kartan siementä
-        const res = await FP.upload('data', folder, new File([blob], file, { type: blob.type }), {}, { notify: false }); if (!res || res.status === 'error') throw new Error(res?.message ?? t('SaveFailed'));
-        pages.push({ name: pick.floors.length > 1 ? `${pick.name} ${pages.length + 1}` : pick.name, type: 'image', src: res.path ?? `${folder}/${file}`, sort: (pages.length + 1) * 100000 });
+        const cv = playerImage(d, i, pick, 3600), blob = await encode(cv, 0.92);   // satunnainen nimi ei paljasta kartan siementä
+        const src = await upload(blob, folder, `pelaajat-${stamp}-${i + 1}`);   // satunnainen nimi ei paljasta kartan siementä
+        pages.push({ name: pick.floors.length > 1 ? `${pick.name} ${pages.length + 1}` : pick.name, type: 'image', src, sort: (pages.length + 1) * 100000 });
       }
       const entry = await JournalEntry.create({ name: pick.name, pages }); ui.notifications.info(t('PlayerDone', { name: pick.name })); entry?.sheet?.render(true);
     } catch (err) { console.error(err); ui.notifications.error(`Stonequill: ${err.message}`); }
@@ -1154,11 +1155,10 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
   static async event(scene = canvas.scene) {
     const saved = scene?.flags?.[MODULE_ID]?.design; if (!game.user.isGM) return;
     if (!saved || saved.floors?.[0]?.type === 'area') return ui.notifications.warn(t('Event.NotPossible'));
-    const folder = `${imageFolder()}/events`, FP = foundry.applications.apps.FilePicker.implementation; stairWords();
+    const folder = `${imageFolder()}/events`; stairWords();
     return eventDialog(scene, { t, design: loadDesign(structuredClone(saved)), save: async blob => {
-      await ensureFolder(folder); const ext = blob.type === 'image/webp' ? 'webp' : 'png', file = `tapahtuma-${await contentMark(blob)}.${ext}`;
-      const res = await FP.upload('data', folder, new File([blob], file, { type: blob.type }), {}, { notify: false }); if (!res || res.status === 'error') throw new Error(res?.message ?? t('SaveFailed'));
-      return res.path ?? `${folder}/${file}`; } });
+      await ensureFolder(folder);
+      return upload(blob, folder, `tapahtuma-${await contentMark(blob)}`); } });
   }
 
   static async moveDark(scene, x, y) { const saved = scene?.flags?.[MODULE_ID]?.design; if (!saved || !game.user.isGM) return; stairWords(); try { await moveDark(scene, loadDesign(structuredClone(saved)), x, y); } catch (err) { console.error(err); ui.notifications.error(`Stonequill: ${err.message}`); } }
@@ -1167,7 +1167,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
 
   async #buildFloors(d, P, target) {
     {
-      const folder = this.#folder(), FP = foundry.applications.apps.FilePicker.implementation;
+      const folder = this.#folder();
       await ensureFolder(folder);
       const floors = [], ready = [], loose = d.looseItems ? (() => { stairWords(); d.floors.forEach((_, i) => { const opt = floorOptions(d, i); ready.push({ opt, m: buildMap(opt) }); });
         const all = ready.map(q => looseOf(q.m, q.opt)), got = pickLoose(all, mainIndex(d)), n = all.flat().length; if (n > got.flat().length) ui.notifications.info(t('LooseLeft', { n: got.flat().length, all: n })); return got; })() : [], pics = new Map();
@@ -1176,30 +1176,24 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
         await new Promise(r => setTimeout(r, 20));      // anna napin päivittyä ennen raskasta piirtoa
         stairWords(); const { opt, m } = ready[i] ?? (() => { const opt = floorOptions(d, i); return { opt, m: buildMap(opt) }; })(); liftLoose(m, loose[i] ?? []); const cv = render(m, opt, P); liftLoose(m, []);
         // Häviötön WebP (laatu 1): samat pikselit kuin PNG, noin kolmannes koosta. Jos selain ei osaa WebP:tä, tulee PNG.
-        const blob = await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 1));
-        const ext = blob.type === 'image/webp' ? 'webp' : 'png';
-        const base = `${exportFileName(opt, P)}${d.floors.length > 1 ? `-k${i + 1}` : ''}`, fileName = `${base}-${await contentMark(blob)}.${ext}`;
-        const res = await FP.upload('data', folder, new File([blob], fileName, { type: blob.type }), {}, { notify: false });
-        if (!res || res.status === 'error') throw new Error(res?.message ?? t('SaveFailed'));
+        const blob = await encode(cv, 1);
+        const base = `${exportFileName(opt, P)}${d.floors.length > 1 ? `-k${i + 1}` : ''}`;
+        const src = await upload(blob, folder, `${base}-${await contentMark(blob)}`);
         // Kylän talojen katot omiksi kuvikseen (Foundryn kattotiilet)
         const roofs = [];
         if (m.houses && d.roofs !== false) for (let k = 0; k < m.houses.length; k++) {
           if (m.houses[k].noRoof) continue;   // raunio: katto sortunut
-          const rc = renderRoof(m.houses[k], P, opt.seed * 31 + k, m.openings, colorModeOf(d) === 'simple' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? '#d6a184' : '#e3c78c') : null, colorModeOf(d) === 'advanced' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? 'tile' : 'thatch') : null, snowy(m)), rb = await new Promise(r => rc.toBlob(r, 'image/webp', 1));
-          const rn = `${base}-katto-${k + 1}-${await contentMark(rb)}.${rb.type === 'image/webp' ? 'webp' : 'png'}`;
-          const rr = await FP.upload('data', folder, new File([rb], rn, { type: rb.type }), {}, { notify: false });
-          if (!rr || rr.status === 'error') throw new Error(rr?.message ?? t('SaveFailed'));
-          roofs.push({ ...roofRect(m.houses[k]), src: rr.path ?? `${folder}/${rn}` });
+          const rc = renderRoof(m.houses[k], P, opt.seed * 31 + k, m.openings, colorModeOf(d) === 'simple' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? '#d6a184' : '#e3c78c') : null, colorModeOf(d) === 'advanced' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? 'tile' : 'thatch') : null, snowy(m)), rb = await encode(rc, 1);
+          roofs.push({ ...roofRect(m.houses[k]), src: await upload(rb, folder, `${base}-katto-${k + 1}-${await contentMark(rb)}`) });
         }
         // Irralliset kalusteet: jokaisesta erilaisesta esineestä yksi kuva
         const items = []; for (const q of loose[i] ?? []) {
           if (!pics.has(q.img)) { if (!pics.size) await ensureFolder(`${folder}/furniture`);
-            const fc = renderLoose(q, P, opt), fb = await new Promise((ok, no) => fc.toBlob(b => b ? ok(b) : no(new Error(t('PngFailed'))), 'image/webp', 1)), fn = `${q.img}-${P}-${await contentMark(fb)}.${fb.type === 'image/webp' ? 'webp' : 'png'}`;
-            const fr = await FP.upload('data', `${folder}/furniture`, new File([fb], fn, { type: fb.type }), {}, { notify: false }); if (!fr || fr.status === 'error') throw new Error(fr?.message ?? t('SaveFailed'));
-            pics.set(q.img, fr.path ?? `${folder}/furniture/${fn}`); }
+            const fb = await encode(renderLoose(q, P, opt), 1);
+            pics.set(q.img, await upload(fb, `${folder}/furniture`, `${q.img}-${P}-${await contentMark(fb)}`)); }
           items.push({ ...q, src: pics.get(q.img) });
         }
-        floors.push({ m, opt, src: res.path ?? `${folder}/${fileName}`, roofs, loose: items });
+        floors.push({ m, opt, src, roofs, loose: items });
       }
       return floors;
     }

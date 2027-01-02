@@ -11,6 +11,6 @@ test('image names follow the content', async () => {
 });
 test('floors and roofs are saved under marked names, and roofs are still recognised', () => {
   const app = readFileSync(new URL('../scripts/app.mjs', import.meta.url), 'utf8'), main = readFileSync(new URL('../scripts/main.mjs', import.meta.url), 'utf8');
-  assert.match(app, /fileName = `\$\{base\}-\$\{await contentMark\(blob\)\}/); assert.match(app, /katto-\$\{k \+ 1\}-\$\{await contentMark\(rb\)\}/);
+  assert.match(app, /upload\(blob, folder, `\$\{base\}-\$\{await contentMark\(blob\)\}`\)/); assert.match(app, /katto-\$\{k \+ 1\}-\$\{await contentMark\(rb\)\}/);
   const re = new RegExp(main.match(/\/(-katto-[^/]+)\//)[1]); for (const n of ['kartta-city-5-100px-katto-12.webp', 'kartta-city-5-100px-k2-katto-3-a1b2c3.webp']) assert.match(n, re);
 });

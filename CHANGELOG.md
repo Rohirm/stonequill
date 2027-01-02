@@ -5,6 +5,7 @@
 ### Fixed
 
 - The same seed now draws the same village, harbor, city, mansion, inn and ship whatever the browser version. Newer versions drew some of them differently; they look as before again.
+- A picture that Foundry failed to store, for example after a lost connection, no longer counts as saved. You get an error instead of a scene or an actor with a missing picture.
 
 ## 1.6.0
 

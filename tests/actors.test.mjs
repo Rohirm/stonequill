@@ -65,3 +65,8 @@ test('the creature type of other systems', () => {
 test('with tokens the inhabitants get no markers, the players still do', () => {
   const d = map('orcs', { starts: 'all' }), [{ m, opt }] = buildAll(d); assert.deepEqual(D.describeFloor(m, opt, d, 0, translator('fi'), () => 'F').marks.map(q => q.kind), ['party']);
 });
+test('a picture Foundry did not store stops before its actor is created', async () => {
+  lang = 'en'; const w = world(); foundry.applications.apps.FilePicker.implementation.upload = async () => ({});
+  await assert.rejects(ensureActors(['townsman'], 'w/tokens'), /Saving the image failed/);
+  assert.equal(w.actors.length, 0);
+});

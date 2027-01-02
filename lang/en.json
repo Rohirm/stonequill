@@ -200,7 +200,6 @@
     "CreatingScene": "Creating scene…",
     "Created": "Stonequill: scene \"{name}\" created ({levels}{walls} walls and doors).",
     "CreatedLevels": "{floors} floors, {regions} regions, ",
-    "PngFailed": "Image conversion failed",
     "SaveFailed": "Saving the image failed",
     "SettingLightButtons": "Light buttons in play",
     "SettingLightButtonsHint": "Campfires, torches, lanterns and candles get a small button that lights them or puts them out without the lighting tools. A player sees the button when their character can see the spot and is within two squares of it. A player's button works while a GM is connected.",

@@ -200,7 +200,6 @@
     "CreatingScene": "Luodaan sceneä…",
     "Created": "Stonequill: scene \"{name}\" luotu ({levels}{walls} seinää ja ovea).",
     "CreatedLevels": "{floors} kerrosta, {regions} aluetta, ",
-    "PngFailed": "Kuvan muunnos epäonnistui",
     "SaveFailed": "Kuvan tallennus epäonnistui",
     "SettingLightButtons": "Valojen napit pelinäkymässä",
     "SettingLightButtonsHint": "Nuotioiden, soihtujen, lyhtyjen ja kynttilöiden kohdalla on pieni nappi, jota napsauttamalla valo syttyy ja sammuu ilman valotyökalua. Pelaaja näkee napin, kun hänen hahmonsa näkee valon paikan ja on enintään kahden ruudun päässä siitä. Pelaajan nappi toimii, kun pelinjohtaja on paikalla.",

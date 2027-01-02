@@ -2,6 +2,7 @@
 // sen jälkeen hahmoon ei kosketa, joten pelinjohtajan arvot, nimet ja kuvat säilyvät ja kelpaavat kaikille kartoille.
 import { drawToken, TOKEN_KINDS, TOKEN_VARIANTS } from './tokens.mjs';
 import { speciesOf } from './describe.mjs';
+import { encode, upload } from './pictures.mjs';
 
 const ID = 'stonequill';
 const t = (k, d) => d ? game.i18n.format(`STONEQUILL.${k}`, d) : game.i18n.localize(`STONEQUILL.${k}`);
@@ -32,14 +33,11 @@ async function folderFor(group) {
   const get = async (key, name, parent) => game.folders.find(f => f.type === 'Actor' && f.getFlag(ID, 'group') === key) ?? await Folder.create({ name, type: 'Actor', folder: parent?.id ?? null, flags: { [ID]: { group: key } } });
   return get(group, t(`TokenGroup.${group}`), await get('root', 'Stonequill'));
 }
-async function upload(key, dir) {
-  const FP = foundry.applications.apps.FilePicker.implementation, [kind, lead] = split(key), out = [];
+async function uploadArt(key, dir) {
+  const [kind, lead] = split(key), out = [];
   for (const v of lead ? [LEADERS[kind][1]] : [...Array(TOKEN_VARIANTS).keys()]) {
-    const blob = await new Promise((res, rej) => drawToken(kind, v, 400, lead).toBlob(b => b ? res(b) : rej(new Error(t('SaveFailed'))), 'image/webp', 0.92));
-    const name = `${key}${lead ? '' : `-${v + 1}`}.${blob.type === 'image/webp' ? 'webp' : 'png'}`;
-    const r = await FP.upload('data', dir, new File([blob], name, { type: blob.type }), {}, { notify: false });
-    if (!r || r.status === 'error') throw new Error(r?.message ?? t('SaveFailed'));
-    out.push(r.path ?? `${dir}/${name}`);
+    const blob = await encode(drawToken(kind, v, 400, lead), 0.92);
+    out.push(await upload(blob, dir, `${key}${lead ? '' : `-${v + 1}`}`));
   }
   return out;
 }
@@ -49,7 +47,7 @@ export async function ensureActors(keys, dir) {
   for (const key of new Set(keys)) {
     let a = actorOf(key);
     if (!a) {
-      const [kind, lead] = split(key), files = await upload(key, dir), size = BIG.includes(kind) ? 2 : 1;
+      const [kind, lead] = split(key), files = await uploadArt(key, dir), size = BIG.includes(kind) ? 2 : 1;
       const group = Object.keys(GROUPS).find(g => GROUPS[g].includes(kind)), hostile = !['townsfolk', 'peoples'].includes(group) && kind !== 'ranger', name = actorName(key);
       const D = CONST.TOKEN_DISPOSITIONS;
       a = await Actor.create({
