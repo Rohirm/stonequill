@@ -5,9 +5,10 @@ import { SPECIAL, shiftPiece, editPiece } from './clutter.mjs';
 import { looseOf, pickLoose, liftLoose, keepLoose } from './loose.mjs';
 import { finalLinks, stairFits, designLinks, renderLoose, doorAt, doorByKey, doorSpot, doorWalk, drawDoorMark, allLights, planOf, planPoint, itemAt, itemFits, drawItemMark, ROUGH, WEATHERS, underground, CITY_STREETS, HOUSE_PLANS, SMUGGLERS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
-import { encode, upload } from './pictures.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { PAPERS, PRINT_SCALES, usedCells, sheetPlan, sheetAt, drawPlan, floorPages, writePdf } from './print.mjs';
+import { saveQueue, SAVES_IN_FLIGHT, PIXELS_IN_FLIGHT } from './queue.mjs';
+import { encode, upload } from './pictures.mjs';
 import { hideSecrets, hidePlaces, secretCells, parchment, nextCorner, KNOWN_KINDS } from './player.mjs';
 import { placeTraits, findPlace } from './places.mjs';
 import { SK, SKETCH_TYPES, sketchUsed, packSketch, unpackSketch, fitSketch, paintRect, paintLine, sketchFromMap } from './sketch.mjs';
@@ -1171,30 +1172,35 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       await ensureFolder(folder);
       const floors = [], ready = [], loose = d.looseItems ? (() => { stairWords(); d.floors.forEach((_, i) => { const opt = floorOptions(d, i); ready.push({ opt, m: buildMap(opt) }); });
         const all = ready.map(q => looseOf(q.m, q.opt)), got = pickLoose(all, mainIndex(d)), n = all.flat().length; if (n > got.flat().length) ui.notifications.info(t('LooseLeft', { n: got.flat().length, all: n })); return got; })() : [], pics = new Map();
+      // Lossless encoding is the slowest step of the export, so pictures are saved while the next one is drawn.
+      const queue = saveQueue(SAVES_IN_FLIGHT, PIXELS_IN_FLIGHT);
+      const save = (cv, dir, name) => { const pixels = cv.width * cv.height; return queue.add(saveImage(cv, dir, name), pixels); };
       for (let i = 0; i < d.floors.length; i++) {
+        await queue.room();
         target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('Drawing', { i: i + 1, n: d.floors.length })}`;
         await new Promise(r => setTimeout(r, 20));      // anna napin päivittyä ennen raskasta piirtoa
         stairWords(); const { opt, m } = ready[i] ?? (() => { const opt = floorOptions(d, i); return { opt, m: buildMap(opt) }; })(); liftLoose(m, loose[i] ?? []); const cv = render(m, opt, P); liftLoose(m, []);
-        // Häviötön WebP (laatu 1): samat pikselit kuin PNG, noin kolmannes koosta. Jos selain ei osaa WebP:tä, tulee PNG.
-        const blob = await encode(cv, 1);
         const base = `${exportFileName(opt, P)}${d.floors.length > 1 ? `-k${i + 1}` : ''}`;
-        const src = await upload(blob, folder, `${base}-${await contentMark(blob)}`);
+        const image = save(cv, folder, base);
         // Kylän talojen katot omiksi kuvikseen (Foundryn kattotiilet)
         const roofs = [];
         if (m.houses && d.roofs !== false) for (let k = 0; k < m.houses.length; k++) {
           if (m.houses[k].noRoof) continue;   // raunio: katto sortunut
-          const rc = renderRoof(m.houses[k], P, opt.seed * 31 + k, m.openings, colorModeOf(d) === 'simple' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? '#d6a184' : '#e3c78c') : null, colorModeOf(d) === 'advanced' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? 'tile' : 'thatch') : null, snowy(m)), rb = await encode(rc, 1);
-          roofs.push({ ...roofRect(m.houses[k]), src: await upload(rb, folder, `${base}-katto-${k + 1}-${await contentMark(rb)}`) });
+          await queue.room();
+          const rc = renderRoof(m.houses[k], P, opt.seed * 31 + k, m.openings, colorModeOf(d) === 'simple' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? '#d6a184' : '#e3c78c') : null, colorModeOf(d) === 'advanced' ? (['harbor', 'city', 'mansion', 'castle', 'inn'].includes(opt.type) ? 'tile' : 'thatch') : null, snowy(m));
+          roofs.push({ ...roofRect(m.houses[k]), src: save(rc, folder, `${base}-katto-${k + 1}`) });
         }
         // Irralliset kalusteet: jokaisesta erilaisesta esineestä yksi kuva
         const items = []; for (const q of loose[i] ?? []) {
           if (!pics.has(q.img)) { if (!pics.size) await ensureFolder(`${folder}/furniture`);
-            const fb = await encode(renderLoose(q, P, opt), 1);
-            pics.set(q.img, await upload(fb, `${folder}/furniture`, `${q.img}-${P}-${await contentMark(fb)}`)); }
+            await queue.room(); pics.set(q.img, save(renderLoose(q, P, opt), `${folder}/furniture`, `${q.img}-${P}`)); }
           items.push({ ...q, src: pics.get(q.img) });
         }
-        floors.push({ m, opt, src, roofs, loose: items });
+        floors.push({ m, opt, src: image, roofs, loose: items });
       }
+      target.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> ${t('SavingImages')}`;
+      // Until here each src is the promise of a saved picture.
+      for (const f of floors) for (const picture of [f, ...f.roofs, ...f.loose]) picture.src = await picture.src;
       return floors;
     }
   }
@@ -1208,6 +1214,14 @@ function printFloor(d, i, q) {
 }
 // Tarkkuus: 200 pistettä tuumalle, mutta enintään noin 45 miljoonaa pikseliä koko kartalle, jotta selaimen muisti riittää
 const printPixels = (m, mm) => Math.max(10, Math.floor(Math.min(mm / 25.4 * 200, Math.sqrt(45e6 / (m.cols * m.rows)), 200)));
+
+// Saves the canvas as a picture and returns its path. Lossless WebP (quality 1): same pixels as PNG, about a third of the size.
+async function saveImage(cv, dir, name) {
+  const encoded = encode(cv, 1);
+  cv.width = cv.height = 0;   // the canvas of a large floor takes over 150 MB
+  const blob = await encoded;
+  return upload(blob, dir, `${name}-${await contentMark(blob)}`);
+}
 
 // Pelaajien kartan kuva kerroksesta i; side = pisimmän sivun enimmäispituus pikseleinä
 function playerImage(d, i, q, side) {

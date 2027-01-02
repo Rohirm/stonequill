@@ -197,6 +197,7 @@
     "Error": "Error: {msg}",
     "TooLarge": "Stonequill: the image would be too large ({w} × {h} px; at most {max} px per side). Largest resolution that works for this size: {p} px per square.",
     "Drawing": "Drawing {i}/{n}…",
+    "SavingImages": "Saving images…",
     "CreatingScene": "Creating scene…",
     "Created": "Stonequill: scene \"{name}\" created ({levels}{walls} walls and doors).",
     "CreatedLevels": "{floors} floors, {regions} regions, ",

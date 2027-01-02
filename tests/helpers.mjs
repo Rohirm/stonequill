@@ -55,7 +55,8 @@ export async function loadApp() {
   const tr = k => k.replace('STONEQUILL.', '');
   globalThis.game = { i18n: { localize: tr, format: (k, d) => tr(k) + (d?.n ?? '') } };
   const src = readFileSync(new URL('../scripts/app.mjs', import.meta.url), 'utf8')
-    .replace(/from '(\.\/[^']+)'/g, (_, path) => `from '${new URL(`../scripts/${path}`, import.meta.url).href}'`);
+    .replace(/from '(\.\/[^']+)'/g, (_, path) => `from '${new URL(`../scripts/${path}`, import.meta.url).href}'`)
+    .replaceAll('#buildFloors', 'buildFloors');   // the export test calls it
   const dir = mkdtempSync(join(tmpdir(), 'stonequill-')), file = join(dir, 'app.mjs');
   writeFileSync(file, src + '\nexport { loadDesign, addFloorTo, newFloor, DEFAULT_DESIGN, defaultStack, defaultTerrain, isAutoName, placeDesign, startOptions };\n');
   try { return await import(pathToFileURL(file).href); } finally { rmSync(dir, { recursive: true, force: true }); }

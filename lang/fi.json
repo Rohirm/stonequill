@@ -197,6 +197,7 @@
     "Error": "Virhe: {msg}",
     "TooLarge": "Stonequill: kuva olisi liian suuri ({w} × {h} px; sivu enintään {max} px). Suurin toimiva tarkkuus tälle koolle: {p} px per ruutu.",
     "Drawing": "Piirretään {i}/{n}…",
+    "SavingImages": "Tallennetaan kuvia…",
     "CreatingScene": "Luodaan sceneä…",
     "Created": "Stonequill: scene \"{name}\" luotu ({levels}{walls} seinää ja ovea).",
     "CreatedLevels": "{floors} kerrosta, {regions} aluetta, ",

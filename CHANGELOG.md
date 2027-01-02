@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Faster
+
+- Creating and updating a scene now saves several pictures while the next one is drawn. Very large floors are saved at most two at a time.
+
 ### Fixed
 
 - The same seed now draws the same village, harbor, city, mansion, inn and ship whatever the browser version. Newer versions drew some of them differently; they look as before again.
