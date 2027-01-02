@@ -27,6 +27,7 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
 - **Time of day, seasons and terrain:** day, evening or night sets the light and where people are; outdoor maps can be green, marsh, mountain or desert, in any season, with rain, fog, snow or other weather from Foundry's own effects.
 - **Difficult terrain and cover indoors:** rubble, mud, shallow water, bones, fungus, webs or litter that slow movement, and boulders, fallen pillars, crates and overturned tables you can see over. Doorways and a way through stay clear.
 - **Journal for the GM:** a description for every numbered room, an overview of each floor, and optional traps, locked doors and treasure that the players do not see.
+- **Printing:** a PDF on A4, A3 or Letter sheets with squares the right size for miniatures, or the whole map on one sheet.
 - **Player maps:** a picture to hand to the players, without numbers, secret rooms or unknown places, on old parchment if you like.
 - **Multi-level scenes:** up to seven floors in total, above and below the main floor. Stairs line up between floors and become Foundry v14 levels with *Change Level* regions.
 - **Complete Foundry geometry:**
@@ -36,15 +37,15 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
   - lights from torches, lanterns, candles, windows and fires, which the GM and nearby players can light and put out with a button
   - roofs that hide building interiors until a token goes inside
   - tree trunks that block movement, sight and light, while the foliage does not
-- **Events on a finished scene:** fire, smoke, flood, collapse, a wall breach or a floor that gives way. They grow stage by stage and can be undone.
-- **Loose furniture:** tables, chests, barrels, beds and shelves as separate tiles that the GM can move during play.
+- **Events on a finished scene:** fire, smoke, flood, collapse, a wall breach, a floor that gives way or magical darkness. They grow stage by stage and can be undone.
+- **Loose furniture:** tables, chests, barrels, beds and shelves as separate tiles that the GM can move during play. Cover and the ferry raft are movable too.
 - **Styles:** stipple, hatch, solid and grey ink, with no colours, simple colours or advanced colours (materials, water depth, shadows and warm light glows).
 - **Many options, each with a *Random* choice.** Examples:
   - tower, keep and wall shapes
   - rivers, streams, moats and sea caves
   - tavern variants and temple layouts
   - worn, besieged or ruined condition
-  - encounter sites such as an ambush at a bridge, a mountain pass, a caravan, a shipwreck or a spider wood, and starting situations such as an ambush or a chase
+  - encounter sites such as an ambush at a bridge, a mountain pass, a caravan, a shipwreck, a spider wood or a river ferry with a working raft, and starting situations such as an ambush or a chase
   - straight or winding city streets, a temple and a castle
 - Room numbers, letter codes with a legend, and furniture.
 - **Editor with a live preview:**
@@ -52,7 +53,7 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
   - a seed for the whole map and one for each floor
   - click a room to reroll only that room or pick its purpose
   - draw your own floor plan for dungeons and caves
-  - move, turn, add and delete furniture, and edit doors
+  - move, turn, add and delete furniture and stairs, move cover and terrain patches, and edit doors
   - map codes for sharing a map with another Stonequill user
   - *Reset to defaults*
   - *Open in Stonequill* to edit and update a scene you made earlier
@@ -103,7 +104,7 @@ With loose furniture on, each piece of cover is also a tile the GM can move. Its
 
 ## Suomeksi
 
-Stonequill tekee Foundryyn karttoja vanhan ajan mustetyylillä, halutessasi värillisinä, ja luo niistä valmiin scenen: seinät, ovet, salaovet, ikkunat, portaat kerrosten välillä, vesialueet, valot ja katot. Karttatyyppejä on 19, luolastosta, kaivoksesta ja tornista kylään, kaupunkiin, laivaan, kohtaamispaikkaan ja kokonaiseen aluekarttaan, jonka paikoista voi avata omat kartat. Paikoille saa asukkaat tokeneineen, huonekuvaukset journaliin ja pelaajille annettavan kartan. Valmiiseen sceneen voi kesken pelin tehdä tulipalon, tulvan, sortuman tai muun tapahtuman, ja pelinjohtaja voi siirtää kalusteita. Avaa editori Scenes-välilehden Stonequill-napista. Moduulissa on suomenkielinen käännös.
+Stonequill tekee Foundryyn karttoja vanhan ajan mustetyylillä, halutessasi värillisinä, ja luo niistä valmiin scenen: seinät, ovet, salaovet, ikkunat, portaat kerrosten välillä, vesialueet, valot ja katot. Karttatyyppejä on 19, luolastosta, kaivoksesta ja tornista kylään, kaupunkiin, laivaan, kohtaamispaikkaan ja kokonaiseen aluekarttaan, jonka paikoista voi avata omat kartat. Paikoille saa asukkaat tokeneineen, huonekuvaukset journaliin ja pelaajille annettavan kartan. Valmiiseen sceneen voi kesken pelin tehdä tulipalon, tulvan, sortuman, maagisen pimeyden tai muun tapahtuman, ja pelinjohtaja voi siirtää kalusteita ja suojia. Kartan voi myös tulostaa PDF:nä miniatyyreille sopivassa koossa. Avaa editori Scenes-välilehden Stonequill-napista. Moduulissa on suomenkielinen käännös.
 
 ## License
 

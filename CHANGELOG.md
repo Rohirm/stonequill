@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.5.0
+
+### Difficult terrain and cover indoors
+
+Thank you to the user who asked for this on GitHub.
+
+- **Difficult terrain** in dungeons, caves, mines, sewers, ruins and buildings: rubble, mud, shallow water, bones, fungus, webs and litter. Movement there costs double.
+- **Cover:** boulders, fallen pillars, crates and overturned tables that block movement but can be seen over.
+- Choose none, a few or many, and roll either one again without changing the rest of the map. Doorways and at least one way through stay clear.
+- With **Loose furniture** on, the GM can move cover during play, and its walls move with it.
+- **For other modules:** the scene stores the type and squares of every area. See *Macro API* in the README.
+
+### Encounters
+
+- **Three new sites:** bog with boardwalks, waterfall with stepping stones and a hidden cave, and a river ferry.
+- **Working ferry:** the GM clicks the button beside the raft to cross the river, or drags it to stop anywhere along the rope. Tokens on the raft go along. Needs **Loose furniture**.
+- **Special terrain:** patches of rubble, bones, fungus, webs and more, chosen separately from mud and undergrowth.
+- **Stairs in the right place:** stairs down start in the cave or the ruin when there is one, and a ruined tower can have an upper floor.
+
+### Magical darkness
+
+- A new choice under **Event…**, built on Foundry's own darkness. Torches and darkvision do not help inside it, and nobody can see in. Closed doors stop it, and the GM can drag it with the lighting tools.
+
+### Print maps
+
+- **Print map (PDF):** A4, A3 or Letter sheets with squares the right size for miniatures, or the whole map fitted to one or a few sheets. Comes with an assembly guide and an ink-saving option.
+
+### Editor
+
+- **Move items and stairs:** besides furniture, you can now move, turn and remove cover and terrain patches, and move, turn, add and remove stairs. Stairs change on both floors at once.
+- Map types and special places are in alphabetical order, with the dungeon and cave types first.
+- Better drawings for skulls and bones.
+
+### When you update a scene made with an earlier version
+
+- Nothing changes by itself: indoor terrain, cover and special terrain stay off on maps made earlier until you turn them on.
+- On an encounter map, the stairs move into the cave or ruin only when you add a floor or roll a new seed.
+
 ## 1.4.0
 
 ### Events on a finished scene
