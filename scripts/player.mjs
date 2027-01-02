@@ -4,16 +4,31 @@ const rngOf = s => { let a = s >>> 0; const f = () => { a = (a + 0x6d2b79f5) >>>
 const ROCK = 0, WALL = 4, MASONRY = 4, WALK = v => v === 1 || v === 2 || v === 3;
 const DX = [1, -1, 0, 0], DY = [0, 0, 1, -1];
 
+// Yhtenäiset alueet, kun annetut ruutujen välit ovat kiinni
+function areasOf(m, shut) {
+  const C = m.cols, R = m.rows;
+  const comp = new Int32Array(C * R).fill(-1), size = [];
+  for (let s = 0; s < C * R; s++) { if (comp[s] >= 0 || !WALK(m.grid[s])) continue; const id = size.length, q = [s]; comp[s] = id;
+    for (let h = 0; h < q.length; h++) { const k = q[h], x = k % C, y = (k / C) | 0; for (let d = 0; d < 4; d++) { const a = x + DX[d], b = y + DY[d], n = b * C + a; if (a < 0 || b < 0 || a >= C || b >= R || comp[n] >= 0 || !WALK(m.grid[n]) || shut.has(`${k}|${n}`) || (m.blocked?.has(`${k}|${n}`) && !m.doors.some(o => o.type !== 'secret' && o.ry * C + o.rx === Math.min(k, n) && (o.ry + o.dy) * C + o.rx + o.dx === Math.max(k, n)) && !m.doors.some(o => o.type !== 'secret' && o.ry * C + o.rx === Math.max(k, n) && (o.ry + o.dy) * C + o.rx + o.dx === Math.min(k, n)))) continue; comp[n] = id; q.push(n); } }
+    size.push(q.length); }
+  return { comp, size };
+}
+
+// Kallioon tehtyjen salaovien (ja umpeen muurattujen aukkojen) piirto: seinän paksuinen muuripala täsmälleen huoneen seinän tasalla.
+// wall = puoli, jonne pala piirretään (1 = (rx, ry), 2 = toinen puoli): käytävään, ei koskaan huoneeseen, jos toinen puoli on käytävää.
+export function secretWalls(m) {
+  const room = (x, y) => { const r = m.room[y * m.cols + x]; return r >= 0 && !m.rooms[r]?.corridor; };
+  return [...m.doors.filter(d => d.type === 'secret'), ...(m.plugs ?? [])].filter(d => !d.partition)
+    .map(d => ({ d, wall: room(d.rx + d.dx, d.ry + d.dy) && !room(d.rx, d.ry) ? 1 : 2 }));
+}
+
 // Ruudut, joihin pääsee vain salaovesta: kaikki salaovet kiinni → erilliset alueet. Näkyviin jäävät suurin alue ja
 // se, jossa on huone 1 (sisäänkäynti). Palauttaa Uint8Arrayn tai null, jos salahuoneita ei ole.
 export function secretCells(m) {
   if (m.area || m.orientOf) return null;
   const C = m.cols, R = m.rows, secret = m.doors.filter(d => d.type === 'secret'); if (!secret.length) return null;
   const shut = new Set(); for (const d of secret) { const a = d.ry * C + d.rx, b = (d.ry + d.dy) * C + d.rx + d.dx; shut.add(`${a}|${b}`); shut.add(`${b}|${a}`); }
-  const comp = new Int32Array(C * R).fill(-1), size = [];
-  for (let s = 0; s < C * R; s++) { if (comp[s] >= 0 || !WALK(m.grid[s])) continue; const id = size.length, q = [s]; comp[s] = id;
-    for (let h = 0; h < q.length; h++) { const k = q[h], x = k % C, y = (k / C) | 0; for (let d = 0; d < 4; d++) { const a = x + DX[d], b = y + DY[d], n = b * C + a; if (a < 0 || b < 0 || a >= C || b >= R || comp[n] >= 0 || !WALK(m.grid[n]) || shut.has(`${k}|${n}`) || (m.blocked?.has(`${k}|${n}`) && !m.doors.some(o => o.type !== 'secret' && o.ry * C + o.rx === Math.min(k, n) && (o.ry + o.dy) * C + o.rx + o.dx === Math.max(k, n)) && !m.doors.some(o => o.type !== 'secret' && o.ry * C + o.rx === Math.max(k, n) && (o.ry + o.dy) * C + o.rx + o.dx === Math.min(k, n)))) continue; comp[n] = id; q.push(n); } }
-    size.push(q.length); }
+  const { comp, size } = areasOf(m, shut);
   const keep = new Set([size.indexOf(Math.max(...size))]), first = m.labels[0]?.anchor; if (first) keep.add(comp[first[1] * C + first[0]]);
   // Salaovien yhdistämät alueet ryhmiksi; ryhmä, josta mikään ei ole tunnettu, on erillinen rakennus: sen isoin osa näkyy
   const pairs = secret.map(d => [comp[d.ry * C + d.rx], comp[(d.ry + d.dy) * C + d.rx + d.dx]]).filter(([a, b]) => a >= 0 && b >= 0 && a !== b), group = size.map((_, i) => i), root = i => { while (group[i] !== i) i = group[i]; return i; };

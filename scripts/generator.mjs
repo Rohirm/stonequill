@@ -9,6 +9,7 @@ import { drawSkull, drawBone } from './bones.mjs';
 import { planFalls, steppingStones, ferryRiver, planFerry, drawBoards, tintBoards, drawRaft, drawRope, drawSteps, drawFall, tintFall } from './wilds.mjs';
 import { stairKey, stairSign } from './stairs.mjs';
 import { raftHole } from './raft.mjs';
+import { secretWalls } from './player.mjs';
 import { arrangePieces, pieceAt, placeClutter, placeSpecial, clearDoors, turnClutter, coverShape, coverPicture, drawDifficult, drawCover } from './clutter.mjs';
 
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
@@ -8387,6 +8388,17 @@ function wallUp(m, d) {
   on.forEach((k, n) => { if (m.grid[k] === OUT && m.classify?.(k % C + 0.5, Math.floor(k / C) + 0.5) === M_MASONRY) m.grid[k] = WALL; if (n && walkable(m.grid[k]) && walkable(m.grid[on[n - 1]])) setBlocked(m, k, on[n - 1], true); });
   for (const o of m.openings) if (isDoorway(o) && Math.hypot(o.x - d.x, o.y - d.y) < 4) openPassage(m, o);
 }
+// Kuvaan piirrettävät väliseinät: salaoven kohta on samaa viivaa kuin seinä sen kummallakin puolella, joten paksuus ei voi erota
+export function innerWalls(m) {
+  const out = m.edges.map(e => [...e]);
+  for (const d of m.doors) { if (!d.partition || d.type !== 'secret') continue;
+    const v = d.dx !== 0, L = v ? Math.max(d.rx, d.rx + d.dx) : Math.max(d.ry, d.ry + d.dy); let lo = v ? d.ry : d.rx, hi = lo + 1;
+    for (let n = out.length - 1; n >= 0; n--) { const [x0, y0, x1, y1] = out[n]; if (v ? x0 !== L || x1 !== L : y0 !== L || y1 !== L) continue;
+      const a = v ? Math.min(y0, y1) : Math.min(x0, x1), b = v ? Math.max(y0, y1) : Math.max(x0, x1); if (b < lo - 0.01 || a > hi + 0.01) continue;
+      lo = Math.min(lo, a); hi = Math.max(hi, b); out.splice(n, 1); n = out.length; }
+    out.push(v ? [L, lo, L, hi] : [lo, L, hi, L]); }
+  return out;
+}
 // Väliseinän pala ruutujen a ja b välissä: seinän indeksi m.edges:issä tai -1
 function edgeAt(m, d) {
   const L = d.dx ? d.rx + 1 : d.ry + 1, c = (d.dx ? d.ry : d.rx) + 0.5;
@@ -9618,7 +9630,7 @@ function drawStructureDetails(ctx, m, opt, P, mask, pix, rng, dB) {
   }
   // Väliseinät
   ctx.strokeStyle = INK; ctx.lineWidth = P * 0.2; ctx.lineCap = 'square'; ctx.beginPath();
-  for (const [x0, y0, x1, y1] of m.edges) { ctx.moveTo(x0 * P, y0 * P); ctx.lineTo(x1 * P, y1 * P); }
+  for (const [x0, y0, x1, y1] of innerWalls(m)) { ctx.moveTo(x0 * P, y0 * P); ctx.lineTo(x1 * P, y1 * P); }
   ctx.stroke(); ctx.lineCap = 'butt';
   // Aukot muurissa
   const swingAll = opt.doorStyle !== 'plain';
@@ -9952,7 +9964,8 @@ function renderLayers(m, opt, P, cv, ctx, noise, rng, mask, dB, dC, pix, dnAt) {
     }
   }
   for (const s of m.stairs) drawStairs(ctx, s, P);
-  for (const d of [...(m.plugs ?? []), ...m.doors]) drawDoor(ctx, d, P, m, opt);
+  const secretSide = new Map(secretWalls(m).map(q => [q.d, q.wall]));
+  for (const d of [...(m.plugs ?? []), ...m.doors]) drawDoor(ctx, d, P, m, opt, secretSide.get(d));
   for (const d of m.doors) if (d.broken) drawBrokenDoor(ctx, d, P);
   // Pääportin käytävän suulle nuoli ulos (kartan reunalle)
   if (m.gate) {
@@ -10094,6 +10107,7 @@ function colorize(ctx, m, opt, P, mask, pix) {
   let leadPix = null; if (iceRiver) { const lc = document.createElement('canvas'); lc.width = W; lc.height = H; const lx = lc.getContext('2d'); leadPath(lx, m, P); lx.fill(); leadPix = lx.getImageData(0, 0, W, H).data; }
   const rockCol = opt.style === 'grey' || opt.style === 'solid' ? null : PAL.rock;
   const sc = m.seaCave, Wt = m.water, dryW = Wt ? dryOverWater(m) : null, airB = airBelow(m);
+  const piece = new Uint8Array(W * H); for (const q of secretPieces(m, P)) { const [x, y, w, h] = q, c = besidePiece(q, W, H, mask, k => k === 0 || k === M_MASONRY, 0) ? 2 : 1; for (let b = y; b < y + h; b++) piece.fill(c, b * W + x, b * W + x + w); }
   for (let py = 0; py < H; py++) {
     const v = (py + 0.5) / P, j = Math.min(R - 1, v | 0);
     for (let px = 0; px < W; px++) {
@@ -10106,6 +10120,7 @@ function colorize(ctx, m, opt, P, mask, pix) {
       else if (mv === M_AIR) c = iceRiver ? (leadPix[i0 * 4 + 3] > 127 ? ICE_LEAD : ICE) : waterAir ? PAL.water : airB ? PAL.airGround : m.drop ? blend(PAL.rock, [255, 255, 255], snowy(m) ? 0.5 : 0) : null;
       if (c && Wt && mv !== M_MASONRY && mv !== 0 && !dryW[j * C + i] && waterAt(Wt, Wt.F, u, v) < 0) c = m.sewer ? SEWAGE : PAL.water;
       if (snowWood?.[j * C + i] && c && mv !== M_AIR && mv !== M_MASONRY) c = blend(c, [250, 252, 255], 0.55);
+      if (piece[i0]) c = piece[i0] === 2 ? null : rockCol;
       const o = i0 * 4;
       if (c) { d[o] = c[0]; d[o + 1] = c[1]; d[o + 2] = c[2]; } else d[o] = d[o + 1] = d[o + 2] = 255;
       d[o + 3] = 255;
@@ -10175,6 +10190,46 @@ const ADV = {
   wheat: [230, 204, 112], crop: [164, 192, 98], plowed: [178, 142, 104], stream: [118, 178, 204],
 };
 const ADV_BASE = ADV;
+// Salaovien muuripalat pikseleinä (sama kohta kuin drawDoor piirtää), jotta ne saavat seinän eivätkä lattian sävyn
+function secretPieces(m, P) {
+  return secretWalls(m).map(({ d, wall }) => { const v = d.dx !== 0, wt = Math.round(SECRET_WALL * P), low = (wall === 1) === ((v ? d.dx : d.dy) > 0), e = (v ? Math.max(d.rx, d.rx + d.dx) : Math.max(d.ry, d.ry + d.dy)) * P - (low ? wt : 0), c = (v ? d.ry : d.rx) * P;
+    return v ? [e, c, wt, P] : [c, e, P, wt]; });
+}
+// Viereisen seinän arvo palan jommassakummassa päässä: kalliota tai muurattua seinää
+function besidePiece([x, y, w, h], W, H, at, solid, other) {
+  const v = h > w, mx = x + (w >> 1), my = y + (h >> 1);
+  for (const [a, b] of v ? [[mx, y - 1], [mx, y + h]] : [[x - 1, my], [x + w, my]]) if (a >= 0 && b >= 0 && a < W && b < H && solid(at[b * W + a])) return at[b * W + a];
+  return other;
+}
+// Kallioon tehty salaovi on varjoille ja valolle umpiseinä kummaltakin puolelta katsottuna.
+// lo ja hi = pikselit, joissa seinä alkaa ylä- tai vasemmalta ja ala- tai oikealta puolelta tultaessa.
+export function secretVeil(m, Q) {
+  const C = m.cols, shut = new Set(), near = new Map(), list = [];
+  for (const { d, wall } of secretWalls(m)) {
+    const a = d.ry * C + d.rx, b = (d.ry + d.dy) * C + d.rx + d.dx; shut.add(`${a}|${b}`); shut.add(`${b}|${a}`);
+    const v = d.dx !== 0, up = (v ? d.dx : d.dy) > 0, e = (v ? Math.max(d.rx, d.rx + d.dx) : Math.max(d.ry, d.ry + d.dy)) * Q, side = wall ? (wall === 1) === up ? 'lo' : 'hi' : '', w = SECRET_WALL * Q;
+    const o = { v, a, b, lo: side === 'lo' ? e - w : e, hi: side === 'hi' ? e + w : e, e, c0: (v ? d.ry : d.rx) * Q }; list.push(o);
+    for (const k of [a, b]) for (const t of [-1, 0, 1]) { const n = k + t * (v ? C : 1); (near.get(n) ?? near.set(n, []).get(n)).push(o); }
+  }
+  const cell = (x, y) => Math.floor(y / Q) * C + Math.floor(x / Q);
+  return { shut, near,
+    // Etäisyys seinään (chamfer 3/4) lasketaan myös oven linjasta
+    shade(D, W, H) {
+      const r = Math.ceil(1.5 * Q);
+      for (const o of list) for (let c = o.c0 - r; c < o.c0 + Q + r; c++) for (let p = Math.floor(o.e - 2 * r); p < o.e + 2 * r; p++) {
+        const x = o.v ? p : c, y = o.v ? c : p; if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        const u = Math.max(1, Math.ceil(p < o.e ? o.lo - p : p + 1 - o.hi)), t = c < o.c0 ? o.c0 - c : c >= o.c0 + Q ? c - o.c0 - Q + 1 : 0, q = y * W + x;
+        D[q] = Math.min(D[q], 3 * Math.max(u, t) + Math.min(u, t));
+      }
+    },
+    // Onko (qx, qy) oven takana pikselistä (px, py) katsottuna
+    hides(at, px, py, qx, qy) {
+      if (qx < 0 || qy < 0) return false;
+      const kp = cell(px, py), kq = cell(qx, qy);
+      return at.some(o => { const p = o.v ? px : py, q = o.v ? qx : qy; return (p < o.e ? q >= o.lo : q < o.hi) && (kp === o.a || kp === o.b || kq === o.a || kq === o.b); });
+    } };
+}
+
 function colorizeAdv(ctx, m, opt, P, maskP) {
   const ADV = landTones(m.barrow ? { ...ADV_BASE, rock: [196, 166, 124] } : m.sewer ? { ...ADV_BASE, shallow: [134, 160, 152], deep: [58, 88, 92], foam: [192, 206, 196] } : ADV_BASE, m.land);
   const C = m.cols, R = m.rows, Q = Math.min(P, 28), W = C * Q, H = R * Q, NP = W * H;
@@ -10224,7 +10279,9 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   // Etäisyydet: seinistä/kalliosta (kulmavarjo) ja rannasta (veden syvyys)
   const src = new Uint8Array(NP);
   for (let q = 0; q < NP; q++) src[q] = cls[q] === 6 || cls[q] === 1 || (cls[q] === 0 && mask[q] === 0) ? 1 : 0;
-  const dWall = chamfer(src, W, H, 1, 4);
+  const dWall = chamfer(src, W, H, 1, 4), veil = secretVeil(m, Q);
+  veil.shade(dWall, W, H);
+  for (const q of secretPieces(m, Q)) { const [x, y, w, h] = q, c = besidePiece(q, W, H, cls, k => k === 0 || k === 1 || k === 6, rockOn ? 1 : 0); for (let b = y; b < y + h; b++) cls.fill(c, b * W + x, b * W + x + w); }
   for (let q = 0; q < NP; q++) src[q] = cls[q] === 5 ? 0 : 1;
   const dShore = chamfer(src, W, H, 1, 4);
   const blockAt = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return false; const c = cls[y * W + x]; return c === 6 || (c === 1); };
@@ -10236,7 +10293,7 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
     const reach = new Map(); const qu = [[i0, j0, 0]]; reach.set(j0 * C + i0, 0);
     while (qu.length) { const [i, j, s] = qu.shift(); if (s >= r + 1) continue;
       for (let d = 0; d < 4; d++) { const a = i + DX4[d], b = j + DY4[d]; if (a < 0 || b < 0 || a >= C || b >= R) continue; const k = b * C + a;
-        if (reach.has(k) || !walkable(g[k])) continue; reach.set(k, s + 1); qu.push([a, b, s + 1]); } }
+        if (reach.has(k) || !walkable(g[k]) || veil.shut.has(`${j * C + i}|${k}`)) continue; reach.set(k, s + 1); qu.push([a, b, s + 1]); } }
     const x0 = Math.max(0, Math.floor((L.x - r) * Q)), x1 = Math.min(W - 1, Math.ceil((L.x + r) * Q)), y0 = Math.max(0, Math.floor((L.y - r) * Q)), y1 = Math.min(H - 1, Math.ceil((L.y + r) * Q));
     for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
       const d = Math.hypot((px + 0.5) / Q - L.x, (py + 0.5) / Q - L.y); if (d >= r) continue;
@@ -10248,6 +10305,8 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
   const AMB = dark ? [0.86, 0.87, 0.93] : opt.darkness ? [0.93, 0.9, 0.93] : [0.95, 0.95, 0.98], WARM = [1.07, 0.98, 0.8];
   const tc = document.createElement('canvas'); tc.width = W; tc.height = H;
   const tx = tc.getContext('2d'), img = tx.createImageData(W, H), d = img.data;
+  const casts = rockOn || (m.classify && !m.cliff);   // harmaassa ja täysmustassa tyylissä kallio ei heitä suuntavarjoa, joten ei salaovikaan
+  const dark3 = (px, py, t, near) => blockAt(px - t, py - t) || (near && veil.hides(near, px, py, px - t, py - t));
   const isCity = opt.type === 'city', shOut = Math.round(0.45 * Q), shIn = Math.round(0.2 * Q);
   for (let py = 0; py < H; py++) {
     const v = (py + 0.5) / Q, j = Math.min(R - 1, v | 0);
@@ -10311,7 +10370,8 @@ function colorizeAdv(ctx, m, opt, P, maskP) {
       const dw = dWall[q] / 3 / Q;
       let f = 1 - 0.24 * Math.exp(-dw / 0.28);
       const s = c === 4 || c === 5 || c === 7 ? shOut : shIn;
-      if (s > 0 && (blockAt(px - (s / 3 | 0), py - (s / 3 | 0)) || blockAt(px - (2 * s / 3 | 0), py - (2 * s / 3 | 0)) || blockAt(px - s, py - s))) f *= c === 7 ? 0.88 : c === 4 || c === 5 ? 0.72 : 0.8;
+      const near = casts && veil.near.get(j * C + i);
+      if (s > 0 && (dark3(px, py, s / 3 | 0, near) || dark3(px, py, 2 * s / 3 | 0, near) || dark3(px, py, s, near))) f *= c === 7 ? 0.88 : c === 4 || c === 5 ? 0.72 : 0.8;
       // Valo: sisätiloissa hämärä, valojen ympärillä lämmin
       let fr = f, fg = f, fb = f;
       if (c === 2 || c === 3) { const L = lit ? Math.min(1, light[q] * 1.3) : 0; fr *= AMB[0] + (WARM[0] - AMB[0]) * L; fg *= AMB[1] + (WARM[1] - AMB[1]) * L; fb *= AMB[2] + (WARM[2] - AMB[2]) * L; }
@@ -10480,15 +10540,11 @@ function drawStairs(ctx, s, P) {
   if (word) stairWord(ctx, s, x + w / 2 - ax * len * 0.27, y + h / 2 - ay * len * 0.27, P);
 }
 
-function drawDoor(ctx, d, P, m, opt = {}) {
+const SECRET_WALL = 0.32;   // salaoven muuripalan paksuus
+function drawDoor(ctx, d, P, m, opt = {}, wall = 2) {
   if (d.type === 'open') return;
-  const ex = d.rx + 0.5 + d.dx * 0.5, ey = d.ry + 0.5 + d.dy * 0.5, vertical = d.dx !== 0, wt = 0.32;
-  if (d.partition && d.type === 'secret') {
-    // Väliseinän salaovi: seinä jatkuu yhtenäisenä, eikä kartassa ole merkkiä
-    ctx.strokeStyle = INK; ctx.lineWidth = P * 0.2; ctx.lineCap = 'square'; ctx.beginPath();
-    if (vertical) { ctx.moveTo(ex * P, d.ry * P); ctx.lineTo(ex * P, (d.ry + 1) * P); } else { ctx.moveTo(d.rx * P, ey * P); ctx.lineTo((d.rx + 1) * P, ey * P); }
-    ctx.stroke(); ctx.lineCap = 'butt'; return;
-  }
+  const ex = d.rx + 0.5 + d.dx * 0.5, ey = d.ry + 0.5 + d.dy * 0.5, vertical = d.dx !== 0;
+  if (d.partition && d.type === 'secret') return;   // väliseinän salaovi piirtyy osana seinää (innerWalls)
   if (d.grate && d.type === 'door') {
     // Rautaristikko: aukko seinässä ja siinä rivi tankoja
     const cx = ex * P, cy = ey * P, tx = d.dy !== 0 ? 1 : 0, ty = 1 - tx, h = P * 0.5, t = P * (d.partition ? 0.11 : 0.2);
@@ -10544,11 +10600,9 @@ function drawDoor(ctx, d, P, m, opt = {}) {
     ctx.fillStyle = '#fff'; ctx.fillRect(cx - w / 2, cy - h / 2, w, h);
     ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1, P * 0.05); ctx.strokeRect(cx - w / 2, cy - h / 2, w, h);
   } else {
-    // Salaovi: seinä jatkuu yhtenäisenä (ei merkkiä kartassa; Foundryssa salaovi)
-    let x, y, w, h;
-    if (vertical) { x = (d.dx > 0 ? ex : ex - wt) * P; y = (ey - 0.5) * P; w = wt * P; h = P; }
-    else { x = (ex - 0.5) * P; y = (d.dy > 0 ? ey : ey - wt) * P; w = P; h = wt * P; }
-    ctx.fillStyle = INK; ctx.fillRect(x - 0.5, y - 0.5, w + 1, h + 1);
+    // Salaovi: seinän paksuinen muuripala käytävän puolella (ks. secretWalls). Huoneen puoli on tarkalleen seinän tasalla kokonaisissa pikseleissä.
+    const wt = Math.round(SECRET_WALL * P), low = (wall === 1) === ((vertical ? d.dx : d.dy) > 0), edge = Math.round((vertical ? ex : ey) * P) - (low ? wt : 0), c0 = Math.round((vertical ? d.ry : d.rx) * P), len = Math.round(P);
+    ctx.fillStyle = INK; if (vertical) ctx.fillRect(edge, c0, wt, len); else ctx.fillRect(c0, edge, len, wt);
   }
 }
 

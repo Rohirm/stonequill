@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+
+### Fixes
+
+- **Secret doors in rock walls** could be spotted in the map picture: the shadow along the wall stopped at the door, and the wall was not quite even there. From the room, the wall now looks the same as anywhere else in every style, and light no longer passes through a secret door. This covers dungeon, mixed, mine, barrow and sewer maps, and player maps. In towers and other buildings, the wall could be a pixel thicker or thinner at a secret door. That is fixed too. Reported by [ditzer252](https://github.com/ditzer252). Choose **Update scene** once on scenes made earlier.
+
 ## 1.5.0
 
 ### Difficult terrain and cover indoors
