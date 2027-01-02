@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### New
+
+- **House placement** in harbours and cities: *In rows* as before, *Haphazard* with houses of many sizes, many of them at an angle and some built onto each other, like a medieval town, or *Random*. There is always a way to walk to every house. Roofs, doors, windows and furniture follow the slanted walls.
+- **Smugglers' route** in the harbour inn's cellar: *Sea cave and pier* as before, *Tunnel only*, *No route* or *Random*.
+
 ## 1.5.1
 
 ### Fixes

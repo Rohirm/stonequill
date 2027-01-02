@@ -3,7 +3,7 @@
 import { stairKey, stairSign, editStair, addStair, newStair, turnStair } from './stairs.mjs';
 import { SPECIAL, shiftPiece, editPiece } from './clutter.mjs';
 import { looseOf, pickLoose, liftLoose, keepLoose } from './loose.mjs';
-import { finalLinks, stairFits, designLinks, renderLoose, doorAt, doorByKey, doorSpot, doorWalk, drawDoorMark, allLights, planOf, planPoint, itemAt, itemFits, drawItemMark, ROUGH, WEATHERS, underground, CITY_STREETS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
+import { finalLinks, stairFits, designLinks, renderLoose, doorAt, doorByKey, doorSpot, doorWalk, drawDoorMark, allLights, planOf, planPoint, itemAt, itemFits, drawItemMark, ROUGH, WEATHERS, underground, CITY_STREETS, HOUSE_PLANS, SMUGGLERS, CITY_MARKS, RIVER_LIFE, roomChoices, roomAtPoint, roomByKey, drawRoomMark, roomPool, drawAreaGrid, AREA_AMOUNTS, AREA_COASTS, AREA_RIVERS, AREA_DELTAS, AREA_SCALES, AREA_GRIDS, AREA_NAMES, CONDITION_LIST, BARROW_SHAPES, CONDITION_TYPES, ENC_SITES, ENC_SETUPS, encSiteChoice, SEASONS, TERRAINS, terrainChoice, seasonChoice, landOf, snowy, TIMES, timeOf, mainIndex, levelOf, topLevel, ACCESS_OK, floorAccess, setStairWords, SIZES, MAX_FLOORS, buildMap, render, renderRoof, roofRect, foundryScene, drawFoundryOverlay, exportFileName, floorOptions, INHABITANTS, FOLK_TYPES, MAP_GENERATION, drawHidden } from './generator.mjs';
 import { encodeDesign, decodeDesign } from './mapcode.mjs';
 import { placeTokens, ensureActors, LIBRARY } from './actors.mjs';
 import { PAPERS, PRINT_SCALES, usedCells, sheetPlan, sheetAt, drawPlan, floorPages, writePdf } from './print.mjs';
@@ -89,6 +89,7 @@ const HARBOR_SIDES = keyed('HarborSideChoice', ['random', 'bottom', 'top', 'left
 const ALEHOUSES = keyed('AlehouseChoice', ['random', 'none', 'yes']);
 const FOLKS = keyed('InhabitantsChoice', ['none', 'random', ...INHABITANTS]);
 const TRAPS = keyed('TrapsChoice', ['none', 'few', 'many']), HAZARDS = keyed('HazardsChoice', ['none', 'few', 'many']), COVERS = keyed('CoverChoice', ['none', 'few', 'many']);
+const HOUSE_LIST = keyed('HousePlanChoice', ['random', ...HOUSE_PLANS]), SMUG_LIST = keyed('SmugglersChoice', ['random', ...SMUGGLERS]);
 const STREET_LIST = keyed('CityStreetsChoice', ['random', ...CITY_STREETS]);
 const WEATHER_LIST = keyed('WeatherChoice', ['clear', 'random', ...Object.keys(WEATHERS).slice(1)]), ENC_ROUGH = keyed('EncRoughChoice', ['random', 'none', 'mix', ...ROUGH]), ENC_SPECIAL = keyed('EncSpecialChoice', ['random', 'none', 'mix', ...SPECIAL]);
 const SEASON_LIST = keyed('SeasonChoice', ['random', ...SEASONS]), TERRAIN_LIST = keyed('TerrainChoice', ['random', ...TERRAINS]), OUTDOOR = ['tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'inn', 'barrow', 'encounter'];
@@ -201,7 +202,7 @@ function defaultStack(type) {
   const f = newFloor(1, tavern ? { type, part: 'ground' } : { type });
   f.density = 5; f.loops = 1; f.layout = 'random'; delete f.deck;
   Object.assign(f, { variant: 'random', caveShape: 'random', water: 'random', towerShape: 'random', fortShape: 'random', wallTowers: 'random', keepShape: 'random',
-    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', innShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', riverLife: 'random', cityMark: 'random', cityStreets: 'random', alehouse: 'random', harborSide: 'random' });
+    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', innShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', riverLife: 'random', cityMark: 'random', cityStreets: 'random', housePlan: 'random', alehouse: 'random', harborSide: 'random' });
   const d = { floors: [f], current: 0, direction: 'down', main: 0 };
   if (type === 'ship') {
     f.deck = 'deck'; f.layout = 'random';
@@ -347,6 +348,8 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       showMoat: f.type === 'castle' && partOf(f) === 'ground', moatList: choices(MOATS, f.moat ?? 'none'),
       isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encCover: !!f.encCover, encRoughList: choices(ENC_ROUGH, f.encRough ?? 'none'), encSpecialList: choices(ENC_SPECIAL, f.encSpecial ?? 'none'), encSetupList: choices(ENC_SETUP_LIST, f.encSetup ?? 'none'), encSiteList: byLabel(choices(ENC_SITE_LIST, encSiteChoice(f))), encRuinsList: choices(ENC_RUINS, f.encRuins ?? '1'), encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
       showHarborSide: f.type === 'harbor' && partOf(f) === 'ground', harborSideList: choices(HARBOR_SIDES, f.harborSide ?? 'bottom'),
+      showHousePlan: ['harbor', 'city'].includes(f.type) && partOf(f) === 'ground', housePlanList: choices(HOUSE_LIST, f.housePlan ?? 'rows'),
+      showSmugglers: f.type === 'harbor' && partOf(f) === 'cellar', smugglersList: choices(SMUG_LIST, f.smugglers ?? 'cave'),
       showInnRooms: partOf(f) === 'upper' && !['mansion', 'castle'].includes(f.type), innRoomsList: choices(INN_ROOMS, f.innRooms ?? 'private'),
       isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
       shipStairsChoices: choices(SHIP_STAIRS, d.shipStairs ?? 'ends'), showPerLink: !isShipDesign(d) || d.shipStairs === 'random',
@@ -530,6 +533,8 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (f.type === 'castle' && f.part === 'ground') f.moat = prevType !== 'castle' && f.moat == null ? 'random' : str('f-moat', f.moat ?? 'none');
       if (f.type === 'inn' && f.part === 'ground') f.innShape = str('f-innShape', f.innShape ?? 'random');
       if (f.type === 'village' && f.part === 'ground') f.stream = prevType !== 'village' && f.stream == null ? 'random' : str('f-stream', f.stream ?? 'none');
+      if (['harbor', 'city'].includes(f.type) && f.part === 'ground') f.housePlan = prevType !== f.type && f.housePlan == null ? 'random' : str('f-houseplan', f.housePlan ?? 'rows');
+      if (f.type === 'harbor' && f.part === 'cellar') f.smugglers = str('f-smugglers', f.smugglers ?? 'cave');
       if (f.type === 'harbor' && f.part === 'ground') f.harborSide = prevType !== 'harbor' && f.harborSide == null ? 'random' : str('f-harborSide', f.harborSide ?? 'bottom');
       // Katutason tyyppi vaihtui satamasta kyläksi tai päinvastoin: kapakan muut kerrokset seuraavat.
       if (TAVERN_TYPES.includes(prevType) && prevType !== f.type) for (const x of d.floors) if (x !== f && x.type === prevType && partOf(x) !== 'ground') x.type = f.type;

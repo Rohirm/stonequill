@@ -369,6 +369,12 @@
       "none": "No river",
       "river": "River and bridges"
     },
+    "HousePlan": "House placement",
+    "HousePlanTip": "In rows: houses line the streets squarely. Haphazard: houses of many sizes stand wherever they fit, many at an angle, as in a medieval town that grew without a plan. There is always room to walk between them. The tavern, merchant house, temple and castle stay square.",
+    "HousePlanChoice": {"random": "Random", "rows": "In rows", "messy": "Haphazard"},
+    "Smugglers": "Smugglers' route",
+    "SmugglersTip": "A secret door in the harbour inn's cellar. Sea cave: a tunnel to a cave with a pool, a pier and a mouth to the sea, if there is room. Tunnel only: the tunnel runs to the shore, with no cave or pier. No route: an ordinary cellar.",
+    "SmugglersChoice": {"random": "Random", "cave": "Sea cave and pier", "tunnel": "Tunnel only", "none": "No route"},
     "CityStreets": "Streets",
     "CityStreetsTip": "Straight streets form a grid. Winding streets curve, and the houses follow them. A street runs straight by the gate, the square, the tavern, the temple, the castle and the bridges, and the quays follow the river. A small map has room for fewer bends.",
     "CityStreetsChoice": {"random": "Random", "straight": "Straight", "winding": "Winding"},
@@ -597,6 +603,7 @@
       "Env": {
         "moatIce": "a frozen moat",
         "winding": "winding streets",
+        "messy": "houses set haphazardly at all angles",
         "cityTemple": "a temple in the city",
         "cityCastle": "a castle in the city",
         "riverIsle": "an island in the river",
