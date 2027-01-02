@@ -46,7 +46,7 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
   - tavern variants and temple layouts
   - worn, besieged or ruined condition
   - encounter sites such as an ambush at a bridge, a mountain pass, a caravan, a shipwreck, a spider wood or a river ferry with a working raft, and starting situations such as an ambush or a chase
-  - straight or winding city streets, a temple and a castle
+  - straight or winding city streets, houses in rows or haphazardly placed, a temple and a castle
 - Room numbers, letter codes with a legend, and furniture.
 - **Editor with a live preview:**
   - zoom and pan
