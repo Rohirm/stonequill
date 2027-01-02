@@ -8,6 +8,7 @@ import { doorKey, doorKind, setKind, doorsFit } from './doors.mjs';
 import { drawSkull, drawBone } from './bones.mjs';
 import { planFalls, steppingStones, ferryRiver, planFerry, drawBoards, tintBoards, drawRaft, drawRope, drawSteps, drawFall, tintFall } from './wilds.mjs';
 import { stairKey, stairSign } from './stairs.mjs';
+import { raftHole } from './raft.mjs';
 import { arrangePieces, pieceAt, placeClutter, placeSpecial, clearDoors, turnClutter, coverShape, coverPicture, drawDifficult, drawCover } from './clutter.mjs';
 
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
@@ -10794,6 +10795,9 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
       shapes: runs.map(([x, y, w, h]) => ({ type: 'rectangle', x: x * P, y: y * P, width: w * P, height: h * P, rotation: 0, hole: false })),
       behaviors: [{ name: N.waterBehavior, type: 'modifyMovementCost', system: { difficulties: { walk: 2 } } }], flags: GEN });
   });
+  // Irrallinen lautta: sen lähtöpaikka on vettä, ja lautan kohdalla on aukko, joka kulkee lautan mukana (raft.mjs)
+  floors.forEach((f, i) => { const q = (f.loose ?? []).find(q => q.raft); if (!q) return; const r = { w: Math.round(q.w * P), h: Math.round(q.h * P) }, hole = raftHole(r, { x: Math.round(q.x * P), y: Math.round(q.y * P), rotation: q.rot });
+    for (const w of regions) if (w.levels.length === 1 && w.levels[0] === ids[i] && ['#3a7bd5', '#bcd9ea'].includes(w.color)) { w.shapes.push({ ...hole, hole: false }, hole); w.flags = { stonequill: { gen: true, raft: true } }; } });
   // Vaikeakulkuinen maasto kohtaamisessa
   floors.forEach((f, i) => { if (!f.m.rough) return; for (let v = 1; v <= ROUGH.length; v++) {
     const list = waterRuns({ cols: f.m.cols, rows: f.m.rows, wet: f.m.rough.map(w => w === v ? 1 : 0) }); if (!list.length) continue; const label = N.rough?.(roughKind(f.m, v)) ?? roughKind(f.m, v);

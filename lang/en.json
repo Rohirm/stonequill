@@ -1250,7 +1250,7 @@
     "StairsLast": "There must be at least one staircase between the floors. Add another one first.",
     "StairsNoRoom": "The stairs do not fit here. Both floors need free floor or ground at this spot.",
     "PieceRough": "Terrain patch: {kind}",
-    "ItemPad": "Move furniture, terrain and stairs",
+    "ItemPad": "Move items and stairs",
     "ItemPadTip": "Drag, turn and remove furniture, cover, terrain patches and stairs, or add furniture and stairs. The rest of the map stays the same. Stairs change on both floors.",
     "ItemAdd": "Add furniture or stairs…",
     "ItemTurn": "Turn",

@@ -58,6 +58,14 @@
         <label class="sq-check"><input type="checkbox" name="f-encRuin" {{checked encRuin}}> {{localize "STONEQUILL.EncRuin"}}</label>
         <label class="sq-check"><input type="checkbox" name="f-encCamp" {{checked encCamp}}> {{localize "STONEQUILL.EncCamp"}}</label>
         <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.EncCoverTip'}}"><input type="checkbox" name="f-encCover" {{checked encCover}}> {{localize "STONEQUILL.EncCover"}}</label>
+        <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EncSiteTip'}}">
+          <label>{{localize "STONEQUILL.EncSite"}}</label>
+          <select name="f-encSite">{{#each encSiteList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        </div>
+        <div class="form-group stacked">
+          <label>{{localize "STONEQUILL.EncWater"}}</label>
+          <select name="f-encWater">{{#each encWaterList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        </div>
         <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EncRoughTip'}}">
           <label>{{localize "STONEQUILL.EncRough"}}</label>
           <select name="f-encRough">{{#each encRoughList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
@@ -65,10 +73,6 @@
         <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EncSpecialTip'}}">
           <label>{{localize "STONEQUILL.EncSpecial"}}</label>
           <select name="f-encSpecial">{{#each encSpecialList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-        </div>
-        <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EncSiteTip'}}">
-          <label>{{localize "STONEQUILL.EncSite"}}</label>
-          <select name="f-encSite">{{#each encSiteList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
         </div>
         <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EncSetupTip'}}">
           <label>{{localize "STONEQUILL.EncSetup"}}</label>
@@ -80,10 +84,6 @@
           <select name="f-encRuins">{{#each encRuinsList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
         </div>
         {{/if}}
-        <div class="form-group stacked">
-          <label>{{localize "STONEQUILL.EncWater"}}</label>
-          <select name="f-encWater">{{#each encWaterList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
-        </div>
       </fieldset>
       {{/if}}
       {{#if showMoat}}

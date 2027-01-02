@@ -1,6 +1,7 @@
 // Irralliset kalusteet: siirrettävät esineet (pöydät, tynnyrit, arkut, sängyt, hyllyt…) omina tileinään, joita pelinjohtaja siirtää kesken pelin.
 // Suojat (clutter.mjs) ovat mukana: niiden seinät kulkevat tilen mukana.
 // Kartan kuvaan ne jäävät piirtämättä. Samanlaiset esineet käyttävät samaa kuvaa. Pöydän kynttilän valo kulkee pöydän mukana.
+import { floatShapes } from './raft.mjs';
 import { planOf, furnSpot, colorOrder, looseTint } from './generator.mjs';
 
 const ID = 'stonequill';
@@ -66,7 +67,8 @@ export function keepLoose(scene, data) {
     return [now];
   });
   const nth = new Map(), walls = (data.walls ?? []).flatMap(w => { const k = coverOf(w), list = k && covers.get(k); if (!list) return [w]; const n = nth.get(k) ?? 0; nth.set(k, n + 1); return list[n] ? [{ ...w, ...list[n] }] : []; });
-  return { ...data, tiles, ...(data.walls ? { walls } : {}), lights: lights.filter(l => !gone.has(l)).map(l => moved.get(l) ?? l) };
+  const raft = tiles.find(t => flag(t)?.raft), regions = raft && data.regions?.map(r => r.flags?.[ID]?.raft ? { ...r, shapes: floatShapes(r.shapes, flag(raft).raft, raft) } : r);
+  return { ...data, ...(regions ? { regions } : {}), tiles, ...(data.walls ? { walls } : {}), lights: lights.filter(l => !gone.has(l)).map(l => moved.get(l) ?? l) };
 }
 
 // ---------- Kynttilä kulkee pöydän mukana ----------

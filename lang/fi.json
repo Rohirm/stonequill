@@ -1250,7 +1250,7 @@
     "StairsLast": "Kerrosten välissä pitää olla vähintään yhdet portaat. Lisää ensin toiset.",
     "StairsNoRoom": "Portaat eivät mahdu tähän. Molemmissa kerroksissa pitää olla tässä kohdassa vapaata lattiaa tai maata.",
     "PieceRough": "Maastolaikku: {kind}",
-    "ItemPad": "Siirtele kalusteita, maastoa ja portaita",
+    "ItemPad": "Siirtele esineitä ja portaita",
     "ItemPadTip": "Raahaa, käännä ja poista kalusteita, suojia, maastolaikkuja ja portaita, tai lisää kalusteita ja portaita. Muu kartta pysyy ennallaan. Portaat muuttuvat molemmissa kerroksissa.",
     "ItemAdd": "Lisää kaluste tai portaat…",
     "ItemTurn": "Käännä",

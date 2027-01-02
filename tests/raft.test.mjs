@@ -2,8 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { g, design, build } from './helpers.mjs';
-import { looseOf } from '../scripts/loose.mjs';
-import { aboard, carried, otherBank, registerRafts, drawRafts } from '../scripts/raft.mjs';
+import { looseOf, keepLoose } from '../scripts/loose.mjs';
+import { aboard, carried, onRope, otherBank, registerRafts, drawRafts } from '../scripts/raft.mjs';
 const make = (seed, size = 'm') => { const d = design([{ type: 'encounter', seed, encSite: 'ferry', encCover: true, encMore: 2 }], { size }), b = build(d); b.loose = looseOf(b.m, b.opt).map(q => ({ ...q, src: 'x' })); const data = g.foundryScene([b], d, 100), tile = data.tiles.find(t => t.flags.stonequill.loose?.raft); return { b, data, tile }; };
 test('the raft knows both banks, floats at both and touches neither jetty nor land', () => {
   for (const size of ['s', 'm', 'l']) for (let seed = 1; seed <= 6; seed++) { const { b: { m }, tile } = make(seed, size), r = tile.flags.stonequill.loose.raft, tag = `${size} ${seed}`; assert.equal(r.ends.length, 2);
@@ -24,7 +24,21 @@ test('everyone aboard goes along, the others stay', async () => {
 test('only the GM gets the button, and it does not cover the raft', async () => {
   class Box { constructor() { this.children = []; this.h = {}; this.position = { set: (x, y) => { this.x = x; this.y = y; } }; this.anchor = { set() {} }; } addChild(c) { this.children.push(c); return c; } on(k, f) { this.h[k] = f; return this; } destroy() {} beginFill() { return this; } drawCircle() { return this; } endFill() { return this; } }
   globalThis.PIXI = { Container: Box, Graphics: Box, Sprite: Box, Circle: class {} }; globalThis.foundry = { canvas: { loadTexture: async () => ({}) } };
-  const { tile } = make(2), moved = [], t = { ...tile, update: async c => moved.push(c) }, controls = new Box(); globalThis.canvas = { ready: true, scene: { tiles: [t] }, level: { id: tile.levels[0] }, dimensions: { size: 100 }, tokens: { active: true }, controls };
-  game.user.isGM = false; await drawRafts(); assert.equal(controls.children.length, 0); game.user.isGM = true; await drawRafts(); const b = controls.children[0].children[0]; assert.ok(Math.hypot(b.x - tile.x, b.y - tile.y) > tile.flags.stonequill.loose.raft.h / 2 + 30);
-  b.h.pointerdown({ button: 2, stopPropagation() {} }); assert.equal(moved.length, 0); b.h.pointerdown({ button: 0, stopPropagation() {} }); await 0; const [x, y] = otherBank(tile); assert.deepEqual(moved, [{ x, y }]);
+  const { tile } = make(2), moved = [], mesh = new Box(), t = { ...tile, object: { mesh }, update: async c => { moved.push(c); } }, controls = new Box(), stage = { h: {}, on(k, f) { this.h[k] = f; }, off(k) { delete this.h[k]; } }; globalThis.canvas = { ready: true, scene: { tiles: [t] }, level: { id: tile.levels[0] }, dimensions: { size: 100 }, tokens: { active: true }, controls, stage };
+  game.user.isGM = false; await drawRafts(); assert.equal(controls.children.length, 0); game.user.isGM = true; await drawRafts(); const b = controls.children[0].children[0], r = tile.flags.stonequill.loose.raft; assert.ok(Math.hypot(b.x - tile.x, b.y - tile.y) > r.h / 2 + 30);
+  const ev = (x, y, o = {}) => ({ button: 0, stopPropagation() {}, getLocalPosition: () => ({ x, y }), ...o }), far = otherBank(tile), [bx, by] = [b.x, b.y];
+  b.h.pointerdown(ev(bx, by, { button: 2 })); assert.ok(!stage.h.pointerup); b.h.pointerdown(ev(bx, by)); stage.h.pointermove(ev(bx + 3, by)); await stage.h.pointerup(ev(bx + 3, by)); assert.deepEqual(moved.pop(), { x: far[0], y: far[1] }, 'a click crosses'); assert.ok(!Object.keys(stage.h).length);
+  // Dragged half way, and a little to the side: it stops on the rope line
+  const mid = [(tile.x + far[0]) / 2, (tile.y + far[1]) / 2], L = Math.hypot(far[0] - tile.x, far[1] - tile.y), nx = -(far[1] - tile.y) / L, ny = (far[0] - tile.x) / L, near = (a, c) => assert.ok(Math.hypot(a[0] - c[0], a[1] - c[1]) < 3, `${a} / ${c}`);
+  b.h.pointerdown(ev(bx, by)); const to = ev(bx + mid[0] - tile.x + nx * 80, by + mid[1] - tile.y + ny * 80); stage.h.pointermove(to); near([mesh.x, mesh.y], mid); await stage.h.pointerup(to); const q = moved.pop(); near([q.x, q.y], mid);
+  b.h.pointerdown(ev(bx, by)); stage.h.pointermove(ev(bx + (far[0] - tile.x) * 5, by + (far[1] - tile.y) * 5)); await stage.h.pointerup(); const e = moved.pop(); near([e.x, e.y], far); assert.deepEqual(onRope(tile, far[0], far[1]), far);
+});
+test('the raft is dry wherever it is, and its place turns to water when it leaves', async () => {
+  const inside = (shapes, x, y) => shapes.reduce((on, s) => { const a = -s.rotation * Math.PI / 180, dx = x - s.x, dy = y - s.y, u = dx * Math.cos(a) - dy * Math.sin(a) + s.width * (s.anchorX ?? 0), v = dx * Math.sin(a) + dy * Math.cos(a) + s.height * (s.anchorY ?? 0); return u >= 0 && v >= 0 && u <= s.width && v <= s.height ? !s.hole : on; }, false);
+  for (const season of ['summer', 'winter']) for (let seed = 1; seed <= 4; seed++) { const d = design([{ type: 'encounter', seed, encSite: 'ferry', encCover: true, encMore: 2 }], { season }), b = build(d); b.loose = looseOf(b.m, b.opt).map(q => ({ ...q, src: 'x' })); const data = g.foundryScene([b], d, 100), tile = data.tiles.find(t => t.flags.stonequill.loose?.raft), R = data.regions.filter(r => r.flags.stonequill.raft), wet = (list, x, y) => list.some(r => inside(r.shapes, x, y)); assert.ok(R.length, season);
+    assert.ok(!wet(R, tile.x, tile.y)); const far = otherBank(tile), mid = [(tile.x + far[0]) / 2, (tile.y + far[1]) / 2], H = {}; assert.ok(wet(R, ...far));
+    globalThis.Hooks = { on: (k, f) => { (H[k] ??= []).push(f); } }; globalThis.canvas = { ready: false }; game.user.id = 'gm'; registerRafts(); const regions = R.map((r, i) => ({ id: `r${i}`, ...r })), scene = { regions, tokens: [], grid: { size: 100 }, updateEmbeddedDocuments: async (t, l) => { assert.equal(t, 'Region'); for (const u of l) Object.assign(regions.find(r => r.id === u._id), u); } }, doc = { ...structuredClone(tile), id: 't', parent: scene }, c = { x: mid[0], y: mid[1] };
+    for (const f of H.preUpdateTile) f(doc, c); Object.assign(doc, c); for (const f of H.updateTile) await f(doc, c, {}, 'gm'); assert.ok(!wet(regions, ...mid), 'dry in midstream'); assert.ok(wet(regions, ...far)); const gone = [tile.x - (mid[0] - tile.x) * 0.3, tile.y - (mid[1] - tile.y) * 0.3]; if (Math.hypot(gone[0] - mid[0], gone[1] - mid[1]) > 190) assert.ok(wet(regions, ...gone), 'water where it was');
+    // Updating the scene keeps the raft in midstream, and the dry spot with it
+    const next = keepLoose({ flags: data.flags, tiles: [doc], grid: { size: 100 } }, structuredClone(data)), N = next.regions.filter(r => r.flags.stonequill.raft); assert.ok(!wet(N, ...mid), 'after an update'); }
 });

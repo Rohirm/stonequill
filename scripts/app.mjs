@@ -132,6 +132,9 @@ const WALL_TOWERS = keyed('TowerShapeChoice', ['random', 'round', 'square', 'oct
 const WATERS = keyed('WaterChoice', ['none', 'random', 'lake', 'river', 'both', 'sea']);
 const choices = (list, value) => list.map(([v, label, disabled]) => ({ value: v, label: /^\d+$/.test(label) ? label : t(label), disabled: !!disabled, selected: String(v) === String(value) }));
 
+// Aakkosjärjestykseen käyttäjän kielellä; first = ylimpinä pysyvät, järjestyksessä. Vain valikko muuttuu, ei arvonta.
+const byLabel = (list, first = ['random', 'none']) => { const top = q => (first.indexOf(q.value) + 1) || 99; return [...list].sort((a, b) => top(a) - top(b) || a.label.localeCompare(b.label, game.i18n.lang)); };
+
 // Vanhat (yksikerroksiset) tallennetut asetukset muunnetaan kerrosmuotoon.
 // editor = editorin muistamat asetukset: edellisestä versiosta puuttuvat valinnat tulevat uusista oletuksista.
 function loadDesign(saved, editor = false) {
@@ -327,7 +330,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
         .sort((a, b) => b.lv - a.lv).map(x => ({ ...x, lvText: x.lv > 0 ? `+${x.lv}` : x.lv < 0 ? `−${-x.lv}` : '0' })),
       canAddUp: d.floors.length < MAX_FLOORS && !!floorTemplate(d, 'up'), canAddDown: d.floors.length < MAX_FLOORS && !!floorTemplate(d, 'down'), maxFloors: MAX_FLOORS,
       isArea: f.type === 'area', showTitle: d.showTitle !== false, areaFields: f.type === 'area' ? AREA_FIELDS.map(([k, pre, vals, def]) => ({ name: `f-${k}`, label: t(k[0].toUpperCase() + k.slice(1)), tip: t(k[0].toUpperCase() + k.slice(1) + 'Tip'), list: choices(keyed(pre, vals), f[k] ?? def) })) : [],
-      types: choices(TYPES.filter(([v]) => v !== 'area' || d.current === mainIndex(d)), f.type), styles: choices(STYLES, d.style), doorStyles: choices(DOOR_STYLES, d.doorStyle ?? 'swing'), sizes: choices(SIZE_LABELS, d.size),
+      types: byLabel(choices(TYPES.filter(([v]) => v !== 'area' || d.current === mainIndex(d)), f.type), ['dungeon', 'cave', 'mixed']), styles: choices(STYLES, d.style), doorStyles: choices(DOOR_STYLES, d.doorStyle ?? 'swing'), sizes: choices(SIZE_LABELS, d.size),
       scales: choices(SCALE_LABELS, d.scale), exportPs: choices(EXPORT_P, d.exportP),
       directions: choices(DIRECTIONS, d.direction), stairs: choices(STAIRS, d.stairsPerLink),
       isTower: (['tower', 'fortress'].includes(f.type) || (f.type === 'ship' && deckOf(d, d.current) === 'below')) && !(canBattle(d, d.current) && f.battlements),
@@ -342,7 +345,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       showInnShape: f.type === 'inn' && partOf(f) === 'ground', innShapes: choices(INN_SHAPE_LIST, f.innShape ?? 'random'),
       showStream: f.type === 'village' && partOf(f) === 'ground', streamList: choices(STREAMS, f.stream ?? 'none'),
       showMoat: f.type === 'castle' && partOf(f) === 'ground', moatList: choices(MOATS, f.moat ?? 'none'),
-      isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encCover: !!f.encCover, encRoughList: choices(ENC_ROUGH, f.encRough ?? 'none'), encSpecialList: choices(ENC_SPECIAL, f.encSpecial ?? 'none'), encSetupList: choices(ENC_SETUP_LIST, f.encSetup ?? 'none'), encSiteList: choices(ENC_SITE_LIST, encSiteChoice(f)), encRuinsList: choices(ENC_RUINS, f.encRuins ?? '1'), encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
+      isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encCover: !!f.encCover, encRoughList: choices(ENC_ROUGH, f.encRough ?? 'none'), encSpecialList: choices(ENC_SPECIAL, f.encSpecial ?? 'none'), encSetupList: choices(ENC_SETUP_LIST, f.encSetup ?? 'none'), encSiteList: byLabel(choices(ENC_SITE_LIST, encSiteChoice(f))), encRuinsList: choices(ENC_RUINS, f.encRuins ?? '1'), encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
       showHarborSide: f.type === 'harbor' && partOf(f) === 'ground', harborSideList: choices(HARBOR_SIDES, f.harborSide ?? 'bottom'),
       showInnRooms: partOf(f) === 'upper' && !['mansion', 'castle'].includes(f.type), innRoomsList: choices(INN_ROOMS, f.innRooms ?? 'private'),
       isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
