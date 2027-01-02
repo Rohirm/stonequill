@@ -507,7 +507,7 @@
     {{/if}}
     {{#if movesOn}}
     <div class="sq-pad" role="toolbar" aria-label="{{localize 'STONEQUILL.ItemPad'}}">
-      <select class="sq-item-add" aria-label="{{localize 'STONEQUILL.ItemAdd'}}"><option value="">{{localize "STONEQUILL.ItemAdd"}}</option>{{#each itemKinds}}<option value="{{value}}">{{label}}</option>{{/each}}</select>
+      <select class="sq-item-add" {{#unless canAdd}}hidden{{/unless}} aria-label="{{localize 'STONEQUILL.ItemAdd'}}"><option value="">{{localize "STONEQUILL.ItemAdd"}}</option>{{#each itemKinds}}<option value="{{value}}">{{label}}</option>{{/each}}</select>
       <button type="button" data-action="itemTurn" data-tooltip="R"><i class="fa-solid fa-rotate-right" inert></i> {{localize "STONEQUILL.ItemTurn"}}</button>
       <button type="button" data-action="itemDrop" data-tooltip="Delete"><i class="fa-solid fa-trash" inert></i> {{localize "STONEQUILL.ItemDrop"}}</button>
       <button type="button" data-action="itemUndo" data-tooltip="Ctrl + Z"><i class="fa-solid fa-rotate-left" inert></i> {{localize "STONEQUILL.SketchUndo"}}</button>

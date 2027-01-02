@@ -58,6 +58,7 @@ export async function loadApp() {
   const src = readFileSync(new URL('../scripts/app.mjs', import.meta.url), 'utf8').replace("from './generator.mjs'", `from '${gen}'`)
     .replace("from './mapcode.mjs'", `from '${new URL('../scripts/mapcode.mjs', import.meta.url).href}'`)
     .replace("from './doors.mjs'", `from '${new URL('../scripts/doors.mjs', import.meta.url).href}'`)
+    .replace("from './stairs.mjs'", `from '${new URL('../scripts/stairs.mjs', import.meta.url).href}'`)
     .replace("from './clutter.mjs'", `from '${new URL('../scripts/clutter.mjs', import.meta.url).href}'`)
     .replace("from './loose.mjs'", `from '${new URL('../scripts/loose.mjs', import.meta.url).href}'`)
     .replace("from './items.mjs'", `from '${new URL('../scripts/items.mjs', import.meta.url).href}'`)

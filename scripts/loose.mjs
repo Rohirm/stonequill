@@ -16,6 +16,7 @@ export function looseOf(map, opt) {
   const m = planOf(map), X = map.orientOf?.X, C = m.cols, spun = X ? Math.round(Math.atan2(X.n(1, 0)[1], X.n(1, 0)[0]) * DEG) : 0;
   // Suojat ensin: niiden seinät kulkevat tilen mukana
   const covers = (m.cover ?? []).map(f => { const [x, y] = X ? X.p(f.x, f.y) : [f.x, f.y], [w, h] = f.kind === 'boulder' ? [f.r * 2, f.r * 2] : [f.w, f.h]; return { f, cover: true, x, y, w, h, rot: Math.round(((f.a * DEG + spun) % 360 + 360) % 360 * 100) / 100, facing: false, lamp: null, tint: null, key: `${m.planSign}:${opt.seed}|cover,${f.kind},${f.x},${f.y}`, img: `cover-${f.kind}-${f.s}-${opt.colors && opt.colors !== 'off' ? 'colour' : 'ink'}`, room: -1 }; });
+  if (m.raft) { const f = m.raft; covers.push({ f, raft: true, x: f.x, y: f.y, w: f.w, h: f.h, rot: Math.round(((f.a * DEG) % 360 + 360) % 360 * 100) / 100, facing: false, lamp: null, tint: null, key: `${m.planSign}:${opt.seed}|raft`, img: `raft-${f.s}-${Math.round(f.w * 100)}-${opt.colors && opt.colors !== 'off' ? 'colour' : 'ink'}`, room: -1 }); }
   if (opt.furniture === false) return covers;
   const lamps = [...(m.fires ?? []).filter(l => l.table), ...(m.glow ?? []).filter(l => l.kind === 'candle')], fixed = [...(m.lights ?? []), ...(m.glow ?? []).filter(l => l.kind !== 'candle')];
   const room = new Map(); (m.roomKinds ?? []).forEach((r, k) => { for (const [i, j] of r.cells) room.set(j * C + i, k); });

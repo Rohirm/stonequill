@@ -13,7 +13,7 @@ export const ITEM_KINDS = {
 const EXTRA_KINDS = ['hearth', 'hoist', 'minecart', 'millstone', 'oven', 'stove'];   // vain kartan omia: voi siirtää ja poistaa
 const KEY = /^[a-z]{1,16}@-?\d{1,3}(\.\d{1,2})?,-?\d{1,3}(\.\d{1,2})?$/, MAX = 300, r2 = v => Math.round(v * 100) / 100;
 export const itemKey = f => `${f.t}@${r2(f.x)},${r2(f.y)}`;
-export const itemId = f => f.put !== undefined ? `put:${f.put}` : itemKey(f);
+export const itemId = f => f.link !== undefined ? `s${f.link}:${f.x},${f.y}` : f.ck ? f.ck : f.put !== undefined ? `put:${f.put}` : itemKey(f);
 export const editsFit = (e, sign, seed) => !!e && e.sign === sign && e.seed === seed && Array.isArray(e.out) && Array.isArray(e.put);
 export const editsUsed = e => !!e && !!(e.out?.length || e.put?.length);
 

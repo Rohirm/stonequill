@@ -23,8 +23,7 @@ function palette(m, opt, cave) {
 const BARE = ['roof', 'seacave', 'collapse', 'shaft', 'basin', 'cistern', 'minestair'];   // ei tavaraa katolle eikä altaisiin
 
 /** walls = foundryGeometry(m, opt, 100); floorAt(x, y) = onko kohta lattiaa. */
-export function placeClutter(m, opt, walls, floorAt) {
-  const rough = CLUTTER_LEVELS.indexOf(opt.hazards), cover = CLUTTER_LEVELS.indexOf(opt.cover); if (rough < 1 && cover < 1) return;
+function groundOf(m, walls, floorAt) {
   const C = m.cols, R = m.rows, N = C * R, at = (x, y) => Math.floor(y) * C + Math.floor(x), X = k => k % C, Y = k => (k / C) | 0, doors = [], near = new Map();
   for (const w of walls) { const c = w.c.map(v => v / 100); if (['door', 'secret', 'grate'].includes(w.type)) { doors.push([(c[0] + c[2]) / 2, (c[1] + c[3]) / 2]); continue; } if (w.type === 'bush') continue;
     for (let j = Math.max(0, Math.floor(Math.min(c[1], c[3])) - 1); j <= Math.min(R - 1, Math.max(c[1], c[3])); j++) for (let i = Math.max(0, Math.floor(Math.min(c[0], c[2])) - 1); i <= Math.min(C - 1, Math.max(c[0], c[2])); i++) { const k = j * C + i; if (!near.has(k)) near.set(k, []); near.get(k).push(c); } }
@@ -40,7 +39,6 @@ export function placeClutter(m, opt, walls, floorAt) {
   for (let k = 0; k < N; k++) { if (m.grid[k] !== BUILT && m.grid[k] !== CAVE) { if (m.grid[k] === 3) open[k] = 1; continue; } const x = X(k), y = Y(k); if (m.grid[k] === CAVE || floorAt(x + 0.5, y + 0.5)) open[k] = 1; else continue;
     if (!skip.has(m.room[k]) && [0.08, 0.5, 0.92].every(a => [0.08, 0.5, 0.92].every(b => floorAt(x + a, y + b)))) full[k] = 1; }
   const block = (x, y, w, h, g = 0) => { for (let j = Math.max(0, Math.floor(y - g)); j < Math.min(R, y + h + g); j++) for (let i = Math.max(0, Math.floor(x - g)); i < Math.min(C, x + w + g); i++) busy[j * C + i] = 1; };
-  for (const f of m.furniture ?? []) if (f.t !== 'rug') block(f.x, f.y, f.w, f.h);
   for (const [x, y] of m.pillars ?? []) block(x, y, 1, 1);
   for (const s of m.stairs ?? []) block(s.x, s.y, s.w, s.h, 1);
   for (const b of [...(m.rubble ?? []), ...(m.features ?? [])]) { const r = Math.max(0.5, b.r ?? 0, (b.w ?? 0) / 2, (b.h ?? 0) / 2); block(b.x - r, b.y - r, 2 * r, 2 * r); }
@@ -55,10 +53,17 @@ export function placeClutter(m, opt, walls, floorAt) {
     const seen = new Set([ring.values().next().value]); for (const k of seen) for (let e = 0; e < 4; e++) { const n = step(k, e); if (n >= 0 && inBox(n) && !gone.has(n) && !shut[n] && !wet(n)) seen.add(n); }
     return [...ring].every(k => seen.has(k));
   };
-  // Huoneet ja luolan palat
-  const groups = new Map(); for (let k = 0; k < N; k++) if (full[k] && !wet(k)) { const cave = m.grid[k] === CAVE || !(m.room[k] >= 0), id = cave ? `c${X(k) >> 3},${Y(k) >> 3}` : `r${m.room[k]}`; if (!groups.has(id)) groups.set(id, { cave: m.grid[k] === CAVE, cells: [] }); groups.get(id).cells.push(k); }
   const ids = m.labels.map(l => l.anchor ? m.room[l.anchor[1] * C + l.anchor[0]] : -1);
   const labelAt = (x, y) => { const id = m.room[at(x, y)], own = id >= 0 ? ids.indexOf(id) : -1; if (own >= 0 || id >= 0) return own; let best = -1, far = 9; m.labels.forEach((l, n) => { const [i, j] = l.anchor ?? [l.x, l.y], d = Math.hypot(i + 0.5 - x, j + 0.5 - y); if (d < far && !(ids[n] >= 0)) { far = d; best = n; } }); return best; };
+  return { C, R, N, at, X, Y, step, toDoor, open, full, busy, block, shut, wet, keeps, labelAt };
+}
+export function placeClutter(m, opt, walls, floorAt) {
+  const rough = CLUTTER_LEVELS.indexOf(opt.hazards), cover = CLUTTER_LEVELS.indexOf(opt.cover); if (rough < 1 && cover < 1) return;
+  const { C, N, X, Y, step, toDoor, full, busy, block, shut, wet, keeps, labelAt } = groundOf(m, walls, floorAt);
+  // Alkuperäiset kalusteet: kalusteen siirto editorissa ei arvo maastoa uudelleen
+  for (const f of m.beforeMoves ?? m.furniture ?? []) if (f.t !== 'rug') block(f.x, f.y, f.w, f.h);
+  // Huoneet ja luolan palat
+  const groups = new Map(); for (let k = 0; k < N; k++) if (full[k] && !wet(k)) { const cave = m.grid[k] === CAVE || !(m.room[k] >= 0), id = cave ? `c${X(k) >> 3},${Y(k) >> 3}` : `r${m.room[k]}`; if (!groups.has(id)) groups.set(id, { cave: m.grid[k] === CAVE, cells: [] }); groups.get(id).cells.push(k); }
   const clearLabel = (x, y, r) => m.labels.every(l => Math.hypot(l.x - x, l.y - y) > r);
   // Omat nopat: hazardSeed arpoo vain maaston, coverSeed suojat (maasto väistää niitä)
   const own = v => Math.imul(Number(v) || 0, 0x9e3779b1), rollCover = own(opt.coverSeed), rollRough = own(opt.hazardSeed);
@@ -97,14 +102,62 @@ export function placeSpecial(m, opt, { cx, cy, clearR, free }, snow) {
   const C = m.cols, R = m.rows, S = Math.min(C, R), used = new Uint8Array(C * R), list = [], want = Math.max(3, Math.min(9, Math.round(C * R / 380))), deck = SPECIAL.map(k => [q.f(), k]).sort((a, b) => a[0] - b[0]).map(a => a[1]);
   const inRect = (s, x, y, g) => x > s.x - g && x < s.x + s.w + g && y > s.y - g && y < s.y + s.h + g;
   const ok = (x, y) => free(x, y) && !used[Math.floor(y) * C + Math.floor(x)] && !(m.rough?.[Math.floor(y) * C + Math.floor(x)]) && ![...(m.trees ?? []), ...(m.bushes ?? [])].some(t => Math.hypot(t.x - x, t.y - y) < t.r + 0.35) && !m.features.some(f => Math.hypot(f.x - x, f.y - y) < (f.r ?? 0.4) + 0.5) && !(m.stairs ?? []).some(s => inRect(s, x, y, 0.9)) && !(m.furniture ?? []).some(f => inRect(f, x, y, 0.5));
+  for (const f of m.difficult ?? []) for (const [i, j] of f.cells) used[j * C + i] = 1;   // suon lammikot
   for (let n = 0, at = 0; n < want && at < 900; at++) {
     const w = 0.45 + at / 450, x = Math.floor(cx + q.rf(-w, w) * clearR * 1.5 * C / S) + 0.5, y = Math.floor(cy + q.rf(-w, w) * clearR * 1.5) + 0.5, r = q.rf(1.6, 2.9), ph = q.f() * TAU, s = q.ri(1, 1e9); if (x < 1 || y < 1 || x > C - 1 || y > R - 1 || !ok(x, y)) continue;
     const start = at2(x, y), cells = [start], got = new Set([start.join()]); for (const [i, j] of cells) for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const u = i + a, v = j + b, k = `${u},${v}`; if (u < 0 || v < 0 || u >= C || v >= R || got.has(k) || !ok(u + 0.5, v + 0.5)) continue; const g = Math.atan2(v + 0.5 - y, u + 0.5 - x); if (Math.hypot(u + 0.5 - x, v + 0.5 - y) < r * (0.85 + 0.2 * Math.sin(g * 2 + ph) + 0.12 * Math.sin(g * 5 + ph))) { got.add(k); cells.push([u, v]); } }
     if (cells.length < 5) continue; const kind = pick === 'mix' ? deck[n % deck.length] : pick; n++;
     for (const [i, j] of cells) used[j * C + i] = 1; list.push({ kind: snow && kind === 'shallows' ? 'slush' : kind, x, y, r, s, label: -1, cells });
   }
-  if (list.length) m.difficult = list;
+  if (list.length) m.difficult = [...(m.difficult ?? []), ...list];
 }
+
+// ---------- Siirto ja poisto editorissa ----------
+// Kerroksen clutEdits = { sign, seed, out: [avain], put: [{ k: avain, dx, dy, q }] }: siirto ruutuina ja neljänneskierrokset alkuperäisestä paikasta.
+const r2 = v => Math.round(v * 100) / 100, CKEY = /^[rc]@\d{1,3}(\.\d{1,2})?,\d{1,3}(\.\d{1,2})?$/, MAX_EDITS = 300;
+/** Pala uudessa paikassa. f voi olla jo siirretty: lasketaan aina alkuperäisestä (f.was). */
+export function shiftPiece(f, dx, dy, turn = 0) {
+  const b = f.was ?? f, e = { dx: (f.by?.dx ?? 0) + dx, dy: (f.by?.dy ?? 0) + dy, q: ((f.by?.q ?? 0) + turn) % 4 }, i = Math.floor(b.x), j = Math.floor(b.y);
+  const spin = (x, y) => { for (let n = 0; n < e.q; n++) [x, y] = [-y, x]; return [x, y]; }, [x, y] = spin(b.x - i - 0.5, b.y - j - 0.5);
+  return { ...b, was: b, by: e, x: i + 0.5 + x + e.dx, y: j + 0.5 + y + e.dy, ...(b.a !== undefined ? { a: b.a + e.q * Math.PI / 2 } : {}), cells: b.cells.map(([u, v]) => { const [p, q] = spin(u - i, v - j); return [i + p + e.dx, j + q + e.dy]; }) };
+}
+/** to = siirretty pala (shiftPiece) tai null, kun pala poistetaan. */
+export function editPiece(e, f, to) {
+  const put = e.put.filter(p => p.k !== f.ck), out = e.out.filter(k => k !== f.ck);
+  if (!to) out.push(f.ck); else if (to.by.dx || to.by.dy || to.by.q) put.push({ k: f.ck, ...to.by }); return { ...e, out, put };
+}
+export function cleanPieces(e) {
+  if (!e || typeof e !== 'object' || !/^[0-9a-z]{1,8}$/.test(e.sign) || !Number.isInteger(e.seed) || !Array.isArray(e.out) || !Array.isArray(e.put)) return null;
+  const key = k => typeof k === 'string' && CKEY.test(k), num = v => Number.isInteger(v) && Math.abs(v) <= 200;
+  const put = e.put.filter(p => p && typeof p === 'object' && key(p.k) && num(p.dx) && num(p.dy) && [0, 1, 2, 3].includes(p.q)).slice(0, MAX_EDITS).map(({ k, dx, dy, q }) => ({ k, dx, dy, q })), out = e.out.filter(key).slice(0, MAX_EDITS);
+  return put.length || out.length ? { sign: e.sign, seed: e.seed, out, put } : null;
+}
+const overItem = (m, [i, j]) => (m.furniture ?? []).some(f => f.t !== 'rug' && i < f.x + f.w - 0.01 && i + 1 > f.x + 0.01 && j < f.y + f.h - 0.01 && j + 1 > f.y + 0.01);
+/** Tehdään sijoittelun jälkeen: avaimet, omat muutokset ja m.pieceFits(pala), jota editori käyttää. */
+export function arrangePieces(m, e, walls, floorAt) {
+  if (!m.cover && !m.difficult) return;
+  for (const f of m.cover ?? []) f.ck = `c@${r2(f.x)},${r2(f.y)}`; for (const f of m.difficult ?? []) f.ck = `r@${r2(f.x)},${r2(f.y)}`;
+  let G; m.pieceFits = f => {
+    G ??= groundOf(m, walls(), floorAt); const { C, R, step, toDoor, open, full, busy, shut, wet, keeps } = G, solid = f.ck[0] === 'c', rest = (solid ? m.cover : m.difficult).filter(q => q.ck !== f.ck), used = new Set(rest.flatMap(q => q.cells.map(([i, j]) => j * C + i)));
+    if (f.cells.some(([i, j]) => i < 0 || j < 0 || i >= C || j >= R)) return false; const cells = f.cells.map(([i, j]) => j * C + i);
+    if (cells.some((k, n) => !(m.encounter ? open[k] : full[k]) || busy[k] || wet(k) || used.has(k) || overItem(m, f.cells[n]) || toDoor(f.cells[n][0] + 0.5, f.cells[n][1] + 0.5) < (solid ? 1.75 : 1.2))) return false;
+    const all = new Set(cells), seen = new Set([cells[0]]); for (const k of seen) for (let d = 0; d < 4; d++) { const n = step(k, d); if (all.has(n)) seen.add(n); } if (seen.size < all.size) return false;   // seinä ei jää palan keskelle
+    if (!solid) return true; shut.fill(0); for (const k of used) shut[k] = 1; return keeps(cells);
+  };
+  if (e) {
+    const rough0 = new Set((m.difficult ?? []).filter(f => f.kind === 'shallows' || f.kind === 'slush').flatMap(f => f.cells.map(([i, j]) => j * m.cols + i))), out = new Set(e.out), by = new Map(e.put.map(p => [p.k, p])); m.coverWas = m.cover;
+    for (const k of ['cover', 'difficult']) if (m[k]) m[k] = m[k].filter(f => !out.has(f.ck));
+    // Kaikki siirrettävät pois tieltä ensin, sitten yksi kerrallaan uuteen paikkaan; mahtumaton jää alkuperäiseen
+    for (const k of ['cover', 'difficult']) if (m[k]) { const go = m[k].filter(f => by.has(f.ck)); m[k] = m[k].filter(f => !by.has(f.ck));
+      for (const p of e.put) { const f = go.find(f => f.ck === p.k); if (!f) continue; const to = shiftPiece(f, p.dx, p.dy, p.q); if (m.pieceFits(to)) { if (!m.encounter) to.label = G.labelAt(to.cells[0][0] + 0.5, to.cells[0][1] + 0.5); m[k].push(to); } else if (m.pieceFits(f)) m[k].push(f); } }
+    // Suolla lammikon tilalle jää mutaa
+    if (m.rough) { if (m.bog) for (const k of rough0) m.rough[k] = 2; for (const f of m.difficult ?? []) for (const [i, j] of f.cells) m.rough[j * m.cols + i] = 0; }
+  }
+  // Siirretyn tai lisätyn kalusteen alta
+  if (m.beforeMoves) { if (m.cover) m.cover = m.cover.filter(f => !f.cells.some(c => overItem(m, c))); if (m.difficult) m.difficult = m.difficult.map(f => f.cells.some(c => overItem(m, c)) ? { ...f, cells: f.cells.filter(c => !overItem(m, c)) } : f).filter(f => f.cells.length); }
+  for (const k of ['cover', 'difficult']) if (m[k] && !m[k].length) delete m[k];
+}
+export function pieceAt(m, x, y) { const on = l => (l ?? []).find(f => f.cells.some(([i, j]) => i === Math.floor(x) && j === Math.floor(y))); return on(m.cover) ?? on(m.difficult) ?? null; }
 const at2 = (x, y) => [Math.floor(x), Math.floor(y)];
 /** Editorissa lisätyn oven edestä väistetään. */
 export function clearDoors(m, doors) {

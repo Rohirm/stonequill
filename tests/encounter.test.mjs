@@ -23,7 +23,7 @@ for (const named of g.ENC_SITES) test(`encounter: ${named}`, () => {
       const seen = flood(m, [p[0].map(Math.floor)], k => m.grid[k] === 1 || m.grid[k] === 3), has = k => !!seen[k]; for (const q of m.encRuins) assert.ok(has(at(m, q.x, q.y)), `${tag}: ruin cut off`);
     }
     const walls = g.foundryGeometry(m, opt, 100); const of = k => m.features.filter(f => f.kind === k), props = m.features.filter(f => f.prop);
-    assert.equal(walls.filter(w => w.type === 'bush').length, m.bushes.length * 6 + of('mound').length * 16 + (m.webs?.length ?? 0));
+    assert.equal(walls.filter(w => w.type === 'bush').length, m.bushes.length * 6 + of('mound').length * 16 + (m.webs?.length ?? 0) + (m.fall ? 1 : 0));
     for (const f of props) { assert.equal(m.classify(f.x, f.y), 3, `${tag}: ${f.kind} on open ground`); assert.ok(!m.wet?.[at(m, f.x, f.y)], `${tag}: ${f.kind} dry`); assert.ok(!m.trees.some(t => Math.hypot(t.x - f.x, t.y - f.y) < f.r), `${tag}: tree in ${f.kind}`); if (f.kind !== 'wagon') assert.ok(m.roadDist(f.x, f.y) > 0, `${tag}: ${f.kind} off the road`); }
     for (const [k, a] of props.entries()) for (const b of props.slice(k + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) > Math.max(a.r, b.r), `${tag}: ${a.kind} on ${b.kind}`);
     if (encSite === 'tents') assert.ok(of('tent').length + of('pavilion').length >= 3 && of('campfire').length === 1, `${tag}: tents`);
@@ -34,14 +34,14 @@ for (const named of g.ENC_SITES) test(`encounter: ${named}`, () => {
 });
 test('encounters saved earlier are unchanged, new ones draw every site', async () => {
   const { m } = build(design([{ type: 'encounter', density: 5, seed: 7 }])); assert.equal(m.encSite, null); assert.equal(m.bushes.length, 0); assert.equal(m.encRuins.length, 1); assert.ok(!m.features.some(f => f.r));
-  const seen = new Set(), n = new Set(); for (let seed = 1; seed <= 120; seed++) { const q = make({ seed, encSite: 'random', encRuins: 'random', encMore: true }, { size: 'l' }).m; seen.add(q.encSite); n.add(q.encRuins.length); }
+  const seen = new Set(), n = new Set(); for (let seed = 1; seed <= 120; seed++) { const q = make({ seed, encSite: 'random', encRuins: 'random', encMore: 2 }, { size: 'l' }).m; seen.add(q.encSite); n.add(q.encRuins.length); }
   assert.equal(seen.size, g.ENC_SITES.length + 1); assert.equal(n.size, 3);
   const f = (await loadApp()).newFloor(1, { type: 'encounter' }); assert.deepEqual([f.encSite, f.encRuins, f.encCover], ['random', 'random', true]);
 });
 test('sites work with stairs below, every season and the journal', () => {
   for (const encSite of g.ENC_SITES) for (const terrain of g.TERRAINS) {
     const d = design([{ type: 'encounter', seed: 3, encSite, encCover: true, encRuins: '2', inhabitants: 'orcs' }, { type: 'cave', seed: 4 }], { terrain, season: 'winter', tokens: true, traps: 'many' }), all = buildAll(d); assert.ok(all[0].m.stairs.length);
-    for (const l of ['fi', 'en']) { const s = describeFloor(all[0].m, all[0].opt, d, 0, translator(l), () => 'F').overview; assert.doesNotMatch(s, /STONEQUILL|undefined/); assert.match(s, l === 'fi' ? /sillalla|ahlaamo|uoristosola|ivikehä|telttaleiri|tienristeys|karavaani|hautakumpu|kanjoni|keidas|rotko|jyrkänne|luolan suu|taistelukenttä|pyhä lehto|laivanhylky|hirttopaikka|peltoja|hämähäkinverkkoja/i : /grove|shipwreck|execution|farm fields|spider|chasm|cliff|cave mouth|battlefield|bridge|ford|pass|circle|tent camp|crossroads|caravan|mounds|canyon|oasis/i); }
+    for (const l of ['fi', 'en']) { const s = describeFloor(all[0].m, all[0].opt, d, 0, translator(l), () => 'F').overview; assert.doesNotMatch(s, /STONEQUILL|undefined/); assert.match(s, l === 'fi' ? /sillalla|ahlaamo|uoristosola|ivikehä|telttaleiri|tienristeys|karavaani|hautakumpu|kanjoni|keidas|rotko|jyrkänne|luolan suu|taistelukenttä|pyhä lehto|laivanhylky|hirttopaikka|peltoja|hämähäkinverkkoja|pitkospuut|vesiputous|lautta/i : /grove|shipwreck|execution|farm fields|spider|chasm|cliff|cave mouth|battlefield|bridge|ford|pass|circle|tent camp|crossroads|caravan|mounds|canyon|oasis|boardwalks|waterfall|ferry/i); }
     for (const s of all[0].m.start.folk) for (const [x, y] of s.cells) { assert.ok(all[0].m.grid[at(all[0].m, x, y)] !== 0); assert.ok(!all[0].m.features.some(f => f.prop && Math.hypot(f.x - x, f.y - y) < f.r), `${encSite}: someone inside a prop`); }
   }
 });

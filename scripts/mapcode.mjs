@@ -3,6 +3,8 @@
 // vain tavalliset arvot (teksti, luku, kyllä/ei) ja rajaa koon; mitään koodista ei ajeta.
 import { sketchOk } from './sketch.mjs';
 import { cleanEdits } from './items.mjs';
+import { cleanPieces } from './clutter.mjs';
+import { cleanStairs } from './stairs.mjs';
 import { cleanDoors } from './doors.mjs';
 import { SIZES, SCALES, MAX_FLOORS, MAP_GENERATION } from './generator.mjs';
 
@@ -58,9 +60,11 @@ function checkDesign(raw) {
       ...(plainObject(dice.kinds) ? { kinds: Object.fromEntries(Object.entries(dice.kinds).filter(([k, v]) => /^[rc]\d{1,6}$/.test(k) && typeof v === 'string' && /^[a-z]{1,20}$/.test(v)).slice(0, 400)) } : {}) };
     delete o.sketch; if (sketchOk(f.sketch)) own.sketch = { cols: f.sketch.cols, rows: f.sketch.rows, cells: f.sketch.cells };   // oma luonnos
     delete o.furnEdits; const edits = cleanEdits(f.furnEdits); if (edits) own.furnEdits = edits;   // siirretyt kalusteet
+    delete o.clutEdits; const clut = cleanPieces(f.clutEdits); if (clut) own.clutEdits = clut;   // siirretyt suojat ja maastolaikut
     delete o.doorEdits; const doors = cleanDoors(f.doorEdits); if (doors) own.doorEdits = doors;   // muutetut ovet
     return { ...o, ...own, seed: seed(o.seed), density: range(o.density, 0, 5, 3), loops: range(o.loops, 0, 1, 0.4) };
   });
+  delete d.stairEdits; const stairs = cleanStairs(raw.stairEdits); if (stairs) d.stairEdits = stairs;   // siirretyt portaat
   d.stairSeed = seed(d.stairSeed); d.stairsPerLink = Math.round(range(d.stairsPerLink, 1, 3, 1)); d.floorHeight = range(d.floorHeight, 1, 1000, 10);
   d.direction = d.direction === 'up' ? 'up' : 'down';
   if (d.main !== undefined) d.main = Math.floor(range(d.main, 0, d.floors.length - 1, 0));
