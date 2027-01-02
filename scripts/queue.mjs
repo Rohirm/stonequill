@@ -1,4 +1,4 @@
-// Background saving of pictures during the map export.
+// Background saving of pictures, shared by the map export and the actor art.
 // Limits memory use and concurrent uploads: one run can have dozens of roofs or token pictures.
 export const SAVES_IN_FLIGHT = 4;
 // Encoding a picture holds its pixels several times over, and the largest floors are about 40 million pixels each.
