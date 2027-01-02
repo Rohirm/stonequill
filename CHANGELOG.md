@@ -12,6 +12,12 @@
 - The same seed now draws the same village, harbor, city, mansion, inn and ship whatever the browser version. Newer versions drew some of them differently; they look as before again.
 - A picture that Foundry failed to store, for example after a lost connection, no longer counts as saved. You get an error instead of a scene or an actor with a missing picture.
 
+## 1.6.1
+
+### New
+
+- **House placement** in villages too: *In rows* along the roads as before, *Haphazard* with houses of many sizes scattered around the village, many of them at an angle, or *Random*. Fields and fenced yards keep their room, and the fences turn with the house.
+
 ## 1.6.0
 
 ### New

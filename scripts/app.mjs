@@ -91,6 +91,8 @@ const HARBOR_SIDES = keyed('HarborSideChoice', ['random', 'bottom', 'top', 'left
 const ALEHOUSES = keyed('AlehouseChoice', ['random', 'none', 'yes']);
 const FOLKS = keyed('InhabitantsChoice', ['none', 'random', ...INHABITANTS]);
 const TRAPS = keyed('TrapsChoice', ['none', 'few', 'many']), HAZARDS = keyed('HazardsChoice', ['none', 'few', 'many']), COVERS = keyed('CoverChoice', ['none', 'few', 'many']);
+// Kylällä on oma kenttä: 1.6.0 tallensi housePlan-arvon myös kyliin, eivätkä ne saa muuttua
+const planKey = type => type === 'village' ? 'villageHouses' : 'housePlan';
 const HOUSE_LIST = keyed('HousePlanChoice', ['random', ...HOUSE_PLANS]), SMUG_LIST = keyed('SmugglersChoice', ['random', ...SMUGGLERS]);
 const STREET_LIST = keyed('CityStreetsChoice', ['random', ...CITY_STREETS]);
 const WEATHER_LIST = keyed('WeatherChoice', ['clear', 'random', ...Object.keys(WEATHERS).slice(1)]), ENC_ROUGH = keyed('EncRoughChoice', ['random', 'none', 'mix', ...ROUGH]), ENC_SPECIAL = keyed('EncSpecialChoice', ['random', 'none', 'mix', ...SPECIAL]);
@@ -204,7 +206,7 @@ function defaultStack(type) {
   const f = newFloor(1, tavern ? { type, part: 'ground' } : { type });
   f.density = 5; f.loops = 1; f.layout = 'random'; delete f.deck;
   Object.assign(f, { variant: 'random', caveShape: 'random', water: 'random', towerShape: 'random', fortShape: 'random', wallTowers: 'random', keepShape: 'random',
-    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', innShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', riverLife: 'random', cityMark: 'random', cityStreets: 'random', housePlan: 'random', alehouse: 'random', harborSide: 'random' });
+    templeShape: 'random', templeSite: 'random', barrowShape: 'random', sewerShape: 'random', mineShape: 'random', mineOre: 'random', innShape: 'random', dwRiver: 'random', stream: 'random', moat: 'random', castleKeep: 'random', river: 'random', riverLife: 'random', cityMark: 'random', cityStreets: 'random', housePlan: 'random', villageHouses: 'random', alehouse: 'random', harborSide: 'random' });
   const d = { floors: [f], current: 0, direction: 'down', main: 0 };
   if (type === 'ship') {
     f.deck = 'deck'; f.layout = 'random';
@@ -350,7 +352,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       showMoat: f.type === 'castle' && partOf(f) === 'ground', moatList: choices(MOATS, f.moat ?? 'none'),
       isEncounter: f.type === 'encounter', encForest: f.encForest !== false, encRoad: f.encRoad !== false, encRuin: f.encRuin !== false, encCamp: f.encCamp !== false, encCover: !!f.encCover, encRoughList: choices(ENC_ROUGH, f.encRough ?? 'none'), encSpecialList: choices(ENC_SPECIAL, f.encSpecial ?? 'none'), encSetupList: choices(ENC_SETUP_LIST, f.encSetup ?? 'none'), encSiteList: byLabel(choices(ENC_SITE_LIST, encSiteChoice(f))), encRuinsList: choices(ENC_RUINS, f.encRuins ?? '1'), encWaterList: choices(ENC_WATERS, f.encWater ?? 'random'), castleKeepList: choices(CASTLE_KEEPS, f.castleKeep ?? 'rect'),
       showHarborSide: f.type === 'harbor' && partOf(f) === 'ground', harborSideList: choices(HARBOR_SIDES, f.harborSide ?? 'bottom'),
-      showHousePlan: ['harbor', 'city'].includes(f.type) && partOf(f) === 'ground', housePlanList: choices(HOUSE_LIST, f.housePlan ?? 'rows'),
+      showHousePlan: ['harbor', 'city', 'village'].includes(f.type) && partOf(f) === 'ground', housePlanList: choices(HOUSE_LIST, f[planKey(f.type)] ?? 'rows'),
       showSmugglers: f.type === 'harbor' && partOf(f) === 'cellar', smugglersList: choices(SMUG_LIST, f.smugglers ?? 'cave'),
       showInnRooms: partOf(f) === 'upper' && !['mansion', 'castle'].includes(f.type), innRoomsList: choices(INN_ROOMS, f.innRooms ?? 'private'),
       isShip: f.type === 'ship', shipDecks: choices(SHIP_DECKS, deckOf(d, d.current)), shipDesign: isShipDesign(d),
@@ -535,7 +537,7 @@ export class StonequillApp extends HandlebarsApplicationMixin(ApplicationV2) {
       if (f.type === 'castle' && f.part === 'ground') f.moat = prevType !== 'castle' && f.moat == null ? 'random' : str('f-moat', f.moat ?? 'none');
       if (f.type === 'inn' && f.part === 'ground') f.innShape = str('f-innShape', f.innShape ?? 'random');
       if (f.type === 'village' && f.part === 'ground') f.stream = prevType !== 'village' && f.stream == null ? 'random' : str('f-stream', f.stream ?? 'none');
-      if (['harbor', 'city'].includes(f.type) && f.part === 'ground') f.housePlan = prevType !== f.type && f.housePlan == null ? 'random' : str('f-houseplan', f.housePlan ?? 'rows');
+      if (['harbor', 'city', 'village'].includes(f.type) && f.part === 'ground') { const k = planKey(f.type); f[k] = prevType !== f.type && (f[k] == null || planKey(prevType) !== k) ? f[k] ?? 'random' : str('f-houseplan', f[k] ?? 'rows'); }
       if (f.type === 'harbor' && f.part === 'cellar') f.smugglers = str('f-smugglers', f.smugglers ?? 'cave');
       if (f.type === 'harbor' && f.part === 'ground') f.harborSide = prevType !== 'harbor' && f.harborSide == null ? 'random' : str('f-harborSide', f.harborSide ?? 'bottom');
       // Katutason tyyppi vaihtui satamasta kyläksi tai päinvastoin: kapakan muut kerrokset seuraavat.

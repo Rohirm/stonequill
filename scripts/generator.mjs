@@ -3859,7 +3859,27 @@ function genVillage(m, rng, opt) {
   }
   if (inn) { inn.inn = true; houses.push(inn); }
   const nH = opt.density < 1 ? lowMin(4, opt.density) : clamp(Math.round((3 + 2 * opt.density) * clamp(Math.sqrt(C * R / 2240), 0.7, 1.5)), 4, 18);   // tiheys 0: vain kapakka
-  for (let n = 0; n < nH; n++) for (let at = 0; at < 150; at++) {
+  // Sikin sokin: eri kokoisia, usein vinoja taloja mihin vain mahtuu, kaukanakin tiestä
+  const plots = [], messy = m.messy = messyOf({ housePlan: opt.villageHouses, seed: opt.seed }) && nH > 0;
+  if (messy) {
+    const mr = makeRng((opt.seed ^ 0x3e55a) >>> 0), clear = new Uint8Array(C * R);
+    for (let y = 0; y < R; y++) for (let x = 0; x < C; x++) clear[y * C + x] = roadDist(x + 0.5, y + 0.5) > 0.3 && streamDist(x + 0.5, y + 0.5) > 0.3 ? 1 : 0;
+    // Pelloille varataan paikka ennen taloja, ja osa taloista saa väljemmän tontin aidatulle pihalle
+    for (let at = 0, want = C * R > 1500 ? mr.ri(1, 2) + (C * R > 3000 ? 1 : 0) : 1; at < 300 && plots.length < want; at++) {
+      const w = mr.ri(6, 10), h = mr.ri(4, 7), f = { x: mr.rf(1.5, C - 1.5 - w), y: mr.rf(1.5, R - 1.5 - h), w, h, vert: mr.f() < 0.5 };
+      if (Math.hypot(f.x + w / 2 - hub[0], f.y + h / 2 - hub[1]) < 8 || houses.some(o => overlaps(f, o, 2)) || plots.some(o => overlaps(f, o, 1.5)) || anchors.some(s => overlaps(f, s, 3)) || !clearOfRoad(f, 1)) continue;
+      plots.push(f);
+    }
+    packHouses(mr, nH < 4 ? nH : Math.round(nH * 1.15), 0.65, (w, h, a) => {
+      const spots = [], [bw, bh] = a ? tiltSize(w, h, a) : [w, h], yard = mr.f() < 0.4, gap = o => Math.max(yard || o.yard ? 4 : 2, 2);
+      for (let y = 2; y + bh < R - 1; y++) for (let x = 2; x + bw < C - 1; x++) {
+        if (!clear[y * C + x] || !clear[y * C + x + bw - 1] || !clear[(y + bh - 1) * C + x] || !clear[(y + bh - 1) * C + x + bw - 1]) continue;
+        const b = { x, y, w: bw, h: bh }; if (inMap(b, 0.8) && !houses.some(o => overlaps(b, o, gap(o))) && !plots.some(f => overlaps(b, f, yard ? 3 : 1.6)) && clearOfRoad(b, yard ? 2 : 0.7)) spots.push(b);
+      }
+      if (!spots.length) return 0;
+      const b = mr.pick(spots); b.yard = yard; if (a) b.tilt = { cx: b.x + bw / 2, cy: b.y + bh / 2, w, h, a }; houses.push(b); return 1;
+    });
+  } else for (let n = 0; n < nH; n++) for (let at = 0; at < 150; at++) {
     const b = candidate(vr.ri(4, 7), vr.ri(3, 5));
     if (b.w < b.h + 1 && b.h < b.w + 1 && vr.f() < 0.5) continue;
     if (fits(b)) { houses.push(b); break; }
@@ -3872,6 +3892,7 @@ function genVillage(m, rng, opt) {
     const i = Math.floor(u), j = Math.floor(v); if (i < 0 || j < 0 || i >= C || j >= R) return M_GROUND;
     const hi = cellH[j * C + i]; if (hi < 0) return M_GROUND;
     const b = houses[hi];
+    if (b.tilt) { const d = tiltSd(b.tilt, u, v); return d < 0 ? 1 : d < BT ? M_MASONRY : M_GROUND; }
     if (u >= b.x && u < b.x + b.w && v >= b.y && v < b.y + b.h) return 1;
     if (u > b.x - BT && u < b.x + b.w + BT && v > b.y - BT && v < b.y + b.h + BT) return M_MASONRY;
     return M_GROUND;
@@ -3884,40 +3905,49 @@ function genVillage(m, rng, opt) {
   if (VP.tav) tavernGround(m, rng, opt, VP, BT);
   houseInteriors(m, rng, opt, houses.filter(b => !b.tavern), BT, roadDist);
 
+  // Sikin sokin: ovien ja porttien edusta jää vapaaksi puista ja naapurien aidoista
+  const laneOf = h => h.door ? [1, 2, 3, 4].map(d => [h.door.x + h.door.n[0] * d, h.door.y + h.door.n[1] * d]) : [], lanes = messy ? houses.flatMap(laneOf) : [];
+  const inBox = (q, r) => q[0] > r.x - 0.5 && q[0] < r.x + r.w + 0.5 && q[1] > r.y - 0.5 && q[1] < r.y + r.h + 0.5;
   // Aidatut pihat: aita talon ympärillä, portti oven kohdalla. Jos tie on lähellä, piha on auki tielle päin.
   const fences = [], fenceRects = [];
   m.fences = fences;
   for (const b of houses) {
-    if (b.inn || b.anchor || b.mill || !b.door || rng.f() > 0.5) continue;
-    const pad = rng.ri(3, 5) / 2, n = b.door.n;
-    const F = { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad };
+    if (b.inn || b.anchor || b.mill || !b.door || rng.f() > (b.yard ? 1 : 0.5)) continue;
+    const pad = b.yard ? 1.5 : rng.ri(3, 5) / 2, T = b.tilt, wn = b.door.n;
+    // Vinon talon piha lasketaan talon omassa suunnassa ja käännetään lopuksi
+    const to = T ? (x, y) => [T.cx + x * Math.cos(T.a) - y * Math.sin(T.a), T.cy + x * Math.sin(T.a) + y * Math.cos(T.a)] : (x, y) => [x, y];
+    const B = T ? { x: -T.w / 2, y: -T.h / 2, w: T.w, h: T.h } : b, dl = T ? tiltLocal(T, b.door.x, b.door.y) : [b.door.x, b.door.y];
+    const n = T ? tiltLocal({ cx: 0, cy: 0, a: T.a }, wn[0], wn[1]).map(Math.round) : wn, put = ([ax, ay, bx, by]) => fences.push([...to(ax, ay), ...to(bx, by)]);
+    const F = { x: B.x - pad, y: B.y - pad, w: B.w + 2 * pad, h: B.h + 2 * pad };
     // Etupuoli: kuinka paljon tilaa ovelta tielle
-    let front = 0; while (front < pad && roadDist(b.door.x + n[0] * (front + 0.5), b.door.y + n[1] * (front + 0.5)) > 0.8) front += 0.25;
+    let front = 0; while (front < pad && roadDist(b.door.x + wn[0] * (front + 0.5), b.door.y + wn[1] * (front + 0.5)) > 0.8) front += 0.25;
     const open = front < 1.2;
-    if (n[0] < 0) { F.x = b.x - (open ? 0 : front); F.w = b.x + b.w + pad - F.x; } else if (n[0] > 0) F.w = b.w + pad + (open ? 0 : front);
-    if (n[1] < 0) { F.y = b.y - (open ? 0 : front); F.h = b.y + b.h + pad - F.y; } else if (n[1] > 0) F.h = b.h + pad + (open ? 0 : front);
-    if (!inMap(F, 0.3)) continue;
-    const pts = edgePts(F, 0);
+    if (n[0] < 0) { F.x = B.x - (open ? 0 : front); F.w = B.x + B.w + pad - F.x; } else if (n[0] > 0) F.w = B.w + pad + (open ? 0 : front);
+    if (n[1] < 0) { F.y = B.y - (open ? 0 : front); F.h = B.y + B.h + pad - F.y; } else if (n[1] > 0) F.h = B.h + pad + (open ? 0 : front);
+    const pts = T ? edgePts(F, 0).map(q => to(...q)) : edgePts(F, 0), xs = pts.map(q => q[0]), ys = pts.map(q => q[1]);
+    const box = T ? { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) } : F;
+    if (!inMap(box, 0.3)) continue;
     if (pts.some(([x, y]) => roadDist(x, y) < 0.5 || streamDist(x, y) < 0.5 || houses.some(o => o !== b && x > o.x - 1 && x < o.x + o.w + 1 && y > o.y - 1 && y < o.y + o.h + 1) ||
       fenceRects.some(r => x > r.x - 1 && x < r.x + r.w + 1 && y > r.y - 1 && y < r.y + r.h + 1))) continue;
-    if (houses.some(o => o !== b && overlaps(F, o, 1)) || anchors.some(s => overlaps(F, s, 0.5) && !overlaps(b, s, 0))) continue;
-    fenceRects.push(F);
+    if ((!T && houses.some(o => o !== b && overlaps(box, o, 1))) || plots.some(f => overlaps(box, f, 0.9)) || anchors.some(s => overlaps(box, s, 0.5) && !overlaps(b, s, 0))) continue;
+    if (messy && (laneOf(b).some(q => fenceRects.some(r => inBox(q, r))) || houses.some(o => o !== b && laneOf(o).some(q => inBox(q, box))))) continue;
+    fenceRects.push(box);
     const x0 = F.x, y0 = F.y, x1 = F.x + F.w, y1 = F.y + F.h;
     const seg = [[x0, y0, x1, y0, [0, -1]], [x0, y1, x1, y1, [0, 1]], [x0, y0, x0, y1, [-1, 0]], [x1, y0, x1, y1, [1, 0]]];
     for (const [ax, ay, bx, by, sn] of seg) {
       if (sn[0] === n[0] && sn[1] === n[1]) {
         if (open) continue;
         // Portti oven kohdalle (1,6 ruudun aukko)
-        const g = n[0] ? b.door.y : b.door.x, lo = n[0] ? ay : ax, hi = n[0] ? by : bx;
-        if (g - 0.8 > lo + 0.2) fences.push(n[0] ? [ax, ay, bx, g - 0.8] : [ax, ay, g - 0.8, by]);
-        if (g + 0.8 < hi - 0.2) fences.push(n[0] ? [ax, g + 0.8, bx, by] : [g + 0.8, ay, bx, by]);
-      } else if (open && (sn[0] === -n[0] && sn[1] === -n[1])) fences.push([ax, ay, bx, by]);
+        const g = n[0] ? dl[1] : dl[0], lo = n[0] ? ay : ax, hi = n[0] ? by : bx;
+        if (g - 0.8 > lo + 0.2) put(n[0] ? [ax, ay, bx, g - 0.8] : [ax, ay, g - 0.8, by]);
+        if (g + 0.8 < hi - 0.2) put(n[0] ? [ax, g + 0.8, bx, by] : [g + 0.8, ay, bx, by]);
+      } else if (open && (sn[0] === -n[0] && sn[1] === -n[1])) put([ax, ay, bx, by]);
       else if (open) {
         // Sivuaidat alkavat talon etuseinän linjasta
-        const cut = n[0] < 0 ? b.x : n[0] > 0 ? b.x + b.w : n[1] < 0 ? b.y : b.y + b.h;
-        if (n[0]) fences.push(n[0] < 0 ? [cut, ay, bx, by] : [ax, ay, cut, by]);
-        else fences.push(n[1] < 0 ? [ax, cut, bx, by] : [ax, ay, bx, cut]);
-      } else fences.push([ax, ay, bx, by]);
+        const cut = n[0] < 0 ? B.x : n[0] > 0 ? B.x + B.w : n[1] < 0 ? B.y : B.y + B.h;
+        if (n[0]) put(n[0] < 0 ? [cut, ay, bx, by] : [ax, ay, cut, by]);
+        else put(n[1] < 0 ? [ax, cut, bx, by] : [ax, ay, bx, cut]);
+      } else put([ax, ay, bx, by]);
     }
   }
   m.fenceRects = fenceRects;
@@ -3933,7 +3963,7 @@ function genVillage(m, rng, opt) {
     break;
   }
   // Pellot: viljelysarat kylän laidoilla
-  const fields = [];
+  const fields = plots;
   const nF = rng.ri(1, 3) + (C * R > 3000 ? 1 : 0);
   for (let at = 0; at < 400 && fields.length < nF; at++) {
     const w = rng.ri(6, 12), h = rng.ri(4, 8), x = rng.rf(1.5, C - 1.5 - w), y = rng.rf(1.5, R - 1.5 - h);
@@ -3954,6 +3984,7 @@ function genVillage(m, rng, opt) {
     if (rng.f() < 0.65) { const g = rng.pick(groves), a = rng.f() * TAU, d = Math.sqrt(rng.f()) * rng.rf(3, 8); x = g[0] + Math.cos(a) * d; y = g[1] + Math.sin(a) * d; }
     else { x = rng.rf(1, C - 1); y = rng.rf(1, R - 1); }
     if (x < r * 0.5 || y < r * 0.5 || x > C - r * 0.5 || y > R - r * 0.5) continue;
+    if (messy && lanes.some(q => Math.hypot(q[0] - x, q[1] - y) < 1.2)) continue;
     if (roadDist(x, y) < r + 0.3 || streamDist(x, y) < r * 0.6 || nearHouse(x, y, r + 0.7) || inFence(x, y, r + 0.3) || fields.some(f => x > f.x - r && x < f.x + f.w + r && y > f.y - r && y < f.y + f.h + r) ||
       (m.well && Math.hypot(x - m.well[0], y - m.well[1]) < r + 1.8) || trees.some(t => Math.hypot(t.x - x, t.y - y) < (t.r + r) * 0.8)) continue;
     trees.push({ x, y, r, s: rng.ri(1, 1e6) });
@@ -3968,7 +3999,7 @@ function genVillage(m, rng, opt) {
     } }
   m.trees = trees;
 
-  m.houses = houses.map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h, inn: !!b.inn, tavern: !!b.tavern, mill: !!b.mill }));
+  m.houses = houses.map(b => ({ x: b.x, y: b.y, w: b.w, h: b.h, inn: !!b.inn, tavern: !!b.tavern, mill: !!b.mill, ...(b.tilt ? { tilt: b.tilt } : {}) }));
   for (const b of houses) if (b.wheel) m.features.push({ kind: 'waterwheel', ...b.wheel });
   for (const o of m.openings) if (o.kind === 'door') openPassage(m, o);
   const e = roads[0].pts[0];

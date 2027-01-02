@@ -18,11 +18,11 @@ export function placeTraits(T, p) {
     case 'city': out.size = 'l'; f.housePlan = 'random'; f.river = river ? 'river' : 'none'; f.riverLife = 'random'; f.cityMark = 'random'; f.cityStreets = 'random'; break;
     case 'town': out.type = 'city'; f.housePlan = 'random'; f.river = river ? 'river' : 'none'; f.riverLife = 'random'; f.cityMark = 'random'; f.cityStreets = 'random'; break;
     case 'harbor': f.housePlan = 'random'; f.harborSide = seaSide(); break;
-    case 'village': out.size = pick('size', ['s', 'm', 'm']); f.density = pick('density', [2.5, 3.5, 4.5, 5]); f.stream = river ? pick('stream', ['stream', 'mill']) : 'none'; break;
+    case 'village': f.villageHouses = 'random'; out.size = pick('size', ['s', 'm', 'm']); f.density = pick('density', [2.5, 3.5, 4.5, 5]); f.stream = river ? pick('stream', ['stream', 'mill']) : 'none'; break;
     case 'castle': f.moat = river ? 'moat' : 'random'; break;
     case 'inn': f.innShape = pick('inn', ['roadside', 'court', 'crossroads']); break;
     case 'tower': out.condition = pick('condition', ['intact', 'worn']); break;
-    case 'ruin': out.type = pick('ruin', ['tower', 'castle', 'temple', 'fortress', 'village']); out.condition = 'ruin'; if (out.type === 'village') f.stream = river ? 'stream' : 'none'; if (out.type === 'temple') f.templeSite = 'ground'; break;
+    case 'ruin': out.type = pick('ruin', ['tower', 'castle', 'temple', 'fortress', 'village']); out.condition = 'ruin'; if (out.type === 'village') f.villageHouses = 'random', f.stream = river ? 'stream' : 'none'; if (out.type === 'temple') f.templeSite = 'ground'; break;
     case 'mine': case 'cave': f.access = 'edge'; break;
     case 'temple': f.templeSite = T.mt[k] > 0.14 ? 'cave' : 'ground'; break;
   }

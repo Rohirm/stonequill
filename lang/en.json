@@ -370,7 +370,7 @@
       "river": "River and bridges"
     },
     "HousePlan": "House placement",
-    "HousePlanTip": "In rows: houses line the streets squarely. Haphazard: houses of many sizes stand wherever they fit, many at an angle, as in a medieval town that grew without a plan. There is always room to walk between them. The tavern, merchant house, temple and castle stay square.",
+    "HousePlanTip": "In rows: houses line the streets squarely. Haphazard: houses of many sizes stand wherever they fit, many at an angle, as in a medieval town or village that grew without a plan. There is always room to walk between them. The tavern, mill, merchant house, temple and castle stay square.",
     "HousePlanChoice": {"random": "Random", "rows": "In rows", "messy": "Haphazard"},
     "Smugglers": "Smugglers' route",
     "SmugglersTip": "A secret door in the harbour inn's cellar. Sea cave: a tunnel to a cave with a pool, a pier and a mouth to the sea, if there is room. Tunnel only: the tunnel runs to the shore, with no cave or pier. No route: an ordinary cellar.",
