@@ -7,7 +7,7 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
 | | |
 |---|---|
 | ![A castle in winter with wall towers, a great hall and markers for the inhabitants](docs/castle-winter.jpg) | ![A walled city on a river, with a market square, a tavern and a merchant house](docs/city.jpg) |
-| ![A city with winding streets, a temple and a market square](docs/city-winding.jpg) | ![An area map of an archipelago with ports and sea routes](docs/area-islands.jpg) |
+| ![The right-click menu of a scene, with Open in Stonequill and Event](docs/scene-menu.jpg) | ![An area map of an archipelago with ports and sea routes](docs/area-islands.jpg) |
 | ![An autumn forest with spider webs between the trees, a ruined tower and a campfire](docs/encounter-spiders.jpg) | ![A city river with an island, jetties and boats](docs/city-river.jpg) |
 | ![A desert pass with two ruins, a campfire, palms and boulders](docs/encounter-desert.jpg) | ![A caravan on a forest road by a bridge, with two ruined towers](docs/encounter-caravan.jpg) |
 | ![A harbour with moored ships, piers, warehouses and a tavern](docs/harbor.jpg) | ![A village with a tavern, a watermill, houses and fields](docs/village-mill.jpg) |
