@@ -370,7 +370,7 @@
       "river": "Joki ja sillat"
     },
     "HousePlan": "Talojen asettelu",
-    "HousePlanTip": "Riveissä: talot seisovat suorassa katujen varsilla. Sikin sokin: eri kokoiset talot ovat siellä, minne ne mahtuvat, ja moni on vinossa, kuten suunnittelematta kasvaneessa keskiaikaisessa kaupungissa. Talojen välistä mahtuu aina kulkemaan. Kapakka, kauppahuone, temppeli ja linna pysyvät suorassa.",
+    "HousePlanTip": "Riveissä: talot seisovat suorassa katujen varsilla. Sikin sokin: eri kokoiset talot ovat siellä, minne ne mahtuvat, ja moni on vinossa, kuten suunnittelematta kasvaneessa keskiaikaisessa kaupungissa tai kylässä. Talojen välistä mahtuu aina kulkemaan. Kapakka, mylly, kauppahuone, temppeli ja linna pysyvät suorassa.",
     "HousePlanChoice": {"random": "Satunnainen", "rows": "Riveissä", "messy": "Sikin sokin"},
     "Smugglers": "Salakuljettajien reitti",
     "SmugglersTip": "Salaovi sataman kapakan kellarissa. Meriluola: tunneli luolaan, jossa on allas, laituri ja suu merelle, jos tila riittää. Pelkkä tunneli: tunneli johtaa rantaan, ei luolaa eikä laituria. Ei reittiä: tavallinen kellari.",

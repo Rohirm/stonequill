@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.1
+
+### New
+
+- **House placement** in villages too: *In rows* along the roads as before, *Haphazard* with houses of many sizes scattered around the village, many of them at an angle, or *Random*. Fields and fenced yards keep their room, and the fences turn with the house.
+
 ## 1.6.0
 
 ### New
