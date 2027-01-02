@@ -5,6 +5,8 @@ import { AREA_ISLES, areaTerrain, drawArea, drawAreaGrid, AREA_K } from './area.
 import { SK, SKETCH_TYPES, sketchUsed, sketchType, unpackSketch, fitSketch } from './sketch.mjs';
 import { itemKey, editsFit } from './items.mjs';
 import { doorKey, doorKind, setKind, doorsFit } from './doors.mjs';
+import { drawSkull, drawBone } from './bones.mjs';
+import { placeClutter, placeSpecial, clearDoors, turnClutter, coverShape, coverPicture, drawDifficult, drawCover } from './clutter.mjs';
 
 // ================= Apufunktiot: satunnaisluvut ja kohina =================
 const TAU = Math.PI * 2;
@@ -589,6 +591,7 @@ function orientMap(m, side) {
   if (m.start) { const q = s => { const [x, y] = X.p(s.x, s.y); return { ...s, x, y }; }; W.start = { party: m.start.party && q(m.start.party), folk: m.start.folk.map(s => ({ ...q(s), cells: s.cells.map(([x, y]) => X.p(x, y)) })) }; }
   if (m.hidden) { const q = t => { const [x, y] = X.p(t.x, t.y); return { ...t, x, y }; }; W.hidden = { ...m.hidden, traps: m.hidden.traps.map(q), treasure: m.hidden.treasure.map(q) }; }
   if (m.houses) W.houses = m.houses.map(h => ({ ...h, ...X.rect(h) }));
+  if (m.difficult || m.cover) { const [a, b] = X.n(1, 0); Object.assign(W, turnClutter(m, X.p, Math.atan2(b, a))); }
   return W;
 }
 // Rakennetuissa kartoissa portaiden ympärille tehdään sali ennen muita huoneita.
@@ -4716,11 +4719,11 @@ const encSiteOf = opt => { const v = encSiteChoice(opt); return v === 'random' ?
 const ROUGH = ['brush', 'mud', 'scree'];
 const roughKind = (m, v) => { const k = ROUGH[v - 1]; return k !== 'mud' ? k : m.land?.terrain === 'desert' ? 'sand' : snowy(m) ? 'drift' : 'mud'; };
 function roughGround(m, opt, { cx, cy, clearR, fire, ruins, anchors, roadDist, wDist, blockD }) {
-  const q = makeRng((opt.seed ^ 0x5b0c7) >>> 0), pick = opt.encRough === 'random' ? q.pick(['none', 'mix', ...ROUGH]) : opt.encRough ?? 'none'; if (pick !== 'mix' && !ROUGH.includes(pick)) return;
+  const q = makeRng((opt.seed ^ 0x5b0c7) >>> 0), pick = opt.encRough === 'random' ? q.pick(['none', 'mix', ...ROUGH]) : opt.encRough ?? 'none', special = opt.encSpecial && opt.encSpecial !== 'none'; if (pick !== 'mix' && !ROUGH.includes(pick) && !special) return;
   const C = m.cols, R = m.rows, S = Math.min(C, R), N = makeNoise((opt.seed ^ 0x61d3) >>> 0), cells = new Uint8Array(C * R), want = clamp(Math.round(C * R / 260), 4, 12);
   const ok = (x, y) => m.grid[Math.floor(y) * C + Math.floor(x)] === OUT && !m.wet?.[Math.floor(y) * C + Math.floor(x)] && m.classify(x, y) === M_GROUND && roadDist(x, y) > 0.4 && wDist(x, y) > 0.3 && blockD(x, y) > 0.4 && !(fire && Math.hypot(fire[0] - x, fire[1] - y) < 2.8)
     && !ruins.some(r => Math.hypot(r.x - x, r.y - y) < r.ext + 0.4) && !anchors.some(s => rectDist(s, x, y) < 0.9) && !m.features.some(f => f.prop && Math.hypot(f.x - x, f.y - y) < f.r + 0.3);
-  for (let n = 0, at = 0; n < want && at < 900; at++) {
+  if (pick === 'mix' || ROUGH.includes(pick)) for (let n = 0, at = 0; n < want && at < 900; at++) {
     const w = 0.5 + at / 450, x = cx + q.rf(-w, w) * clearR * 1.5 * C / S, y = cy + q.rf(-w, w) * clearR * 1.5, r = q.rf(1.7, 3.3), v = pick === 'mix' ? q.ri(1, 3) : ROUGH.indexOf(pick) + 1, hit = [];
     if (x < 1 || y < 1 || x > C - 1 || y > R - 1) continue;
     for (let j = Math.max(0, Math.floor(y - r)); j <= Math.min(R - 1, y + r); j++) for (let i = Math.max(0, Math.floor(x - r)); i <= Math.min(C - 1, x + r); i++) { const u = i + 0.5, t = j + 0.5; if (!cells[j * C + i] && Math.hypot(u - x, t - y) < r * (0.7 + 0.5 * N.v(u * 0.6, t * 0.6)) && ok(u, t)) hit.push(j * C + i); }
@@ -4728,6 +4731,7 @@ function roughGround(m, opt, { cx, cy, clearR, fire, ruins, anchors, roadDist, w
     for (const k of hit) cells[k] = v; n++;
   }
   if (cells.some(v => v)) m.rough = cells;
+  if (special) m.wildFree = { cx, cy, clearR, free: ok };   // erikoismaasto sijoitetaan, kun muu kartta on valmis (clutter)
 }
 function drawRough(ctx, m, P) {
   ctx.save(); ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineCap = ctx.lineJoin = 'round'; const C = m.cols, thin = Math.max(0.6, P * 0.026);
@@ -4740,8 +4744,10 @@ function drawRough(ctx, m, P) {
   ctx.restore();
 }
 const ROUGH_TONE = { brush: 'rgba(84,122,54,0.5)', mud: 'rgba(112,80,48,0.6)', scree: 'rgba(168,164,158,0.75)', sand: 'rgba(206,166,104,0.6)', drift: 'rgba(206,222,240,0.9)' };
+// Talvella lähes lumen sävyä, aavikolla kuivaa ruohoa
+const ROUGH_SNOW = { brush: 'rgba(188,200,188,0.5)', scree: 'rgba(200,203,206,0.6)' }, ROUGH_DRY = { brush: 'rgba(160,146,78,0.5)' };
 function tintRough(x, m, Q) {
-  for (let v = 1; v <= ROUGH.length; v++) { x.beginPath(); m.rough.forEach((w, k) => { if (w !== v) return; const a = (k % m.cols + 0.5) * Q, b = (Math.floor(k / m.cols) + 0.5) * Q; x.moveTo(a + 0.74 * Q, b); x.arc(a, b, 0.74 * Q, 0, TAU); }); x.fillStyle = ROUGH_TONE[roughKind(m, v)]; x.save(); x.filter = `blur(${(Q * 0.16).toFixed(1)}px)`; x.fill(); x.restore(); }
+  for (let v = 1; v <= ROUGH.length; v++) { x.beginPath(); m.rough.forEach((w, k) => { if (w !== v) return; const a = (k % m.cols + 0.5) * Q, b = (Math.floor(k / m.cols) + 0.5) * Q; x.moveTo(a + 0.74 * Q, b); x.arc(a, b, 0.74 * Q, 0, TAU); }); const kind = roughKind(m, v); x.fillStyle = (snowy(m) ? ROUGH_SNOW : m.land?.terrain === 'desert' ? ROUGH_DRY : {})[kind] ?? ROUGH_TONE[kind]; x.save(); x.filter = `blur(${(Q * 0.16).toFixed(1)}px)`; x.fill(); x.restore(); }
 }
 // ---------- Sää ----------
 // Foundryn omat säätehosteet. Satunnainen arpoo vuodenaikaan ja maastoon sopivan sään; maanalaisissa kartoissa säätä ei ole.
@@ -6808,6 +6814,7 @@ function tintScars(x, m, Q) {
     else blob({ ...f, r: f.r * 1.3 }, f.kind === 'mushroom' ? '190,140,110' : snow ? '225,234,242' : '138,172,92');
   }
   if (!m.encounter && m.features.some(f => f.prop)) tintProps(x, m, Q, snow);
+  if (m.difficult) drawDifficult(x, m, Q, true); if (m.cover) drawCover(x, m, Q, true);
 }
 function drawCracks(ctx, m, P) {
   ctx.save(); ctx.strokeStyle = INK; ctx.lineWidth = Math.max(0.7, P * 0.028); ctx.lineJoin = 'miter'; ctx.beginPath();
@@ -7388,6 +7395,7 @@ function startSpots(m, opt) {
   for (const f of m.furniture ?? []) if (f.t !== 'rug') block(f);
   for (const [x, y] of m.pillars || []) block({ x, y, w: 1, h: 1 });
   for (const s of m.stairs) block(s);
+  for (const c of m.cover ?? []) for (const [x, y] of c.cells) taken.add(y * C + x);
   for (const t of [...(m.hidden?.traps ?? []), ...(m.hidden?.treasure ?? [])]) block({ x: t.x, y: t.y, w: 0.01, h: 0.01 });
   // Ruutu, jossa voi seistä: lattiaa tai maata, ei seinässä, vedessä eikä puun juurella
   const solid = (x, y) => { const c = m.classify ? m.classify(x, y) : M_GROUND; return c === M_MASONRY || c === 0 || c === M_AIR; };
@@ -7850,8 +7858,9 @@ function drawFurniture(ctx, m, P, adv = false, paint = adv) {
         line(-0.18 * u, -0.28 * u, 0.18 * u, -0.28 * u); break;
       }
       case 'bones':
-        ctx.rotate(f.rot || 0); circ(-0.18 * u, -0.05 * u, 0.13 * u, paint ? '#ece2c4' : '#fff', thin); circ(-0.22 * u, -0.07 * u, 0.03 * u, INK, 0); circ(-0.14 * u, -0.07 * u, 0.03 * u, INK, 0);
-        for (const [x0, y0, x1, y1] of [[-0.05, 0.12, 0.35, -0.1], [0.0, -0.2, 0.32, 0.2], [-0.3, 0.2, 0.1, 0.28]]) { line(x0 * u, y0 * u, x1 * u, y1 * u, lw); circ(x0 * u, y0 * u, 0.04 * u, INK, 0); circ(x1 * u, y1 * u, 0.04 * u, INK, 0); }
+        ctx.rotate(f.rot || 0);
+        for (const [x0, y0, x1, y1] of [[0.0, -0.22, 0.32, 0.18], [-0.05, 0.14, 0.35, -0.12], [-0.28, 0.3, 0.1, 0.33]]) drawBone(ctx, x0 * u, y0 * u, x1 * u, y1 * u, 0.065 * u, { fill: paint ? '#ece2c4' : '#fff', ink: INK, lw: thin });
+        drawSkull(ctx, -0.2 * u, -0.06 * u, 0.18 * u, -0.15, { fill: paint ? '#ece2c4' : '#fff', ink: INK, lw: thin });
         break;
       case 'orepile': {
         const q = makeRng((f.x * 131 + f.y * 17 + 5) >>> 0);
@@ -8028,13 +8037,21 @@ function buildMapLocal(opt) {
   rerollRooms(m, opt);
   arrangeItems(m, opt);
   addGrates(m, opt);
+  clutter(m, opt);
   stageEncounter(m, opt);
   if (m.inhabitants === 'locals') localRoles(m, opt);
   if (startsOf(opt) !== 'none' || opt.tokens || m.setup) startSpots(m, opt);
   nightLights(m, opt);
   addFires(m, opt);
   applyDoors(m, opt);
+  if ((m.cover || m.difficult) && opt.doorEdits) clearDoors(m, doorList(m).map(doorMid));
   return m;
+}
+// Vaikea maasto ja suojat sisätiloihin; kohtaamisella on omat asetuksensa
+function clutter(m, opt) {
+  if (m.wildFree) { placeSpecial(m, opt, m.wildFree, snowy(m)); delete m.wildFree; }
+  if (m.encounter || ![opt.hazards, opt.cover].some(v => v === 'few' || v === 'many')) return;
+  placeClutter(m, opt, foundryGeometryLocal(m, opt, 100), (x, y) => { if (!m.classify) return true; const c = m.classify(x, y); return c !== 0 && c !== M_MASONRY && c !== M_AIR && c !== M_GROUND; });
 }
 
 // Kalusteista osa on viety tai rikottu: kunto ja hylätty paikka
@@ -8506,6 +8523,7 @@ function looseTint(m, opt, i, j) {
 // Yksi esine omaksi läpinäkyväksi kuvakseen; seinän puoli ylhäällä, reunoilla LOOSE_PAD ruutua tyhjää
 const LOOSE_PAD = 0.15;
 function renderLoose(q, P, opt) {
+  if (q.cover) return coverPicture(q.f, q.w + LOOSE_PAD * 2, q.h + LOOSE_PAD * 2, P, !!colorMode(opt));
   const W = Math.round((q.w + LOOSE_PAD * 2) * P), H = Math.round((q.h + LOOSE_PAD * 2) * P), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const ctx = cv.getContext('2d'), cm = colorMode(opt);
   const m = { features: [], lights: [], furniture: [{ t: q.f.t, x: LOOSE_PAD, y: LOOSE_PAD, w: q.w, h: q.h, ci: 0, cx: q.hue ?? 0, cy: 0, ...(q.facing ? { d: 3 } : {}) }], fires: q.lamp ? [{ kind: q.lamp.kind, table: true, x: W / P / 2 + q.lamp.dx, y: H / P / 2 + q.lamp.dy }] : [] };
   drawFurniture(ctx, m, P, cm === 'advanced', !!cm); drawFires(ctx, m, P, !!cm); return q.tint ? tintCanvas(cv, q.tint) : cv;
@@ -8958,7 +8976,7 @@ function drawDebris(ctx, m, P, tint = false) {
     if (q.t === 'shield') { dot(0, 0, 0.3); if (!tint) { path([-0.3, 0, 0.3, 0], [0, -0.3, 0, 0.3]); dot(0, 0, 0.08); } }
     else if (q.t === 'helmet') { dot(0, 0, 0.17); if (!tint) path([-0.17, 0, 0.17, 0], [0.17, 0, 0.28, 0]); }
     else if (q.t === 'banner') { ctx.beginPath(); ctx.moveTo(-0.5, 0); ctx.lineTo(-0.45, 0.5); ctx.lineTo(-0.2, 0.34); ctx.lineTo(0.05, 0.5); ctx.lineTo(0.1, 0); ctx.closePath(); if (!tint) { ctx.fillStyle = '#fff'; } ctx.fill(); if (!tint) { ctx.stroke(); ctx.lineWidth *= 1.6; path([-0.6, 0, 0.8, 0]); } }
-    else if (q.t === 'bones') { dot(0, 0, 0.13); if (!tint) { path([0.15, 0.1, 0.5, 0.25], [0.15, 0.25, 0.5, 0.05], [0.24, -0.16, 0.24, 0.02], [0.34, -0.16, 0.34, 0.02]); ctx.fillStyle = INK; for (const y of [-0.05, 0.05]) { ctx.beginPath(); ctx.arc(-0.02, y, 0.025, 0, TAU); ctx.fill(); } } }
+    else if (q.t === 'bones') { const look = { fill: tint ? rgb([240, 232, 212]) : '#fff', ink: tint ? null : INK, lw: ctx.lineWidth }; for (const l of [[0.18, 0.24, 0.52, 0.04], [0.16, 0.06, 0.5, 0.26], [0.22, -0.16, 0.48, -0.12]]) drawBone(ctx, ...l, 0.065, look); drawSkull(ctx, -0.02, 0, 0.17, -q.a + Math.sin(q.a * 7) * 0.4, look); }
     else if (!tint) {
       if (q.t === 'spear') { path([-0.75, 0, 0.6, 0]); ctx.fillStyle = INK; ctx.beginPath(); ctx.moveTo(0.8, 0); ctx.lineTo(0.56, 0.07); ctx.lineTo(0.56, -0.07); ctx.fill(); }
       else if (q.t === 'sword') { path([-0.3, 0, -0.12, 0], [-0.12, -0.13, -0.12, 0.13]); ctx.beginPath(); ctx.moveTo(-0.12, -0.045); ctx.lineTo(0.42, -0.035); ctx.lineTo(0.52, 0); ctx.lineTo(0.42, 0.035); ctx.lineTo(-0.12, 0.045); ctx.stroke(); }
@@ -9746,7 +9764,9 @@ function renderLayers(m, opt, P, cv, ctx, noise, rng, mask, dB, dC, pix, dnAt) {
   if (m.attic) drawAtticSlopes(ctx, m, P);
   if (m.mine) drawMine(ctx, m, P);
   MINE_TINT = m.mine ? ORE_COL[m.mine.ore] : null;
+  if (m.difficult) drawDifficult(ctx, m, P);
   if (m.furniture?.length) drawFurniture(ctx, m, P, colorMode(opt) === 'advanced', !!colorMode(opt));
+  if (m.cover) drawCover(ctx, m, P);
   drawFires(ctx, m, P, !!colorMode(opt));
   ctx.lineJoin = 'round';
   if (m.scorch?.length || m.growth?.length) drawScars(ctx, m, P);
@@ -10505,6 +10525,7 @@ function foundryGeometryLocal(m, opt, P) {
   // Kivet: pystykivi peittää myös näkyvyyden, lohkareen ja alttarikiven yli näkee
   const ringOf = (type, p) => p.forEach(([x, y], k) => { const [a, b] = p[(k + 1) % p.length]; push(type, x * P, y * P, a * P, b * P, true); });
   for (const f of m.features) if (STONES.includes(f.kind)) ringOf(f.kind === 'menhir' ? 'wall' : 'rail', stoneShape(f));
+  (m.cover ?? []).forEach((f, k) => { const n = walls.length; ringOf('rail', coverShape(f)); for (const w of walls.slice(n)) w.cover = k; });
   // Teltan suu on auki; vaunut peittävät näkyvyyden, laatikoiden yli näkee; kummun yli voi kulkea, mutta sen taakse ei näe
   for (const f of m.features) if (f.prop && f.kind !== 'signpost') {
     const p = propShape(f), n = p.length;
@@ -10576,8 +10597,10 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
   });
   // Katot (kylä): seinät estävät liikkumisen ja valon mutta eivät näkyvyyttä; katto peittää sisätilat.
   const roofed = f => f.m.houses && design.roofs !== false;
+  // Irrallisen suojan seinät tunnistetaan avaimesta: ne kulkevat tilen mukana (loose.mjs)
+  const coverKey = (f, i, w) => { const q = w.cover !== undefined && (f.loose ?? []).find(q => q.cover && q.f === planOf(f.m).cover[w.cover]); return q ? { stonequill: { gen: true, cover: `${ids[i]}|${q.key}` } } : GEN; };
   const walls = floors.flatMap((f, i) => foundryGeometry(f.m, f.opt, P).map(w => ({
-    c: w.c, ...WALL_TYPES[w.type], ...(roofed(f) && !w.solid ? { sight: SENSE.NONE } : {}), ds: w.locked ? 2 : 0, dir: 0, levels: [ids[i]], flags: GEN,
+    c: w.c, ...WALL_TYPES[w.type], ...(roofed(f) && !w.solid ? { sight: SENSE.NONE } : {}), ds: w.locked ? 2 : 0, dir: 0, levels: [ids[i]], flags: coverKey(f, i, w),
     ...(w.type === 'window' ? { threshold: { light: 2 * dist, sight: 2 * dist, attenuation: true } } : {}),
   })));
   const sd = harborSideOf(design), LX = sd !== 'bottom' ? orientXf(sd, ...designDims(design)) : null;
@@ -10611,6 +10634,12 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
     regions.push({ name: `${label}: ${f.opt.floorName || name}`, color: '#8a6a3a', levels: [ids[i]], shapes: list.map(([x, y, w]) => ({ type: 'rectangle', x: x * P, y: y * P, width: w * P, height: P, rotation: 0, hole: false })),
       behaviors: [{ name: label, type: 'modifyMovementCost', system: { difficulties: { walk: 2 } } }], flags: GEN });
   } });
+  // Sisätilojen vaikea maasto: yksi alue lajia kohden, laji myös flagissa muita moduuleja varten
+  floors.forEach((f, i) => { const kinds = [...new Set((f.m.difficult ?? []).map(q => q.kind))]; for (const kind of kinds) {
+    const wet = new Uint8Array(cols * rows); for (const q of f.m.difficult) if (q.kind === kind) for (const [x, y] of q.cells) wet[y * cols + x] = 1; const label = N.rough?.(kind) ?? kind;
+    regions.push({ name: `${label}: ${f.opt.floorName || name}`, color: '#8a6a3a', levels: [ids[i]], shapes: waterRuns({ cols, rows, wet }).map(([x, y, w]) => ({ type: 'rectangle', x: x * P, y: y * P, width: w * P, height: P, rotation: 0, hole: false })),
+      behaviors: [{ name: label, type: 'modifyMovementCost', system: { difficulties: { walk: 2 } } }], flags: { stonequill: { gen: true, difficult: kind } } });
+  } });
   // Sää ei ulotu sisätiloihin
   const weather = area || underground(design) ? '' : WEATHERS[weatherOf(floors[base].opt)];
   if (weather) floors.forEach((f, i) => { const list = dryRects(f.m, f.opt); if (list.length) regions.push({ name: `${N.dry ?? 'Shelter'}: ${f.opt.floorName || name}`, color: '#9aa4ae', levels: [ids[i]],
@@ -10637,8 +10666,9 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
   const looseKeys = [];
   floors.forEach((f, i) => { for (const q of f.loose ?? []) { const key = `${ids[i]}|${q.key}`; looseKeys.push(key);
     const lamp = q.lamp && design.lights !== false ? { dx: q.lamp.dx, dy: q.lamp.dy, light: { walls: true, hidden: lightMode(design) === 'none' || !!q.lamp.src.off, config: lightConfig(q.lamp.kind, units), flags: GEN } } : null;
-    tiles.push({ name: N.item?.(q.f.t) ?? q.f.t, texture: { src: q.src, anchorX: 0.5, anchorY: 0.5, fit: 'fill' }, x: Math.round(q.x * P), y: Math.round(q.y * P), width: Math.round((q.w + LOOSE_PAD * 2) * P), height: Math.round((q.h + LOOSE_PAD * 2) * P), rotation: q.rot,
-      elevation: levels[i].elevation.bottom, levels: [ids[i]], sort: 0, flags: { stonequill: { gen: true, loose: { key, ...(lamp ? { lamp } : {}) } } } }); } });
+    const size = [q.w + LOOSE_PAD * 2, q.h + LOOSE_PAD * 2], block = q.cover ? coverShape({ ...q.f, x: 0, y: 0, a: 0 }).map((c, d) => c.map((v, e) => Math.round(v / size[e] * 1e4) / 1e4)) : null;   // suojan ääriviiva tilen koon osina
+    tiles.push({ name: q.cover ? N.cover?.(q.f.kind) ?? q.f.kind : N.item?.(q.f.t) ?? q.f.t, texture: { src: q.src, anchorX: 0.5, anchorY: 0.5, fit: 'fill' }, x: Math.round(q.x * P), y: Math.round(q.y * P), width: Math.round((q.w + LOOSE_PAD * 2) * P), height: Math.round((q.h + LOOSE_PAD * 2) * P), rotation: q.rot,
+      elevation: levels[i].elevation.bottom, levels: [ids[i]], sort: 0, flags: { stonequill: { gen: true, loose: { key, ...(lamp ? { lamp } : {}), ...(block ? { block } : {}) } } } }); } });
   return {
     name, width: cols * P, height: rows * P, padding: 0, tiles,
     levels, initialLevel: ids[base],
@@ -10646,7 +10676,9 @@ function foundryScene(floors, design, P, names = {}, levelIds = []) {
     tokenVision: !area, weather,
     environment: area ? { darknessLevel: 0, globalLight: { enabled: true } } : { darknessLevel: darknessOf(design), globalLight: { enabled: darknessOf(design) < 1, ...(tombs.length ? { darkness: { min: 0, max: 0.75 } } : {}) } },
     walls, regions, lights,
-    flags: { stonequill: { version: 3, design: structuredClone(design), gridPx: P, ...(looseKeys.length ? { loose: looseKeys } : {}) } },
+    flags: { stonequill: { version: 3, design: structuredClone(design), gridPx: P, ...(looseKeys.length ? { loose: looseKeys } : {}),
+      // Vaikea maasto ja suojat muille moduuleille: laji ja ruudut [x, y]
+      ...(floors.some(f => f.m.difficult || f.m.cover) ? { clutter: floors.map((f, i) => ({ level: ids[i], difficult: (f.m.difficult ?? []).map(q => ({ kind: q.kind, cells: q.cells })), cover: (f.m.cover ?? []).map(q => ({ kind: q.kind, cells: q.cells })) })) } : {}) } },
   };
 }
 

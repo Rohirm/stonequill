@@ -37,6 +37,7 @@ export function hideSecrets(m) {
   const mid = q => at(q.x + (q.w ?? 0) / 2, q.y + (q.h ?? 0) / 2), drop = (key, f) => { if (Array.isArray(m[key])) m[key] = m[key].filter(q => !f(q)); };
   drop('labels', l => at(...l.anchor)); drop('roomKinds', k => rooms.has(k.r.id)); drop('doors', d => at(d.rx, d.ry) || at(d.rx + d.dx, d.ry + d.dy));
   for (const k of ['stairs', 'furniture']) drop(k, mid);
+  for (const k of ['difficult', 'cover']) drop(k, q => q.cells.some(c => at(c[0], c[1])));
   for (const k of ['rubble', 'chambers', 'features', 'growth', 'scorch', 'cracks']) drop(k, q => Number.isFinite(q?.x) && at(q.x, q.y));
   drop('pillars', p => at(p[0], p[1])); drop('rails', q => q.pts?.every(p => at(p[0], p[1]))); drop('props', p => Number.isFinite(p.x) && Number.isFinite(p.y0) && at(p.x, (p.y0 + p.y1) / 2));
   drop('ore', q => Array.isArray(q) && [[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].some(([a, b]) => at(q[0] + a, q[1] + b)) && ![[0.7, 0], [-0.7, 0], [0, 0.7], [0, -0.7]].some(([a, b]) => { const k = Math.floor(q[1] + b) * C + Math.floor(q[0] + a); return WALK(m.grid[k]); }));

@@ -62,6 +62,10 @@
           <label>{{localize "STONEQUILL.EncRough"}}</label>
           <select name="f-encRough">{{#each encRoughList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
         </div>
+        <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EncSpecialTip'}}">
+          <label>{{localize "STONEQUILL.EncSpecial"}}</label>
+          <select name="f-encSpecial">{{#each encSpecialList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+        </div>
         <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.EncSiteTip'}}">
           <label>{{localize "STONEQUILL.EncSite"}}</label>
           <select name="f-encSite">{{#each encSiteList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
@@ -354,6 +358,22 @@
         <select name="starts">{{#each startList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
       </div>
       {{/unless}}
+      {{#if showClutter}}
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.HazardsTip'}}">
+        <label>{{localize "STONEQUILL.Hazards"}}</label>
+        <div class="sq-row">
+          <select name="hazards">{{#each hazardList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+          <button type="button" data-action="rerollClutter" data-what="hazards" data-tooltip="{{localize 'STONEQUILL.RerollHazardsTip'}}"><i class="fa-solid fa-dice"></i></button>
+        </div>
+      </div>
+      <div class="form-group stacked" data-tooltip="{{localize 'STONEQUILL.CoverTip'}}">
+        <label>{{localize "STONEQUILL.Cover"}}</label>
+        <div class="sq-row">
+          <select name="cover">{{#each coverList}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+          <button type="button" data-action="rerollClutter" data-what="cover" data-tooltip="{{localize 'STONEQUILL.RerollCoverTip'}}"><i class="fa-solid fa-dice"></i></button>
+        </div>
+      </div>
+      {{/if}}
       {{#if showHidden}}
       <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.TokensTip'}}"><input type="checkbox" name="tokens" {{checked tokens}}> {{localize "STONEQUILL.Tokens"}}</label>
       <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.HideFoesTip'}}"><input type="checkbox" name="hideFoes" {{checked hideFoes}}> {{localize "STONEQUILL.HideFoes"}}</label>
@@ -428,7 +448,6 @@
       {{/if}}
       <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.NotesTip'}}"><input type="checkbox" name="notes" {{checked notes}}> {{localize "STONEQUILL.Notes"}}</label>
       <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.DescriptionsTip'}}"><input type="checkbox" name="descriptions" {{checked descriptions}}> {{localize "STONEQUILL.Descriptions"}}</label>
-      <a class="sq-reset" data-action="tokenLibrary" data-tooltip="{{localize 'STONEQUILL.TokenLibraryTip'}}"><i class="fa-solid fa-users"></i> {{localize "STONEQUILL.TokenLibrary"}}</a>
       {{#if showHidden}}
       <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.LocksTip'}}"><input type="checkbox" name="locks" {{checked locks}}> {{localize "STONEQUILL.Locks"}}</label>
       <label class="sq-check" data-tooltip="{{localize 'STONEQUILL.TreasureTip'}}"><input type="checkbox" name="treasure" {{checked treasure}}> {{localize "STONEQUILL.Treasure"}}</label>
@@ -470,6 +489,8 @@
     <button type="button" class="sq-create" data-action="createScene"><i class="fa-solid fa-map"></i> {{localize "STONEQUILL.CreateScene"}}</button>
     {{/if}}
     <button type="button" class="sq-create sq-secondary" data-action="playerMap" data-tooltip="{{localize 'STONEQUILL.PlayerMapTip'}}"><i class="fa-solid fa-scroll"></i> {{localize "STONEQUILL.PlayerMapMake"}}</button>
+    <button type="button" class="sq-create sq-secondary" data-action="printMap" data-tooltip="{{localize 'STONEQUILL.PrintMapTip'}}"><i class="fa-solid fa-print"></i> {{localize "STONEQUILL.PrintMapMake"}}</button>
+    <button type="button" class="sq-create sq-secondary" data-action="tokenLibrary" data-tooltip="{{localize 'STONEQUILL.TokenLibraryTip'}}"><i class="fa-solid fa-users"></i> {{localize "STONEQUILL.TokenLibrary"}}</button>
   </aside>
   <section class="sq-view">
     <div class="sq-canvas-wrap"><canvas class="sq-preview"></canvas><canvas class="sq-mark"></canvas><canvas class="sq-draw"></canvas></div>

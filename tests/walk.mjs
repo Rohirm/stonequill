@@ -13,11 +13,12 @@ export function stuck(m,opt,own=false){const C=m.cols,comp=parts(m,opt);
  const up=new Set(own?m.stairs.map(s=>comp[s.y*C+s.x]):[]);
  return per.filter(([,c])=>c!==main&&!up.has(c)).map(([r])=>r);}
 // Which cells belong together when walked: a number per cell, -1 for rock and walls
-export function parts(m,opt){const C=m.cols,R=m.rows,H=new Map();
+// shut = cells the token must not use
+export function parts(m,opt,shut=new Set()){const C=m.cols,R=m.rows,H=new Map();
  for(const w of g.foundryGeometry(m,opt,100)){if(w.type==='door'||w.type==='secret'||w.type==='grate')continue;const c=w.c;for(let y=Math.floor(Math.min(c[1],c[3])/100)-1;y<=Math.max(c[1],c[3])/100;y++)for(let x=Math.floor(Math.min(c[0],c[2])/100)-1;x<=Math.max(c[0],c[2])/100;x++){const k=y*C+x;if(!H.has(k))H.set(k,[]);H.get(k).push(c);}}
  const ok=(k,dx,dy)=>{const x=k%C,y=(k/C)|0;for(const e of[-3,3]){const a=[x*100+50+e*Math.abs(dy),y*100+50+e*Math.abs(dx)],b=[a[0]+dx*100,a[1]+dy*100];if([...(H.get(k)??[]),...(H.get(k+dx+dy*C)??[])].some(c=>X(a,b,[c[0],c[1]],[c[2],c[3]])))return false;}return true;};
  const comp=new Int32Array(C*R).fill(-1);let id=0;const cnt=[];
- for(let s=0;s<C*R;s++){if(comp[s]>=0||m.grid[s]===0||m.grid[s]===4)continue;const q=[s];comp[s]=id;for(const k of q)for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const x=k%C+dx,y=((k/C)|0)+dy,n=y*C+x;if(x<0||y<0||x>=C||y>=R||comp[n]>=0||m.grid[n]===0||!ok(k,dx,dy))continue;comp[n]=id;q.push(n);}cnt.push(0);id++;}
+ for(let s=0;s<C*R;s++){if(comp[s]>=0||shut.has(s)||m.grid[s]===0||m.grid[s]===4)continue;const q=[s];comp[s]=id;for(const k of q)for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]){const x=k%C+dx,y=((k/C)|0)+dy,n=y*C+x;if(x<0||y<0||x>=C||y>=R||comp[n]>=0||shut.has(n)||m.grid[n]===0||!ok(k,dx,dy))continue;comp[n]=id;q.push(n);}cnt.push(0);id++;}
  return comp;}
 
 // Stacks: stairs from other floors change the rooms, so floors are checked together too

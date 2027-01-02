@@ -85,6 +85,11 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
   const trapName = (t, k) => `${D('trapCode')}${k + 1} ${D(`Trap.${t.kind}.name`)}`;
   const loot = (hid?.treasure ?? []).map(t => { const inner = [t.locked && D('locked'), t.trap && D('trapped', { trap: D(`ChestTrap.${t.trap}`) })].filter(Boolean);
     return `${cap(D(`Cache.${t.where}`))}${inner.length ? ` (${inner.join(', ')})` : ''}: ${pick(`Loot.${t.loot}`)}`; });
+  // Vaikea maasto ja suojat huoneessa
+  function clutterRows(l) {
+    const k = C0.labels.indexOf(l), of = (key, list) => { const names = [...new Set((list ?? []).filter(q => q.label === k).map(q => D(`Clutter.${q.kind}`)))]; return names.length ? [row(key, cap(names.join(', ')))] : []; };
+    return [...of('hazards', C0.difficult), ...of('cover', C0.cover)];
+  }
   function hiddenRows(l) {
     if (!hid) return [];
     const k = C0.labels.indexOf(l), tr2 = hid.traps.map((t, n) => t.label === k ? trapName(t, n) : null).filter(Boolean), gold = loot.filter((_, n) => hid.treasure[n].label === k);
@@ -117,7 +122,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     if (secret.length) rows.push(row('secret', secret.join('; ')));
     const st = C0.stairs.filter(s => stairRooms(s).has(id)).map(stairName);
     if (st.length) rows.push(row('stairsHead', [...new Set(st)].join('; ')));
-    rows.push(...hiddenRows(l));
+    rows.push(...clutterRows(l), ...hiddenRows(l));
     // Saman rakennuksen huoneet, joilla ei ole omaa numeroa
     const hs = (C0.houses ?? []).find(q => { const c = cells[0]; return c && c[0] >= q.x - 1 && c[0] < q.x + q.w + 1 && c[1] >= q.y - 1 && c[1] < q.y + q.h + 1 && cells.every(([x, y]) => x >= q.x - 1 && x < q.x + q.w + 1 && y >= q.y - 1 && y < q.y + q.h + 1); });
     if (hs) for (const [oid, oc] of cellsOf) {
@@ -154,7 +159,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     if (C0.wet) { let wd = Infinity; for (let j = Math.max(0, ay - 7); j <= Math.min(R - 1, ay + 7); j++) for (let i = Math.max(0, ax - 7); i <= Math.min(C - 1, ax + 7); i++) if (C0.wet[j * C + i]) wd = Math.min(wd, Math.hypot(i - ax, j - ay)); if (wd < 7) rows.push(row('water', D('waterNear'))); }
     const st = C0.stairs.filter(s => near(s.x + s.w / 2, s.y + s.h / 2)).map(stairName);
     if (st.length) rows.push(row('stairsHead', [...new Set(st)].join('; ')));
-    rows.push(...hiddenRows(l));
+    rows.push(...clutterRows(l), ...hiddenRows(l));
     return `<p><em>${mood(l.kind, l.folk)}</em></p><ul>${rows.join('')}</ul>`;
   }
 
@@ -213,6 +218,7 @@ export function describeFloor(m, opt, design, index, tr, levelName) {
     if (C0.encSite) env.unshift(D(`Env.${C0.encSite === 'oasis' && C0.land?.terrain !== 'desert' ? 'pool' : C0.encSite}`)); if (C0.bushes?.length) env.push(D('Env.bushes'));
     if (C0.features?.some(q => q.kind === 'campfire')) env.push(D('Env.campfire')); if (C0.well) env.push(D('Env.well'));
     for (const v of new Set(C0.rough ?? [])) if (v) env.push(D(`Env.rough_${roughKind(C0, v)}`));
+    for (const k of new Set((C0.difficult ?? []).map(q => q.kind))) env.push(`${D(`Clutter.${k}`)} (${D('slow')})`); if (C0.cover?.length) env.push(D('coverEnv'));
     if (env.length) rows.push(row('surroundings', cap(list(env))));
     { const w = design.floors[0].type === 'area' || underground(design) || (opt.floorLevel ?? 0) < 0 ? 'clear' : weatherOf(opt); if (w !== 'clear') rows.push(row('weather', cap(D(`Weather.${w}`)))); }
     const at = s => { const [i, j] = [s.x + s.w / 2, s.y + s.h / 2]; const ids = [...stairRooms(s)].find(id => labelOf.has(id)); return ids !== undefined ? D('room', { n: esc(labelOf.get(ids).text) }) : placeName(i, j); };

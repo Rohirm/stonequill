@@ -243,7 +243,7 @@ const SIDES = ['move', 'sight', 'light', 'sound'];
 /** Murtuva seinä: off = kartan seinät, jotka lakkaavat estämästä, was = niiden ennallistus, add = jäljelle jäävät palat ja aukon reunat. */
 export function breachWalls(p, scene, P, level) {
   const flags = { [ID]: { event: 'breach' } }, was = [], add = [], hit = [];
-  for (const w of scene.walls) { const lv = [...(w.levels ?? [])]; if (!w.flags?.[ID]?.gen || w.door || (lv.length && !lv.includes(level))) continue; const c = [...w.c].map(v => v / P), q = clipWall(p.gap, c); if (!q.cut) continue;
+  for (const w of scene.walls) { const lv = [...(w.levels ?? [])]; if (!w.flags?.[ID]?.gen || w.flags[ID].cover || w.door || (lv.length && !lv.includes(level))) continue; const c = [...w.c].map(v => v / P), q = clipWall(p.gap, c); if (!q.cut) continue;
     const base = { ...Object.fromEntries(SIDES.map(k => [k, w[k]])), door: 0, ds: 0, dir: w.dir ?? 0, levels: lv, flags, ...(w.threshold ? { threshold: structuredClone(w.threshold.toObject?.() ?? w.threshold) } : {}) };
     hit.push(c); was.push({ _id: w.id, ...Object.fromEntries(SIDES.map(k => [k, w[k]])) }); for (const o of q.out) add.push({ ...base, c: o.map(v => Math.round(v * P)) });
     if (p.stage === 1) add.push({ ...base, sight: 0, light: 0, sound: 0, c: q.mid.map(v => Math.round(v * P)) }); }   // halkeamasta näkee läpi, mutta ei mahdu

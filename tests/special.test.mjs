@@ -1,0 +1,16 @@
+// Special terrain on encounter maps: its own patches beside the difficult terrain, and nothing else on the map changes.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { g, SIZES, design, build, buildAll, translator, loadApp } from './helpers.mjs';
+import { SPECIAL } from '../scripts/clutter.mjs';
+import { describeFloor } from '../scripts/describe.mjs';
+const enc = (f, o) => design([{ type: 'encounter', ...f }], o), kinds = m => [...new Set((m.difficult ?? []).map(q => q.kind))];
+const bare = ({ difficult, start, ...m }) => JSON.stringify([m.trees, m.features, m.bushes, m.stairs, m.labels, m.furniture, m.hidden, m.rough && [...m.rough], [...m.grid]]);
+for (const encSpecial of ['mix', ...SPECIAL]) test(`${encSpecial}: patches lie on free ground`, () => { for (const size of SIZES) for (let seed = 1; seed <= 10; seed++) {
+  const o = { size, traps: 'many', treasure: true }, a = build(enc({ seed, encRough: 'mix' }, o)).m, { m } = build(enc({ seed, encRough: 'mix', encSpecial }, o)), C = m.cols, at = `${size}/${seed} ${m.encSite}`, used = new Set();
+  assert.equal(bare(m), bare(a), at); assert.equal(a.difficult, undefined); assert.equal(m.wildFree, undefined); assert.ok(m.difficult?.length, `${at}: no patches`); if (encSpecial !== 'mix') assert.deepEqual(kinds(m), [encSpecial]);
+  for (const q of m.difficult) for (const [i, j] of q.cells) { const k = j * C + i, x = i + 0.5, y = j + 0.5; assert.ok(!used.has(k), at); used.add(k); assert.equal(m.grid[k], 3, at); assert.ok(!m.wet?.[k] && !m.rough?.[k] && m.roadDist(x, y) > 0, `${at}: on road, water or other terrain`); assert.ok(!m.trees.some(t => Math.hypot(t.x - x, t.y - y) < t.r), `${at}: under a tree`); assert.ok(!m.stairs.some(s => x > s.x && x < s.x + s.w && y > s.y && y < s.y + s.h), at); } } });
+test('random brings every choice, also in the desert, and winter turns shallow water to slush', async () => { for (const terrain of ['green', 'desert']) { const seen = new Set(); for (let seed = 1; seed <= 160; seed++) { const k = kinds(build(enc({ seed, encSpecial: 'random' }, { size: 's', terrain })).m); seen.add(k.length > 1 ? 'mix' : k[0] ?? 'none'); } assert.deepEqual([...seen].sort(), ['mix', 'none', ...SPECIAL].sort(), terrain); }
+  assert.deepEqual(kinds(build(enc({ seed: 3, encSpecial: 'shallows' }, { season: 'winter' })).m), ['slush']); const A = await loadApp(); assert.equal(A.newFloor(1, { type: 'encounter' }).encSpecial, 'random'); });
+test('regions, scene data, journal and menus name the special terrain', () => { const d = enc({ seed: 4, encRough: 'mud', encSpecial: 'mix' }), fl = buildAll(d), s = g.foundryScene(fl, d, 100), regs = s.regions.filter(r => r.flags.stonequill.difficult); assert.equal(regs.length, kinds(fl[0].m).length); assert.ok(kinds(fl[0].m).length > 1); assert.equal(s.flags.stonequill.clutter[0].difficult.length, fl[0].m.difficult.length);
+  for (const l of ['fi', 'en']) { const t = translator(l); for (const k of ['random', 'none', 'mix', ...SPECIAL]) assert.ok(!/EncSpecial/.test(t(`EncSpecialChoice.${k}`))); const text = JSON.stringify(describeFloor(fl[0].m, fl[0].opt, d, 0, t, () => 'F')); for (const k of kinds(fl[0].m)) assert.ok(text.includes(t(`Desc.Clutter.${k}`)), k); assert.ok(!/Desc\./.test(text)); } });

@@ -25,9 +25,10 @@ A [Foundry Virtual Tabletop](https://foundryvtt.com) module that generates maps 
 - **Area maps:** mountains, hills, forests, marshes, rivers, coasts and islands with towns, roads, bridges and invented names you can change. Each place has a journal page that can open its own map, with the river, sea and terrain on the right side.
 - **Inhabitants:** ordinary folk, orcs, bandits, a cult, soldiers, undead or beasts. They change what the rooms are used for and are placed in the scene as movable tokens with drawn pictures.
 - **Time of day, seasons and terrain:** day, evening or night sets the light and where people are; outdoor maps can be green, marsh, mountain or desert, in any season, with rain, fog, snow or other weather from Foundry's own effects.
+- **Difficult terrain and cover indoors:** rubble, mud, shallow water, bones, fungus, webs or litter that slow movement, and boulders, fallen pillars, crates and overturned tables you can see over. Doorways and a way through stay clear.
 - **Journal for the GM:** a description for every numbered room, an overview of each floor, and optional traps, locked doors and treasure that the players do not see.
 - **Player maps:** a picture to hand to the players, without numbers, secret rooms or unknown places, on old parchment if you like.
-- **Multi-level scenes:** up to seven floors above and below the main floor. Stairs line up between floors and become Foundry v14 levels with *Change Level* regions.
+- **Multi-level scenes:** up to seven floors in total, above and below the main floor. Stairs line up between floors and become Foundry v14 levels with *Change Level* regions.
 - **Complete Foundry geometry:**
   - walls, doors, secret doors, windows and iron grates you can see through
   - low rails that block movement but not sight
@@ -88,6 +89,17 @@ Foundry VTT v14.
 game.modules.get("stonequill").api.open();       // open the Stonequill editor
 game.modules.get("stonequill").api.generator;    // the map generator functions
 ```
+
+Difficult terrain and cover indoors, and special terrain on encounter maps, are stored on the scene for other modules, with their type and squares (column, row) on each level:
+
+```js
+canvas.scene.getFlag("stonequill", "clutter");
+// [{ level: "<level id>",
+//    difficult: [{ kind: "rubble", cells: [[12, 8], [13, 8]] }],   // rubble, mud, shallows, bones, fungus, webs, litter, slush
+//    cover:     [{ kind: "boulder", cells: [[15, 9]] }] }]         // boulder, pillar, crates, table
+```
+
+With loose furniture on, each piece of cover is also a tile the GM can move. Its current place is that of the tile with `flags.stonequill.loose.block`; its walls carry the same key in `flags.stonequill.cover`.
 
 ## Suomeksi
 

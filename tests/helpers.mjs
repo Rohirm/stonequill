@@ -58,11 +58,13 @@ export async function loadApp() {
   const src = readFileSync(new URL('../scripts/app.mjs', import.meta.url), 'utf8').replace("from './generator.mjs'", `from '${gen}'`)
     .replace("from './mapcode.mjs'", `from '${new URL('../scripts/mapcode.mjs', import.meta.url).href}'`)
     .replace("from './doors.mjs'", `from '${new URL('../scripts/doors.mjs', import.meta.url).href}'`)
+    .replace("from './clutter.mjs'", `from '${new URL('../scripts/clutter.mjs', import.meta.url).href}'`)
     .replace("from './loose.mjs'", `from '${new URL('../scripts/loose.mjs', import.meta.url).href}'`)
     .replace("from './items.mjs'", `from '${new URL('../scripts/items.mjs', import.meta.url).href}'`)
     .replace("from './sketch.mjs'", `from '${new URL('../scripts/sketch.mjs', import.meta.url).href}'`)
     .replace("from './events.mjs'", `from '${new URL('../scripts/events.mjs', import.meta.url).href}'`)
     .replace("from './actors.mjs'", `from '${new URL('../scripts/actors.mjs', import.meta.url).href}'`)
+    .replace("from './print.mjs'", `from '${new URL('../scripts/print.mjs', import.meta.url).href}'`)
     .replace("from './player.mjs'", `from '${new URL('../scripts/player.mjs', import.meta.url).href}'`)
     .replace("from './places.mjs'", `from '${new URL('../scripts/places.mjs', import.meta.url).href}'`)
     .replace("from './describe.mjs'", `from '${new URL('../scripts/describe.mjs', import.meta.url).href}'`);
