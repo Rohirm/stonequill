@@ -5,6 +5,7 @@
 ### Faster
 
 - Creating and updating a scene, and making the token library, now save several pictures while the next one is drawn. Very large floors are saved at most two at a time.
+- Updating a scene no longer saves the pictures that have not changed. The first update of a scene made earlier saves them all once more.
 
 ### Fixed
 
