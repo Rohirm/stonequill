@@ -28,6 +28,27 @@ function mulberry32(a) {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
+// For comparators that draw random numbers. Array.sort may compare in any order, and JavaScript engines differ, so the
+// same seed would draw a different map after an update. These are the steps the engines of the existing maps took:
+// measure the ordered run at the start, then insert the rest by binary search. Right for short lists only (under 64).
+export function steadySort(list, compare) {
+  if (list.length < 2) return list;
+  let run = 2;
+  const descending = compare(list[1], list[0]) < 0;
+  while (run < list.length && (compare(list[run], list[run - 1]) < 0) === descending) run++;
+  if (descending) list.splice(0, run, ...list.slice(0, run).reverse());
+  for (let i = run; i < list.length; i++) {
+    const item = list[i];
+    let left = 0, right = i;
+    while (left < right) {
+      const middle = left + ((right - left) >> 1);
+      if (compare(item, list[middle]) < 0) right = middle; else left = middle + 1;
+    }
+    list.splice(i, 1);
+    list.splice(left, 0, item);
+  }
+  return list;
+}
 function makeRng(seed) {
   const f = mulberry32(seed >>> 0);
   return {
@@ -3702,7 +3723,7 @@ function houseInteriors(m, rng, opt, houses, BT, roadDist) {
       if (!n) { reach = 0.3; continue; }
       if (b.wheel && n[0] === b.wheel.nx && n[1] === b.wheel.ny) continue;   // myllyn ovi ei puron puolelle
       const ks = []; for (let k = 1; k < len - 1; k++) ks.push(k);
-      ks.sort((a, c) => Math.abs(a - (len - 1) / 2) - Math.abs(c - (len - 1) / 2) + rng.rf(-1.5, 1.5));
+      steadySort(ks, (a, c) => Math.abs(a - (len - 1) / 2) - Math.abs(c - (len - 1) / 2) + rng.rf(-1.5, 1.5));
       for (const k of ks) {
         const c = cellAt(k), p = face(n, c);
         if (L.doorCell.has(c[1] * C + c[0]) || L.stairCell.has(c[1] * C + c[0]) || !outsideOk(n, p)) continue;
@@ -4331,7 +4352,7 @@ function genCity(m, rng, opt) {
     if (A * B >= 1800 && (opt.alehouse === 'yes' || (opt.alehouse === 'random' && roll < 0.6))) {
       const tc = CP.tav ? [CP.tav.x + CP.tav.w / 2, CP.tav.y + CP.tav.h / 2] : [C / 2, R / 2];
       const big = houses.filter(h => h.kind === 'house' && !h.tilt && h.w >= 5 && h.h >= 5 && h.w * h.h >= 30);
-      big.sort((a, b) => Math.hypot(b.x + b.w / 2 - tc[0], b.y + b.h / 2 - tc[1]) - Math.hypot(a.x + a.w / 2 - tc[0], a.y + a.h / 2 - tc[1]) + ar.rf(-6, 6));
+      steadySort(big, (a, b) => Math.hypot(b.x + b.w / 2 - tc[0], b.y + b.h / 2 - tc[1]) - Math.hypot(a.x + a.w / 2 - tc[0], a.y + a.h / 2 - tc[1]) + ar.rf(-6, 6));
       if (big[0]) { big[0].kind = 'alehouse'; big[0].inn = true; } } }
   if (CP.tav) houses.push({ ...CP.tav, inn: true, tavern: true });
   const temple = CP.marks.find(q => q.kind === 'temple'), castle = CP.marks.find(q => q.kind === 'castle');
@@ -6650,7 +6671,7 @@ function genShip(m, rng, opt) {
     if (kind === 'deck') {
       const sx = S.aft + t / 2, js = rowsAt(S.aft + 1).filter(j => Math.abs(j + 0.5 - S.cy) < S.sternW - 1.2);
       let nw = rng.ri(2, 3); const used = [];
-      for (const j of js.sort(() => rng.f() - 0.5)) {
+      for (const j of steadySort(js, () => rng.f() - 0.5)) {
         if (nw <= 0) break; if (used.some(u => Math.abs(u - j) < 2)) continue;
         if (!floorAt(S.X(S.aft + t + 0.4), j + 0.5)) continue;
         m.openings.push({ x: S.X(sx), y: j + 0.5, nx: -dir, ny: 0, hw: 0.4, hd: t / 2 + 0.2, kind: 'window' }); used.push(j); nw--;

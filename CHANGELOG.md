@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- The same seed now draws the same village, harbor, city, mansion, inn and ship whatever the browser version. Newer versions drew some of them differently; they look as before again.
+
 ## 1.6.0
 
 ### New
