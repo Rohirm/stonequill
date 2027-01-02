@@ -1,9 +1,10 @@
 // Traps, locked doors and treasure: only for the GM, never part of the map image.
-import { test } from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { g, TYPES, SIZES, design, build, buildAll, inWall, flood, translator } from './helpers.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
+const test = parallel(import.meta.url);
 
 const ALL = { traps: 'many', locks: true, treasure: true };
 const bare = m => JSON.stringify([Buffer.from(m.grid).toString('base64'), m.doors.map(({ locked, ...d }) => d), m.openings, m.stairs, m.labels, m.furniture, m.lights]);

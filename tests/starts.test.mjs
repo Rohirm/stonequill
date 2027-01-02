@@ -1,8 +1,9 @@
 // Starting positions: GM markers for the players and the inhabitants.
-import { test } from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, TYPES, SIZES, design, build, buildAll, loadApp, translator } from './helpers.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
+const test = parallel(import.meta.url);
 const A = await loadApp();
 const plain = m => JSON.stringify([Buffer.from(m.grid).toString('base64'), m.doors, m.stairs, m.labels, m.furniture, m.hidden]);
 function standable(m, x, y, at) {   // local frame of a turned harbor

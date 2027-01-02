@@ -1,8 +1,9 @@
 // Chasm, cliff, cave mouth and battlefield: what blocks the way, and that a token can still get everywhere.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, SIZES, design, build, buildAll } from './helpers.mjs';
 import { parts } from './walk.mjs';
+const test = parallel(import.meta.url);
 const make = (encSite, seed, size, o = {}) => build(design([{ type: 'encounter', density: 5, encCover: true, encRuins: '2', encSite, seed, ...o }], { size }));
 const at = (m, x, y) => Math.floor(y) * m.cols + Math.floor(x), inMap = (m, [x, y]) => x > 1 && y > 1 && x < m.cols - 1 && y < m.rows - 1;
 for (const size of SIZES) test(`${size}: every part of the new sites can be walked to`, () => {

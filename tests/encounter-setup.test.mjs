@@ -1,9 +1,10 @@
 // Starting situations: both sides stand where the situation says, can walk to each other, and the map itself stays the same.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, SIZES, design, build, translator } from './helpers.mjs';
 import { parts } from './walk.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
+const test = parallel(import.meta.url);
 const make = (encSetup, seed, size, f = {}, o = {}) => build(design([{ type: 'encounter', density: 5, encSite: 'random', encRuins: 'random', encCover: true, encSetup, seed, inhabitants: 'orcs', ...f }], { size, tokens: true, ...o }));
 const at = (m, x, y) => Math.floor(y) * m.cols + Math.floor(x), everyone = m => m.start.folk.flatMap(s => s.cells), sum = m => m.bands.reduce((n, b) => n + b.folk.n + (b.folk.leader ? 1 : 0), 0);
 const print = m => JSON.stringify([[...m.grid], m.features, m.trees, m.furniture, m.stairs, m.roads]);

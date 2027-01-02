@@ -1,10 +1,11 @@
 // Island maps: sea on every edge, every island can be reached, ships stay at sea, and older maps never turn into islands.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { SIZES, g, design, build, loadApp, translator } from './helpers.mjs';
 import { seaAt, AREA_ISLES } from '../scripts/area.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
 import { decodeDesign, encodeDesign } from '../scripts/mapcode.mjs';
+const test = parallel(import.meta.url);
 const A = await loadApp(), floor = f => design([{ type: 'area', areaSettle: 'some', ...f }]), make = (f, size = 's') => build(design([{ type: 'area', areaSettle: 'some', ...f }], { size })).m.area;
 const isleOf = (T, p) => T.land[Math.round(p.y / 5) * T.C + Math.round(p.x / 5)], SETTLED = ['city', 'town', 'harbor', 'castle', 'village', 'inn'];
 for (const size of SIZES) for (const areaCoast of AREA_ISLES) test(`area ${size}: ${areaCoast}`, () => {

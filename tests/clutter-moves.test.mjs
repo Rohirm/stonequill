@@ -1,10 +1,12 @@
 // Moving, turning and removing cover and terrain patches in the editor: nothing else changes, and everyone still gets everywhere.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, design, build, loadApp } from './helpers.mjs';
 import { stuck } from './walk.mjs';
 import { shiftPiece, editPiece, cleanPieces, pieceAt } from '../scripts/clutter.mjs';
 import { encodeDesign, decodeDesign } from '../scripts/mapcode.mjs';
+
+const test = parallel(import.meta.url);
 const TYPES = ['dungeon', 'mixed', 'cave', 'tower', 'fortress', 'village', 'camp', 'harbor', 'temple', 'city', 'mansion', 'castle', 'ship', 'barrow', 'sewer', 'mine', 'inn'];
 const pieces = m => [...(m.cover ?? []), ...(m.difficult ?? [])], sig = f => `${f.kind}|${f.x}|${f.y}|${f.cells.join(';')}`;
 const spot = (M, f) => { for (const q of [0, 1, 2, 3]) for (let d = 1; d < 14; d++) for (let dx = -d; dx <= d; dx++) for (const dy of [-d, 0, d, dx]) { const to = shiftPiece(f, dx, dy, q); if ((dx || dy) && M.pieceFits(to)) return to; } return null; };

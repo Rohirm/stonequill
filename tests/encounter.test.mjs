@@ -1,8 +1,9 @@
 // Encounter sites: bridge ambush, ford, mountain pass and stone circle, with cover and up to three ruins.
-import { test } from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, SIZES, design, build, buildAll, flood, translator, loadApp } from './helpers.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
+const test = parallel(import.meta.url);
 const make = (f, o = {}) => build(design([{ type: 'encounter', density: 5, encCover: true, encRuins: '3', ...f }], o)), at = (m, x, y) => Math.floor(y) * m.cols + Math.floor(x);
 const BASE = { oasis: 'circle' };
 for (const named of g.ENC_SITES) test(`encounter: ${named}`, () => {

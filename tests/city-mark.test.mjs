@@ -1,10 +1,11 @@
 // A temple or castle inside the city: every room and the castle yard can be walked to, nothing overlaps, older cities stay as they were.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { SIZES, g, design, build, buildAll, loadApp, translator } from './helpers.mjs';
 import { parts, stuck } from './walk.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
 import { decodeDesign, encodeDesign } from '../scripts/mapcode.mjs';
+const test = parallel(import.meta.url);
 const A = await loadApp(), floor = f => ({ type: 'city', part: 'ground', density: 5, ...f });
 const check = (m, opt, id) => {
   const C = m.cols, comp = parts(m, opt), home = comp[m.entrance[1] * C + m.entrance[0]], at = (x, y) => comp[Math.floor(y) * C + Math.floor(x)];
