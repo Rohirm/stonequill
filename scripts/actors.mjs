@@ -2,6 +2,8 @@
 // sen jälkeen hahmoon ei kosketa, joten pelinjohtajan arvot, nimet ja kuvat säilyvät ja kelpaavat kaikille kartoille.
 import { drawToken, TOKEN_KINDS, TOKEN_VARIANTS } from './tokens.mjs';
 import { speciesOf } from './describe.mjs';
+import { saveQueue, SAVES_IN_FLIGHT } from './queue.mjs';
+import { encode, upload } from './pictures.mjs';
 
 const ID = 'stonequill';
 const t = (k, d) => d ? game.i18n.format(`STONEQUILL.${k}`, d) : game.i18n.localize(`STONEQUILL.${k}`);
@@ -32,36 +34,45 @@ async function folderFor(group) {
   const get = async (key, name, parent) => game.folders.find(f => f.type === 'Actor' && f.getFlag(ID, 'group') === key) ?? await Folder.create({ name, type: 'Actor', folder: parent?.id ?? null, flags: { [ID]: { group: key } } });
   return get(group, t(`TokenGroup.${group}`), await get('root', 'Stonequill'));
 }
-async function upload(key, dir) {
-  const FP = foundry.applications.apps.FilePicker.implementation, [kind, lead] = split(key), out = [];
+async function startUploads(key, dir, queue) {
+  const [kind, lead] = split(key), saving = [];
   for (const v of lead ? [LEADERS[kind][1]] : [...Array(TOKEN_VARIANTS).keys()]) {
-    const blob = await new Promise((res, rej) => drawToken(kind, v, 400, lead).toBlob(b => b ? res(b) : rej(new Error(t('SaveFailed'))), 'image/webp', 0.92));
-    const name = `${key}${lead ? '' : `-${v + 1}`}.${blob.type === 'image/webp' ? 'webp' : 'png'}`;
-    const r = await FP.upload('data', dir, new File([blob], name, { type: blob.type }), {}, { notify: false });
-    if (!r || r.status === 'error') throw new Error(r?.message ?? t('SaveFailed'));
-    out.push(r.path ?? `${dir}/${name}`);
+    await queue.room();
+    const cv = drawToken(kind, v, 400, lead), base = `${key}${lead ? '' : `-${v + 1}`}`;
+    saving.push(queue.add(encode(cv, 0.92).then(blob => upload(blob, dir, base))));
   }
-  return out;
+  return saving;
 }
+
+async function createActor(key, files) {
+  const [kind, lead] = split(key), size = BIG.includes(kind) ? 2 : 1;
+  const group = Object.keys(GROUPS).find(g => GROUPS[g].includes(kind)), hostile = !['townsfolk', 'peoples'].includes(group) && kind !== 'ranger', name = actorName(key);
+  const D = CONST.TOKEN_DISPOSITIONS;
+  const a = await Actor.create({
+    name, type: creatureType(game.documentTypes.Actor), img: files[0], folder: (await folderFor(group)).id, flags: { [ID]: { kind: key } },
+    prototypeToken: { name, actorLink: false, width: size, height: size, disposition: hostile ? D.HOSTILE : D.NEUTRAL, displayName: CONST.TOKEN_DISPLAY_MODES.OWNER_HOVER,
+      // Kolme muunnelmaa: Foundry arpoo kuvan, kun hahmon raahaa kartalle
+      randomImg: !lead, texture: { src: lead ? files[0] : files[0].replace(/-1(\.\w+)$/, '-*$1') } },
+  });
+  if (!a) throw new Error(t('ActorFailed', { name }));
+  return a;
+}
+
 /** Puuttuvat hahmot; palauttaa { made, byKey }. */
 export async function ensureActors(keys, dir) {
-  const byKey = new Map(); let made = 0;
-  for (const key of new Set(keys)) {
-    let a = actorOf(key);
-    if (!a) {
-      const [kind, lead] = split(key), files = await upload(key, dir), size = BIG.includes(kind) ? 2 : 1;
-      const group = Object.keys(GROUPS).find(g => GROUPS[g].includes(kind)), hostile = !['townsfolk', 'peoples'].includes(group) && kind !== 'ranger', name = actorName(key);
-      const D = CONST.TOKEN_DISPOSITIONS;
-      a = await Actor.create({
-        name, type: creatureType(game.documentTypes.Actor), img: files[0], folder: (await folderFor(group)).id, flags: { [ID]: { kind: key } },
-        prototypeToken: { name, actorLink: false, width: size, height: size, disposition: hostile ? D.HOSTILE : D.NEUTRAL, displayName: CONST.TOKEN_DISPLAY_MODES.OWNER_HOVER,
-          // Kolme muunnelmaa: Foundry arpoo kuvan, kun hahmon raahaa kartalle
-          randomImg: !lead, texture: { src: lead ? files[0] : files[0].replace(/-1(\.\w+)$/, '-*$1') } },
-      });
-      if (!a) throw new Error(t('ActorFailed', { name }));
-      made++;
+  const byKey = new Map(), queue = saveQueue(SAVES_IN_FLIGHT); let made = 0, created = Promise.resolve();
+  try {
+    for (const key of new Set(keys)) {
+      const existing = actorOf(key);
+      if (existing) { byKey.set(key, existing); continue; }
+      const uploads = await startUploads(key, dir, queue);
+      // Actors and folders are created one at a time (parallel calls would create the same folder twice), each as soon
+      // as its own pictures are stored, so a later failure keeps the actors made so far.
+      created = created.then(async () => { byKey.set(key, await createActor(key, await Promise.all(uploads))); made++; });
+      created.catch(() => {}); // awaited in the finally block
     }
-    byKey.set(key, a);
+  } finally {
+    await created;
   }
   return { made, byKey };
 }

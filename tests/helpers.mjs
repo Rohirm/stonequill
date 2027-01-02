@@ -54,22 +54,9 @@ export async function loadApp() {
   globalThis.foundry = { applications: { api: { ApplicationV2: class {}, HandlebarsApplicationMixin: c => c } } };
   const tr = k => k.replace('STONEQUILL.', '');
   globalThis.game = { i18n: { localize: tr, format: (k, d) => tr(k) + (d?.n ?? '') } };
-  const gen = new URL('../scripts/generator.mjs', import.meta.url).href;
-  const src = readFileSync(new URL('../scripts/app.mjs', import.meta.url), 'utf8').replace("from './generator.mjs'", `from '${gen}'`)
-    .replace("from './mapcode.mjs'", `from '${new URL('../scripts/mapcode.mjs', import.meta.url).href}'`)
-    .replace("from './doors.mjs'", `from '${new URL('../scripts/doors.mjs', import.meta.url).href}'`)
-    .replace("from './raft.mjs'", `from '${new URL('../scripts/raft.mjs', import.meta.url).href}'`)
-    .replace("from './stairs.mjs'", `from '${new URL('../scripts/stairs.mjs', import.meta.url).href}'`)
-    .replace("from './clutter.mjs'", `from '${new URL('../scripts/clutter.mjs', import.meta.url).href}'`)
-    .replace("from './loose.mjs'", `from '${new URL('../scripts/loose.mjs', import.meta.url).href}'`)
-    .replace("from './items.mjs'", `from '${new URL('../scripts/items.mjs', import.meta.url).href}'`)
-    .replace("from './sketch.mjs'", `from '${new URL('../scripts/sketch.mjs', import.meta.url).href}'`)
-    .replace("from './events.mjs'", `from '${new URL('../scripts/events.mjs', import.meta.url).href}'`)
-    .replace("from './actors.mjs'", `from '${new URL('../scripts/actors.mjs', import.meta.url).href}'`)
-    .replace("from './print.mjs'", `from '${new URL('../scripts/print.mjs', import.meta.url).href}'`)
-    .replace("from './player.mjs'", `from '${new URL('../scripts/player.mjs', import.meta.url).href}'`)
-    .replace("from './places.mjs'", `from '${new URL('../scripts/places.mjs', import.meta.url).href}'`)
-    .replace("from './describe.mjs'", `from '${new URL('../scripts/describe.mjs', import.meta.url).href}'`);
+  const src = readFileSync(new URL('../scripts/app.mjs', import.meta.url), 'utf8')
+    .replace(/from '(\.\/[^']+)'/g, (_, path) => `from '${new URL(`../scripts/${path}`, import.meta.url).href}'`)
+    .replaceAll('#buildFloors', 'buildFloors');   // the export test calls it
   const dir = mkdtempSync(join(tmpdir(), 'stonequill-')), file = join(dir, 'app.mjs');
   writeFileSync(file, src + '\nexport { loadDesign, addFloorTo, newFloor, DEFAULT_DESIGN, defaultStack, defaultTerrain, isAutoName, placeDesign, startOptions };\n');
   try { return await import(pathToFileURL(file).href); } finally { rmSync(dir, { recursive: true, force: true }); }

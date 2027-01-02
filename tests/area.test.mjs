@@ -1,11 +1,13 @@
 // Area map: places stand on dry land, roads reach the settlements, names are legible and every choice has an effect.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, design, build, loadApp, translator } from './helpers.mjs';
 import { openSea, riverPath, seaAt } from '../scripts/area.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
 import { decodeDesign, encodeDesign } from '../scripts/mapcode.mjs';
 import { textWidth } from '../scripts/lettering.mjs';
+
+const test = parallel(import.meta.url);
 
 const A = await loadApp(), area = (f = {}, extra = {}) => design([{ type: 'area', ...f }], extra);
 const at = (T, f, p) => f[Math.round(p.y / 5) * T.C + Math.round(p.x / 5)];

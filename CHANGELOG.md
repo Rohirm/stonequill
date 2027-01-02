@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Faster
+
+- Creating and updating a scene, and making the token library, now save several pictures while the next one is drawn. Very large floors are saved at most two at a time.
+- Updating a scene no longer saves the pictures that have not changed. The first update of a scene made earlier saves them all once more.
+
+### Fixed
+
+- The same seed now draws the same village, harbor, city, mansion, inn and ship whatever the browser version. Newer versions drew some of them differently; they look as before again.
+- A picture that Foundry failed to store, for example after a lost connection, no longer counts as saved. You get an error instead of a scene or an actor with a missing picture.
+
 ## 1.6.1
 
 ### New

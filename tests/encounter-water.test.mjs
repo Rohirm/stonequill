@@ -1,9 +1,11 @@
 // Bog with boardwalks, waterfall with stepping stones, river ferry: the main piece is always there, and a token gets everywhere.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, SIZES, design, build, buildAll } from './helpers.mjs';
 import { parts } from './walk.mjs';
 import { looseOf } from '../scripts/loose.mjs';
+
+const test = parallel(import.meta.url);
 const NEW = ['bog', 'falls', 'ferry'];
 const make = (encSite, seed, size, f = {}, o = {}) => build(design([{ type: 'encounter', density: 5, encCover: true, encRuins: '2', encSite, seed, ...f }], { size, ...o })), at = (m, x, y) => Math.floor(y) * m.cols + Math.floor(x);
 const mainOf = comp => { const n = {}; for (const c of comp) if (c >= 0) n[c] = (n[c] ?? 0) + 1; return +Object.entries(n).sort((a, b) => b[1] - a[1])[0][0]; };

@@ -1,7 +1,8 @@
 // The slider for the number of inhabitants: people come and go, nothing else changes.
-import { test } from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, design, buildAll } from './helpers.mjs';
+const test = parallel(import.meta.url);
 const all = m => [...m.labels, ...(m.bands ?? [])];
 const make = (type, who, seed, folkSeed, folkAmount) => buildAll(design([{ type, seed, inhabitants: who, ...(folkSeed ? { folkSeed } : {}), ...(folkAmount !== undefined ? { folkAmount } : {}) }], { starts: 'all', traps: 'many', locks: true, treasure: true }))[0].m;
 // Everything in the map except who is where

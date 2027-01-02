@@ -1,6 +1,7 @@
 // Tapahtumat: tulipalo, savu, maaginen pimeys, tulva, sortuma, seinän murtuminen tai lattian pettäminen valmiin scenen päälle kesken pelin.
 // Tapahtuma on oma läpinäkyvä kuvansa (tiili) kerroksen päällä, omine alueineen, valoineen ja seinineen. Kartan kuvaan, tokeneihin,
 // oviin ja muistiinpanoihin ei kosketa, joten tapahtuman voi pahentaa, laannuttaa tai perua milloin vain.
+import { encode } from './pictures.mjs';
 import { eventGround, makeRng, makeNoise, buildMap, render, floorOptions, lightConfig, SCALES, mainIndex } from './generator.mjs';
 export const DARK_PRIORITY = 10;   // maaginen pimeys voittaa valot, joiden prioriteetti on enintään tämä
 const ID = 'stonequill', INK = '#1a1816', TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -403,7 +404,7 @@ export async function eventDialog(scene, { t, design: d, save }) {
     if (act !== 'ok' || !plan) return;
     const [x0, y0, x1, y1] = plan.box, Q = Math.max(12, Math.min(P, 60, Math.floor(Math.sqrt(7e6 / ((x1 - x0) * (y1 - y0))))));
     plan = makePlan();   // tokenit ovat voineet liikkua ikkunan ollessa auki
-    const paint = d.colors !== 'off' && d.colors !== false, put = async p => { const cv = drawEvent(p, Q, paint); return save(await new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error(t('PngFailed'))), 'image/webp', 0.92))); };
+    const paint = d.colors !== 'off' && d.colors !== false, put = async p => { const cv = drawEvent(p, Q, paint); return save(await encode(cv, 0.92)); };
     const src = q.kind === 'dark' ? null : await put(plan), lo = plan.lowFloor >= 0 ? levels[plan.lowFloor] : null, below = lo ? { level: lo.id, elevation: lo.elevation?.bottom ?? 0, src: await put(debrisPlan(plan, ground(plan.lowFloor).g)) } : null, L = levels[q.floor], { floor, ...rest } = q;
     await applyEvent(scene, plan, rest, src, { P, units: (SCALES[d.scale] ?? [5, 'ft'])[1], dist: scene.grid.distance, level: L.id, elevation: L.elevation?.bottom ?? 0, name: t(`EventKind.${q.kind}`), below });
     const warn = q.kind === 'dark' ? '' : words(plan);

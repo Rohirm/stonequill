@@ -1,8 +1,10 @@
 // Encounter stairs: down from the cave or the ruin, up inside the ruined tower. Adding floors does not move the map, and old maps stay as they were.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, design, buildAll, build, loadApp } from './helpers.mjs';
 import { parts } from './walk.mjs';
+
+const test = parallel(import.meta.url);
 const enc = (seed, encSite, f = {}) => ({ type: 'encounter', seed, encSite, encCover: true, encMore: 2, caveStairs: true, ...f }), at = (m, s) => Math.floor(s.y + s.h / 2 - 0.01) * m.cols + Math.floor(s.x + s.w / 2 - 0.01);
 const mainOf = p => { const n = {}; for (const v of p) if (v >= 0) n[v] = (n[v] ?? 0) + 1; return +Object.entries(n).sort((a, b) => b[1] - a[1])[0][0]; }, mid = s => [s.x + s.w / 2, s.y + s.h / 2];
 const walk = (B, main, tag) => B.forEach(({ m, opt }, i) => { const p = parts(m, opt), big = mainOf(p); for (const s of m.stairs) { if (i === main) assert.equal(p[at(m, s)], big, `${tag}: stairs cut off`); else assert.ok(p[at(m, s)] >= 0, tag); assert.ok(!m.wet?.[at(m, s)], `${tag}: wet`); } });

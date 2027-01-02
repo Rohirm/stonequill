@@ -1,10 +1,12 @@
 // Winding city streets: everything can be walked to, houses stay off the streets, older cities stay straight.
-import test from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { SIZES, g, design, build, buildAll, loadApp, translator } from './helpers.mjs';
 import { parts, stuck } from './walk.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
 import { decodeDesign, encodeDesign } from '../scripts/mapcode.mjs';
+
+const test = parallel(import.meta.url);
 const A = await loadApp(), floor = f => ({ type: 'city', part: 'ground', density: 5, cityStreets: 'winding', ...f });
 // The last road is the square, whose rounded ends reach over its houses in the distance measure, so it is left out.
 const streetDist = (m, x, y) => Math.min(...m.roads.slice(0, -1).map(r => Math.min(...r.pts.slice(1).map(([c, e], i) => { const [a, b] = r.pts[i], t = Math.max(0, Math.min(1, ((x - a) * (c - a) + (y - b) * (e - b)) / ((c - a) ** 2 + (e - b) ** 2))); return Math.hypot(x - a - t * (c - a), y - b - t * (e - b)); })) - r.hw));

@@ -1,11 +1,13 @@
 // Difficult terrain and cover indoors: free floor only, doorways and a way through stay clear, and nothing else on the map changes.
-import { test } from 'node:test';
+import { parallel } from './parallel.mjs';
 import assert from 'node:assert/strict';
 import { g, TYPES, SIZES, design, build, buildAll, inWall, translator } from './helpers.mjs';
 import { stuck, parts } from './walk.mjs';
 import { DIFFICULT, COVER } from '../scripts/clutter.mjs';
 import { hideSecrets, secretCells } from '../scripts/player.mjs';
 import { describeFloor } from '../scripts/describe.mjs';
+
+const test = parallel(import.meta.url);
 
 const MANY = { hazards: 'many', cover: 'many' }, INSIDE = TYPES.filter(t => t !== 'encounter');
 const bare = m => JSON.stringify([Buffer.from(m.grid).toString('base64'), m.doors, m.openings, m.stairs, m.labels, m.furniture, m.lights, m.hidden]);

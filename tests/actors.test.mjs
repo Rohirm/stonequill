@@ -65,3 +65,25 @@ test('the creature type of other systems', () => {
 test('with tokens the inhabitants get no markers, the players still do', () => {
   const d = map('orcs', { starts: 'all' }), [{ m, opt }] = buildAll(d); assert.deepEqual(D.describeFloor(m, opt, d, 0, translator('fi'), () => 'F').marks.map(q => q.kind), ['party']);
 });
+test('art uploads run a few at a time, and a failed one stops before its actor is created', async () => {
+  lang = 'en'; const w = world(), FP = foundry.applications.apps.FilePicker.implementation, save = FP.upload;
+  let running = 0, most = 0;
+  FP.upload = async (...a) => { most = Math.max(most, ++running); await new Promise(r => setImmediate(r)); running--; return a[2].name.startsWith('townswoman') ? { status: 'error', message: 'disk full' } : save(...a); };
+  await assert.rejects(ensureActors(['townsman', 'townswoman'], 'w/tokens'), /disk full/);
+  assert.equal(most, 4); assert.deepEqual(w.actors.map(a => a.getFlag('stonequill', 'kind')), ['townsman']);
+});
+test('a failed upload keeps the actors made before it, and a rerun makes only the rest', async () => {
+  lang = 'en'; const w = world(), FP = foundry.applications.apps.FilePicker.implementation, save = FP.upload, keys = ['townsman', 'townswoman', 'innkeeper', 'cook', 'server'];
+  FP.upload = async (...a) => a[2].name.startsWith('innkeeper') ? {} : save(...a);
+  await assert.rejects(ensureActors(keys, 'w/tokens'), /SaveFailed|Saving the image failed/);
+  assert.deepEqual(w.actors.map(a => a.getFlag('stonequill', 'kind')), ['townsman', 'townswoman']);
+  FP.upload = save;
+  assert.equal((await ensureActors(keys, 'w/tokens')).made, 3);
+});
+test('actors and folders are created one at a time, also when creating takes a while', async () => {
+  lang = 'en'; const w = world(), createFolder = Folder.create, createActor = Actor.create;
+  const slow = create => async d => { await new Promise(r => setImmediate(r)); return create(d); };
+  Folder.create = slow(createFolder); Actor.create = slow(createActor);
+  await ensureActors(LIBRARY, 'w/tokens');
+  assert.equal(w.folders.length, 7); assert.equal(w.actors.length, LIBRARY.length);
+});
